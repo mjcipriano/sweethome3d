@@ -383,6 +383,18 @@ How these are decided:
   of the home: a side with another wall less than 45 cm in front of it (the
   cavity between two walls drawn side by side), and a side that faces an
   attic or a crawl space, a room that shows neither floor nor ceiling.
+  So are three kinds of sides that face no room: a side in the body of
+  another wall (a stub drawn at the end of a wall); the wall at the end of
+  the cavity between two walls, when they leave less than 45 cm between them
+  5 and 20 cm in front of it; and the back of a knee wall, a side that a roof
+  passes over 15 cm in front of it and still covers 60 cm in front of it,
+  with a room indoors of a level below under both places. No length of wall
+  decides: a short wall that faces a room is judged as the others.
+- **A side that shows over a lower roof**, more than 30 cm of it above the
+  roof 15 cm in front of it, is a part of the outside of the home whatever
+  rooms are around it, and is reported as facing "the outside above the roof
+  F#": the wall of a taller part of the building seen over the roof of a
+  lower one.
 - **A space without room between rooms**, as a closet under stairs that was
   drawn with its walls only, isn't the outside: from 25 cm in front of the
   side, rooms indoors are met within 3 m in two at least of the directions
