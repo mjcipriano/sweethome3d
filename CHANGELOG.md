@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.34.2](https://github.com/mjcipriano/sweethome3d/compare/v7.34.1...v7.34.2) (2026-11-28)
+
+
+### Bug Fixes
+
+* check_home leaves out wall sides in another wall, at the end of a cavity and behind knee walls under a roof ([be06206](https://github.com/mjcipriano/sweethome3d/commit/be062063b68c7c2b8997845d8b35fb5c48466840)), closes [#203](https://github.com/mjcipriano/sweethome3d/issues/203)
+* check_home leaves out wall sides nobody sees (stub in a wall, end of a cavity, knee wall under a roof) ([98cb2ea](https://github.com/mjcipriano/sweethome3d/commit/98cb2eabcb9a5426dba8043c566ce46f54308e29))
+
 ## [7.34.1](https://github.com/mjcipriano/sweethome3d/compare/v7.34.0...v7.34.1) (2026-11-28)
 
 
