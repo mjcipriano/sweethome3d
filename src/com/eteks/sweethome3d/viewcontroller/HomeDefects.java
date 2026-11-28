@@ -76,6 +76,8 @@ final class HomeDefects {
   private static final float STANDING_HEIGHT = 150;
   /** The distance from a side of a wall within which another wall hides it. */
   private static final float HIDDEN_SIDE_DISTANCE = 45;
+  /** How much of a side must stand above a roof in front of it for the side to show over this roof. */
+  private static final float SIDE_ABOVE_ROOF = 30;
   /** What a room must share of the height of a wall of another level for the wall to face it. */
   private static final float FACED_HEIGHT = 50;
   /** The height of a finish of a wall side that a room sees, under which it isn't judged. */
@@ -1640,7 +1642,7 @@ final class HomeDefects {
     Map<Room, Boolean> outdoorRooms = new HashMap<Room, Boolean>();
     Map<Room, Object []> roomParts = new HashMap<Room, Object []>();
     // {wall, side, room indoors or null, room outdoors or null, color, texture, outside material that the room sees or null,
-    //  height from which the room sees it}
+    //  height from which the room sees it, roof over which the side shows or null}
     List<Object []> sides = new ArrayList<Object []>();
     int painted = 0;
     double outsideLength = 0;
@@ -1676,6 +1678,7 @@ final class HomeDefects {
         HomeTexture texture = side == 0 ? wall.getLeftSideTexture() : wall.getRightSideTexture();
         HomeTexture seenOutsideMaterial = null;
         double seenOutsideFrom = 0;
+        RoofData roofBelow = null;
         if (faced [side] != null) {
           // What the room sees from its floor to its ceiling: the baseboard of the side, the finishes
           // given to it from the floor up, then its own finish. The lowest one is the finish of the side
@@ -1697,6 +1700,18 @@ final class HomeDefects {
           }
           continue;
         } else if (outdoors [side] == null && normal != null
+                   && isUnseenSide(home, wall, (side == 0 ? 1 : -1) * normal [0], (side == 0 ? 1 : -1) * normal [1],
+                          outdoorRooms, homeWalls, slabs, roofs)) {
+          // A side in another wall, at the end of the cavity between two walls, or under a roof over the rooms of a level below
+          if (color != null || texture != null) {
+            painted++;
+          }
+          continue;
+        } else if (outdoors [side] == null && normal != null
+                   && (roofBelow = getRoofBelowSide(home, wall, (side == 0 ? 1 : -1) * normal [0],
+                           (side == 0 ? 1 : -1) * normal [1], roofs)) != null) {
+          // A side that shows over a lower roof is a part of the outside of the home, whatever is around it
+        } else if (outdoors [side] == null && normal != null
                    && isInsidePocket(home, wall, (side == 0 ? 1 : -1) * normal [0], (side == 0 ? 1 : -1) * normal [1],
                           outdoorRooms, homeWalls, slabs, roofs)) {
           // A closet or a shaft drawn without a room: not the outside of the home
@@ -1708,7 +1723,7 @@ final class HomeDefects {
           continue;
         }
         sides.add(new Object [] {wall, Integer.valueOf(side), faced [side], outdoors [side], color, texture,
-            seenOutsideMaterial, Double.valueOf(seenOutsideFrom)});
+            seenOutsideMaterial, Double.valueOf(seenOutsideFrom), roofBelow});
         if (color != null || texture != null) {
           painted++;
         }
@@ -1738,6 +1753,11 @@ final class HomeDefects {
       String label = "The " + (side == 0 ? "left" : "right") + " side of " + id(wall, "W", walls.indexOf(wall));
       String outside = outdoorRoom != null
           ? name(id(outdoorRoom, "R", rooms.indexOf(outdoorRoom)), outdoorRoom.getName()) + ", a room outdoors," : "the outside";
+      if (sideData [8] != null) {
+        HomePieceOfFurniture roofPiece = ((RoofData)sideData [8]).roof.piece;
+        outside = "the outside above the roof "
+            + name(id(roofPiece, "F", home.getFurniture().indexOf(roofPiece)), roofPiece.getName());
+      }
       HomeTexture seenOutsideMaterial = (HomeTexture)sideData [6];
       double seenOutsideFrom = ((Double)sideData [7]).doubleValue();
       if (room != null && seenOutsideMaterial != null) {
@@ -1792,6 +1812,166 @@ final class HomeDefects {
     return !room.isFloorVisible() && !room.isCeilingVisible()
         && room.getProperty(ROOM_CEILING_HEIGHT_PROPERTY) == null
         && room.getProperty(AssistantShapeCommands.ROOM_CEILING_PROPERTY) == null;
+  }
+
+  /**
+   * Returns <code>true</code> if nobody can see a side of a wall that faces no room:
+   * <ul><li>a side in the body of another wall, as the side of a stub drawn at the end of a wall;</li>
+   * <li>a side at the end of the cavity between two walls: 5 and 20 cm in front of its middle, the walls
+   * met to the left and to the right leave less than {@value #HIDDEN_SIDE_DISTANCE} cm between them;</li>
+   * <li>a side in the space under a roof, over the rooms of a level below, as the back of a knee wall:
+   * at a quarter, half and three quarters of its length, a roof passes over the top of the side 15 cm in
+   * front of it and still covers the space 60 cm in front of it, and a room indoors of a level below
+   * lies under both places. The eave over the outside of a home has no room under it, and a side that
+   * passes a roof shows over it.</li></ul>
+   * No length of wall and no list of walls decides: a short wall that faces a room is judged as the others.
+   */
+  private static boolean isUnseenSide(Home home, Wall wall, double nx, double ny, Map<Room, Boolean> outdoorRooms,
+                                      List<Wall> homeWalls, List<HomePieceOfFurniture> slabs, List<RoofData> roofs) {
+    float base = getElevation(wall.getLevel());
+    float top = base + Math.max(getWallHeight(home, wall, 0), getWallHeight(home, wall, 1));
+    // The walls that share a part of the height of the wall
+    List<Wall> wallsBeside = new ArrayList<Wall>();
+    for (Wall other : homeWalls) {
+      if (other != wall && other.getLength() >= 1) {
+        float otherBase = getElevation(other.getLevel());
+        float otherTop = otherBase + Math.max(getWallHeight(home, other, 0), getWallHeight(home, other, 1));
+        if (otherBase < top - 20 && otherTop > base + 20) {
+          wallsBeside.add(other);
+        }
+      }
+    }
+    double ux = (wall.getXEnd() - wall.getXStart()) / wall.getLength();
+    double uy = (wall.getYEnd() - wall.getYStart()) / wall.getLength();
+    double middleX = (wall.getXStart() + wall.getXEnd()) / 2;
+    double middleY = (wall.getYStart() + wall.getYEnd()) / 2;
+    // In another wall
+    boolean inWall = true;
+    for (float t = 0.25f; t <= 0.75f && inWall; t += 0.25f) {
+      double x = wall.getXStart() + (wall.getXEnd() - wall.getXStart()) * t + nx * (wall.getThickness() / 2 + 1);
+      double y = wall.getYStart() + (wall.getYEnd() - wall.getYStart()) * t + ny * (wall.getThickness() / 2 + 1);
+      inWall = false;
+      for (Wall other : wallsBeside) {
+        float [][] points = other.getPoints();
+        if (getBounds(points).contains(x, y) && getArea(points).contains(x, y)) {
+          inWall = true;
+          break;
+        }
+      }
+    }
+    if (inWall) {
+      return true;
+    }
+    // At the end of the cavity between two walls
+    boolean cavityEnd = true;
+    for (int i = 0; i < 2 && cavityEnd; i++) {
+      double x = middleX + nx * (wall.getThickness() / 2 + (i == 0 ? 5 : 20));
+      double y = middleY + ny * (wall.getThickness() / 2 + (i == 0 ? 5 : 20));
+      double reach = wall.getLength() / 2 + HIDDEN_SIDE_DISTANCE;
+      double left = getDistanceToWalls(wallsBeside, x, y, -ux, -uy, reach);
+      double right = getDistanceToWalls(wallsBeside, x, y, ux, uy, reach);
+      cavityEnd = left + right < HIDDEN_SIDE_DISTANCE;
+    }
+    if (cavityEnd) {
+      return true;
+    }
+    // Under a roof over the rooms of a level below
+    if (roofs.isEmpty()) {
+      return false;
+    }
+    for (float t = 0.25f; t <= 0.75f; t += 0.25f) {
+      for (int i = 0; i < 2; i++) {
+        double x = wall.getXStart() + (wall.getXEnd() - wall.getXStart()) * t + nx * (wall.getThickness() / 2 + (i == 0 ? 15 : 60));
+        double y = wall.getYStart() + (wall.getYEnd() - wall.getYStart()) * t + ny * (wall.getThickness() / 2 + (i == 0 ? 15 : 60));
+        double roofTop = getRoofTop(roofs, x, y);
+        if (Double.isNaN(roofTop) || roofTop <= base
+            || i == 0 && roofTop < base + getWallHeight(home, wall, t) - 5) {
+          return false;
+        }
+        boolean roomBelow = false;
+        for (Room room : home.getRooms()) {
+          if (getElevation(room.getLevel()) < base - 50 && room.getPointCount() >= 3 && room.containsPoint((float)x, (float)y, 0)
+              && !isOutdoorRoom(home, room, outdoorRooms, homeWalls, slabs, roofs)) {
+            roomBelow = true;
+            break;
+          }
+        }
+        if (!roomBelow) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Returns the distance from a point to the first of some walls met in a direction,
+   * or <code>Double.POSITIVE_INFINITY</code> if none is met within <code>reach</code>.
+   */
+  private static double getDistanceToWalls(List<Wall> walls, double x, double y, double dx, double dy, double reach) {
+    double distance = Double.POSITIVE_INFINITY;
+    for (Wall other : walls) {
+      float [][] points = other.getPoints();
+      for (int i = 0; i < points.length; i++) {
+        float [] next = points [(i + 1) % points.length];
+        double ex = next [0] - points [i][0];
+        double ey = next [1] - points [i][1];
+        double denominator = dx * ey - dy * ex;
+        if (Math.abs(denominator) > 1E-9) {
+          double s = ((points [i][0] - x) * ey - (points [i][1] - y) * ex) / denominator;
+          double r = ((points [i][0] - x) * dy - (points [i][1] - y) * dx) / denominator;
+          if (s >= 0 && s <= reach && r >= 0 && r <= 1 && s < distance) {
+            distance = s;
+          }
+        }
+      }
+    }
+    return distance;
+  }
+
+  /**
+   * Returns the elevation of the top of the highest roof over a point, or NaN.
+   */
+  private static double getRoofTop(List<RoofData> roofs, double x, double y) {
+    double roofTop = Double.NaN;
+    for (RoofData roof : roofs) {
+      if (roof.bounds.contains(x, y)) {
+        double top = roof.getTop(x, y);
+        if (!Double.isNaN(top) && !(top <= roofTop)) {
+          roofTop = top;
+        }
+      }
+    }
+    return roofTop;
+  }
+
+  /**
+   * Returns the roof over which a side of a wall that faces no room shows, or <code>null</code>: at a
+   * quarter, half or three quarters of its length, the highest roof 15 cm in front of the side is above
+   * the floor of the wall and more than {@value #SIDE_ABOVE_ROOF} cm under its top. Such a side is the
+   * wall of a taller part of the building seen from the outside over the roof of a lower part.
+   */
+  private static RoofData getRoofBelowSide(Home home, Wall wall, double nx, double ny, List<RoofData> roofs) {
+    float base = getElevation(wall.getLevel());
+    for (float t = 0.25f; t <= 0.75f; t += 0.25f) {
+      double x = wall.getXStart() + (wall.getXEnd() - wall.getXStart()) * t + nx * (wall.getThickness() / 2 + 15);
+      double y = wall.getYStart() + (wall.getYEnd() - wall.getYStart()) * t + ny * (wall.getThickness() / 2 + 15);
+      RoofData highest = null;
+      double roofTop = Double.NaN;
+      for (RoofData roof : roofs) {
+        if (roof.bounds.contains(x, y)) {
+          double top = roof.getTop(x, y);
+          if (!Double.isNaN(top) && !(top <= roofTop)) {
+            roofTop = top;
+            highest = roof;
+          }
+        }
+      }
+      if (highest != null && roofTop > base && roofTop < base + getWallHeight(home, wall, t) - SIDE_ABOVE_ROOF) {
+        return highest;
+      }
+    }
+    return null;
   }
 
   /**
