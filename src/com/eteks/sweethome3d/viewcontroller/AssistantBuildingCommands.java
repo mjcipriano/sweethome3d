@@ -165,6 +165,8 @@ class AssistantBuildingCommands {
       notes.add(this.executor.checkHome(command.getParameters()));
     } else if ("fix_home".equals(action)) {
       fixHome(command, tally, notes);
+    } else if ("add_ceiling".equals(action)) {
+      addCeiling(command, tally, notes);
     } else {
       return false;
     }
@@ -1452,6 +1454,119 @@ class AssistantBuildingCommands {
     return true;
   }
 
+  // ---- Ceilings without room ----
+
+  /**
+   * Adds a ceiling that isn't the one of a room: a room that shows neither its floor nor its area,
+   * left out of the lists and of the areas of rooms.
+   * @param height the height of the ceiling above the floor of its level
+   * @param model  the room whose ceiling gives its color, its texture and its thickness, or <code>null</code>
+   */
+  Room createCeiling(float [][] points, Level level, double height, Room model, String name) {
+    Room ceiling = new Room(points);
+    ceiling.setName(name);
+    ceiling.setFloorVisible(false);
+    ceiling.setAreaVisible(false);
+    ceiling.setCeilingVisible(true);
+    ceiling.setProperty(HomeCeilingGaps.CEILING_ONLY_PROPERTY, "true");
+    if (model != null) {
+      ceiling.setCeilingColor(model.getCeilingColor());
+      ceiling.setCeilingTexture(model.getCeilingTexture());
+      ceiling.setCeilingShininess(model.getCeilingShininess());
+      ceiling.setCeilingFlat(model.isCeilingFlat());
+      ceiling.setProperty(AssistantCeilingCommands.CEILING_THICKNESS_PROPERTY,
+          model.getProperty(AssistantCeilingCommands.CEILING_THICKNESS_PROPERTY));
+    }
+    float levelHeight = HomeDefects.getLevelHeight(this.home, level);
+    if (Math.abs(height - levelHeight) > 0.05) {
+      ceiling.setProperty(AssistantCeilingCommands.CEILING_HEIGHT_PROPERTY, HomeDefects.format(Math.round(height * 100) / 100.));
+    }
+    this.executor.beginTurnUpdate();
+    // Added to its level, which is the selected one for a moment
+    Level selectedLevel = this.home.getSelectedLevel();
+    boolean otherLevel = level != null && level != selectedLevel;
+    if (otherLevel) {
+      this.home.setSelectedLevel(level);
+    }
+    try {
+      this.homeController.getPlanController().addRooms(Collections.singletonList(ceiling));
+    } finally {
+      if (otherLevel) {
+        this.home.setSelectedLevel(selectedLevel);
+      }
+    }
+    return ceiling;
+  }
+
+  private static final List<String> ADD_CEILING_KEYS = java.util.Arrays.asList("action", "points", "level", "height",
+      "match", "name", "color", "thickness");
+
+  private void addCeiling(AssistantCommand command, int [] tally, List<String> notes) {
+    List<float []> points = command.getPoints("points");
+    if (points.size() < 3) {
+      notes.add("Ignored add_ceiling: \"points\" gives its outline, 3 points at least");
+      return;
+    }
+    for (float [] point : points) {
+      if (!AssistantCommandExecutor.coordinateSane(point [0]) || !AssistantCommandExecutor.coordinateSane(point [1])) {
+        notes.add("Ignored add_ceiling with out-of-range points");
+        return;
+      }
+    }
+    Level level = this.home.getSelectedLevel();
+    if (command.has("level")) {
+      level = findLevel(command.getString("level"), Double.NaN);
+      if (level == null) {
+        notes.add("Ignored add_ceiling: no level \"" + command.getString("level") + "\"");
+        return;
+      }
+    }
+    Room model = null;
+    if (command.has("match")) {
+      Object item = HomeItemIds.find(this.home, command.getString("match"));
+      if (!(item instanceof Room)) {
+        notes.add("Ignored add_ceiling: \"match\" is the id of the room whose ceiling it continues");
+        return;
+      }
+      model = (Room)item;
+    }
+    float floor = HomeDefects.getElevation(level);
+    double height = command.getDouble("height", Double.NaN);
+    if (Double.isNaN(height)) {
+      // The height of the ceiling it continues, or the top of the level
+      double elevation = model != null ? HomeCeilingGaps.getOwnCeilingElevation(this.home, model) : Double.NaN;
+      height = Double.isNaN(elevation) ? HomeDefects.getLevelHeight(this.home, level) : elevation - floor;
+    }
+    if (!(height >= 20 && height <= 3000)) {
+      notes.add("Ignored add_ceiling: its \"height\" above the floor of its level is from 20 to 3000 cm ("
+          + HomeDefects.format(Math.round(height * 10) / 10.) + " here)");
+      return;
+    }
+    String name = command.getString("name");
+    Room ceiling = createCeiling(points.toArray(new float [points.size()][]), level, height, model,
+        name != null && name.trim().length() > 0 ? name.trim() : "Ceiling");
+    Integer color = AssistantCommandExecutor.parseColor(command.getString("color"));
+    if (color != null) {
+      ceiling.setCeilingColor(color);
+      ceiling.setCeilingTexture(null);
+    }
+    double thickness = command.getDouble("thickness", Double.NaN);
+    if (thickness >= 0 && thickness <= 100) {
+      ceiling.setProperty(AssistantCeilingCommands.CEILING_THICKNESS_PROPERTY, HomeDefects.format(thickness));
+      if (ceiling.getProperty(AssistantCeilingCommands.CEILING_HEIGHT_PROPERTY) == null) {
+        ceiling.setProperty(AssistantCeilingCommands.CEILING_HEIGHT_PROPERTY, HomeDefects.format(Math.round(height * 100) / 100.));
+      }
+    }
+    tally [2]++;
+    notes.add("Added the ceiling " + this.executor.getId(ceiling) + " \"" + ceiling.getName() + "\": "
+        + HomeDefects.format(Math.round(ceiling.getArea() / 100.) / 100.) + " m2, " + HomeDefects.format(Math.round(height * 10) / 10.)
+        + " cm above the floor" + (level != null ? " of " + level.getName() : "") + ", "
+        + HomeDefects.format(Math.round((floor + height) * 10) / 10.) + " cm above the ground"
+        + (model != null ? ", with the look of the ceiling of " + this.executor.getId(model) : "")
+        + ". It has no floor and isn't counted among the rooms; modify_room and delete change it as a room");
+    this.executor.warnUnknownKeys(command, ADD_CEILING_KEYS);
+  }
+
   // ---- Repair ----
 
   /**
@@ -1461,6 +1576,9 @@ class AssistantBuildingCommands {
     List<String> types = new ArrayList<String>();
     for (String type : command.getStringList("types")) {
       types.add(type.trim().toLowerCase(Locale.ENGLISH));
+    }
+    if (command.getString("fix") != null) {
+      types.add(command.getString("fix").trim().toLowerCase(Locale.ENGLISH));
     }
     final List<Issue> issues = new ArrayList<Issue>();
     for (Issue issue : check()) {
@@ -1523,6 +1641,9 @@ class AssistantBuildingCommands {
           if (issue.getOtherItem() != null) {
             addOnce(modifiedItems, issue.getItem());
           }
+          break;
+        case CEILING_GAP :
+          // Closed by a ceiling of its own
           break;
         default :
           addOnce(modifiedItems, issue.getItem());
@@ -1630,6 +1751,33 @@ class AssistantBuildingCommands {
               }
             }
           });
+      }
+    }
+    // A ceiling over each gap between ceilings that the other repairs, as a wall raised, didn't close
+    boolean gapsFixed = false;
+    for (Issue issue : issues) {
+      gapsFixed |= issue.getType() == HomeDiagnostics.Type.CEILING_GAP;
+    }
+    if (gapsFixed) {
+      for (HomeCeilingGaps.Gap gap : HomeCeilingGaps.find(this.home, new ArrayList<HomePieceOfFurniture>(this.home.getFurniture()),
+               new ArrayList<Wall>(this.home.getWalls()), new ArrayList<Room>(this.home.getRooms()))) {
+        Room model = gap.rooms.isEmpty() ? null : gap.rooms.get(0);
+        for (Room room : gap.rooms) {
+          // The look of a ceiling of the level where the new one goes
+          if (room.getLevel() == gap.level && model != null && model.getLevel() != gap.level) {
+            model = room;
+          }
+        }
+        Room ceiling = createCeiling(gap.points, gap.level, gap.elevation - HomeDefects.getElevation(gap.level), model,
+            "Ceiling over " + (gap.stairsUnder.isEmpty() ? "gap" : "stairs"));
+        tally [2]++;
+        fixed [0]++;
+        notes.add("Closed the gap of " + HomeDefects.format(Math.round(gap.area / 100.) / 100.) + " m2 at x "
+            + Math.round(gap.bounds.getMinX()) + "-" + Math.round(gap.bounds.getMaxX()) + ", y "
+            + Math.round(gap.bounds.getMinY()) + "-" + Math.round(gap.bounds.getMaxY()) + " with the ceiling "
+            + this.executor.getId(ceiling) + " at " + HomeDefects.format(Math.round(gap.elevation * 10) / 10.) + " cm"
+            + (gap.sameHeights ? "" : ", the lowest of the ceilings around it")
+            + (gap.level != null ? " on " + gap.level.getName() : ""));
       }
     }
     // The walls that pass a roof get the height of its underside again

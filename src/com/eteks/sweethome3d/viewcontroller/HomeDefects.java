@@ -128,7 +128,7 @@ final class HomeDefects {
    * Returns the slabs of the home that may be the ceiling of a room: the ones built by
    * <code>add_slab</code> at 150 cm or more above the floor of their level.
    */
-  private static List<HomePieceOfFurniture> getCeilingSlabs(Home home) {
+  static List<HomePieceOfFurniture> getCeilingSlabs(Home home) {
     List<HomePieceOfFurniture> slabs = new ArrayList<HomePieceOfFurniture>();
     for (HomePieceOfFurniture piece : home.getFurniture()) {
       if (piece.isVisible() && "slab".equals(piece.getProperty(AssistantCommandExecutor.STRUCTURE_PROPERTY))
@@ -232,7 +232,7 @@ final class HomeDefects {
     return new Rectangle2D.Float(minX, minY, maxX - minX, maxY - minY);
   }
 
-  private static Area getArea(float [][] points) {
+  static Area getArea(float [][] points) {
     Path2D.Float path = new Path2D.Float();
     for (int i = 0; i < points.length; i++) {
       if (i == 0) {
@@ -248,7 +248,7 @@ final class HomeDefects {
   /**
    * Returns the area of a shape made of straight lines.
    */
-  private static double getSurface(Area area) {
+  static double getSurface(Area area) {
     double surface = 0;
     float [] coordinates = new float [6];
     float startX = 0;
@@ -276,11 +276,11 @@ final class HomeDefects {
     return Math.abs(surface) / 2;
   }
 
-  private static String name(String prefix, String name) {
+  static String name(String prefix, String name) {
     return name != null && name.trim().length() > 0 ? prefix + " \"" + name.trim() + "\"" : prefix;
   }
 
-  private static String id(Object item, String type, int index) {
+  static String id(Object item, String type, int index) {
     String id = HomeItemIds.getId(item);
     return id != null ? id : type + (index + 1);
   }
@@ -304,7 +304,7 @@ final class HomeDefects {
   /**
    * A roof with what its description tells of its edges.
    */
-  private static final class RoofData {
+  static final class RoofData {
     final HomeRoofs.Roof roof;
     final Area           footprint;
     final Area           gutters;
@@ -440,7 +440,7 @@ final class HomeDefects {
     }
   }
 
-  private static List<RoofData> getRoofs(Home home) {
+  static List<RoofData> getRoofs(Home home) {
     List<RoofData> roofs = new ArrayList<RoofData>();
     for (HomeRoofs.Roof roof : HomeRoofs.get(home)) {
       try {

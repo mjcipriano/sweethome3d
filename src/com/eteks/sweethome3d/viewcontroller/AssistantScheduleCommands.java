@@ -587,8 +587,14 @@ class AssistantScheduleCommands {
     HomeQuantities quantities = new HomeQuantities(this.home);
     List<HomeRoofs.Roof> roofs = HomeRoofs.get(this.home);
     double totalArea = 0;
+    int ceilingCount = 0;
     for (Room room : this.home.getRooms()) {
       if (levels != null && !levels.contains(room.getLevel())) {
+        continue;
+      }
+      if (HomeCeilingGaps.isCeilingOnly(room)) {
+        // A ceiling without room
+        ceilingCount++;
         continue;
       }
       String ceiling = "";
@@ -617,7 +623,9 @@ class AssistantScheduleCommands {
     if (!table.rows.isEmpty()) {
       table.remarks.add("Total: " + table.rows.size() + (table.rows.size() == 1 ? " room, " : " rooms, ")
           + format(totalArea, 2) + " m2. The wall surface is the one of the wall sides that face the room, "
-          + "doors and windows deducted; it is empty when no wall follows the room");
+          + "doors and windows deducted; it is empty when no wall follows the room"
+          + (ceilingCount > 0 ? ". " + ceilingCount + (ceilingCount == 1 ? " ceiling without room isn't" : " ceilings without room aren't")
+              + " listed" : ""));
     }
     return table;
   }
@@ -677,7 +685,8 @@ class AssistantScheduleCommands {
    */
   private Room getRoom(HomePieceOfFurniture piece) {
     for (Room room : this.home.getRooms()) {
-      if (room.getLevel() == piece.getLevel() && room.containsPoint(piece.getX(), piece.getY(), 0)) {
+      if (room.getLevel() == piece.getLevel() && !HomeCeilingGaps.isCeilingOnly(room)
+          && room.containsPoint(piece.getX(), piece.getY(), 0)) {
         return room;
       }
     }

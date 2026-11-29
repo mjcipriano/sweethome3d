@@ -169,6 +169,7 @@ removes it.
 | --- | --- |
 | `modify_room` | Also `"ceiling_height":N` (cm above the floor of the room; `"level"` puts it back at the top of the level), `"ceiling_level":"<level>"`, `ceiling_thickness`; `"ceiling":true` or `false` shows or hides the ceiling, as `ceiling_visible`; and `wall_color` or `wall_texture`, which paints every wall side that faces the room, the ones that had a finish too (`"only":"unpainted"` leaves those) |
 | `modify_level` | `height` with `"keep_wall_heights":false` gives the new height to the walls that were as tall as the level; the answer lists them |
+| `add_ceiling` | A ceiling that isn't the one of a room, over a place no room covers: `points`, `level`, `height` above the floor of the level (by default its top) or `match` (a room whose ceiling gives the height, the color, the texture and the thickness), `color`, `thickness`, `name`. It is saved as a room without floor, marked `com.eteks.sweethome3d.ceilingOnly`, listed apart from the rooms and left out of areas, `room_schedule` and `get_report` |
 | `open_to_above` | A two-story room in one step: `room`, `to_level`, `ceiling` (`level`, `follow_roof`, `none`), and `overlook` with `along` (`north`...), `railing` (a style of `add_railing` or a catalog name), `height`, `upper_wall` (`remove`, `low`). The levels without rooms (the one of a roof, of helpers) are ignored, the ceiling is the one of the rooms of `to_level` when they have a `ceiling_height`, and no wall is added along a side that walls of any level already close. The answer lists what is still inside the opened space |
 | `paint_rooms` | Gives each wall side the color or the texture of the room it faces: `rooms`, `level`, `"only":"unpainted\|all"`, `color` or `texture` for the rooms that have none |
 | `modify_wall` | Also `left_finish` / `right_finish`: up to 4 finishes from the floor up, each with `to` (a height, or `"roof"` to stop under a lower roof of any kind, named by `"roof":"F12"` if needed) and `color` or `texture`; `openings` replaces the openings of the wall |
@@ -1971,7 +1972,7 @@ game mode start. Camera moves aren't undoable.
 | Command | What it does |
 | --- | --- |
 | `check_home` | Reports plan defects with ids: walls that don't meet, duplicates, rooms without door, doors out of walls, doors and windows above the underside of the roof, walls beyond a setback or a property line, furniture under the floor or out of rooms, heavy models |
-| `fix_home` | Repairs the defects marked fixable; `"types":["wall_gap"]` limits it |
+| `fix_home` | Repairs the defects marked fixable; `"types":["wall_gap"]` limits it (`"fix":"ceiling_gap"` is read too) |
 | `home_report` | Floor areas, wall lengths and surfaces, furniture counts and prices; roofs, slabs and the ground are listed apart |
 | `set_unit_prices` | `paint`, `flooring`, `ceiling`, `baseboard`, `currency`: the report then ends with a budget |
 | `export_elevation` | Writes a SVG elevation drawing: `side`, `path`, `section`. Roofs, slabs, pieces made of parts and the ground are drawn with their real shape, catalog furniture as boxes |
@@ -1998,7 +1999,9 @@ gutters inside a room (`roof_in_room`), walls drawn over each other
 (`overlapping_wall`), a door or a window that isn't lined up with its wall
 (`door_misaligned`), walls above the roof (`wall_above_roof`), a two-story
 room that walls don't close up to its ceiling (`open_two_story_room`), a
-ceiling above the roof (`ceiling_above_roof`, `roof_at_ceiling`) and the
+ceiling above the roof (`ceiling_above_roof`, `roof_at_ceiling`), a gap
+between ceilings that shows the roof (`ceiling_gap`, closed by `fix_home`
+with a ceiling as `add_ceiling` adds) and the
 finishes of wall sides (`wall_outside_finish_indoors`,
 `wall_inside_finish_outdoors`, `wall_side_unpainted`). A porch, a deck or a
 yard counts as the outside; `modify_room` with `"outdoor":true` or `false`
