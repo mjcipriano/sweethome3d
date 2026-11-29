@@ -334,6 +334,16 @@ public class AssistantRoofClipTest {
     float [] foot = getModelBounds(roof).get("low:" + GUTTER_COLOR);
     assertTrue("Against the wall: " + foot [2] + " to " + foot [5], foot [2] >= -14 && foot [5] <= 0);
     assertTrue("Along the wall: " + foot [0] + " to " + foot [3], foot [0] >= 0 && foot [3] <= 1000);
+    // A roof built before that is reported, and built again by fix_home
+    assertEquals("2", roof.getProperty("assistantRoofBuild"));
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[downspout_off_wall]"));
+    roof.setProperty("assistantRoofBuild", null);
+    String check = run("{\"action\":\"check_home\"}");
+    assertTrue(check, check.contains("warning [downspout_off_wall] F1 \"Roof\" has downspouts placed at the start of each gutter"));
+    assertTrue(check, check.contains("with its overhang of 30 cm"));
+    String fix = run("{\"action\":\"fix_home\",\"types\":[\"downspout_off_wall\"]}");
+    assertEquals(fix, "2", roof.getProperty("assistantRoofBuild"));
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[downspout_off_wall]"));
 
     // Along every edge but the east one
     summary = run("{\"action\":\"set_gutters\",\"roof\":\"F1\",\"gutters\":true,\"downspouts\":false,"

@@ -2048,7 +2048,9 @@ ceiling (`furniture_through_ceiling`) or comes through the floor of a deck
 (`under_floor_outdoors`), a railing over no floor (`railing_unsupported`), a
 door above the floors at its sides (`door_above_floor`), a room that stops
 short of a slanted wall (`room_wall_gap`), steps without headroom under a
-floor (`stair_headroom`), an opening that cuts nothing (`cutout_empty`) and the
+floor (`stair_headroom`), an opening that cuts nothing (`cutout_empty`),
+downspouts that stand off the walls (`downspout_off_wall`, built again by
+`fix_home`) and the
 finishes of wall sides (`wall_outside_finish_indoors`,
 `wall_inside_finish_outdoors`, `wall_side_unpainted`). A porch, a deck or a
 yard counts as the outside; `modify_room` with `"outdoor":true` or `false`

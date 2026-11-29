@@ -82,6 +82,44 @@ final class HomeStructureDefects {
     checkFurnitureThroughOutdoorFloors(home, furniture, rooms, outdoorRooms, issues, counts);
     checkRailings(home, furniture, rooms, issues, counts);
     checkDoorsAboveFloors(home, furniture, rooms, issues, counts);
+    checkDownspouts(furniture, issues, counts);
+  }
+
+  /**
+   * Reports the roofs with gutters and an overhang whose model was built when the downspouts came down
+   * at the start of each gutter, under the corner of the overhang.
+   */
+  private static void checkDownspouts(List<HomePieceOfFurniture> furniture, List<Issue> issues, int [] counts) {
+    for (HomePieceOfFurniture piece : furniture) {
+      if (!piece.isVisible() || !isViewable(piece.getLevel())
+          || piece.getProperty(AssistantShapeCommands.ROOF_SPEC_PROPERTY) == null
+          || piece.getProperty(AssistantShapeCommands.ROOF_BUILD_PROPERTY) != null) {
+        continue;
+      }
+      Map<String, Object> spec = HomeRoofs.getSpec(piece);
+      if (spec == null || spec.get("downspouts") instanceof List || Boolean.FALSE.equals(spec.get("downspouts"))) {
+        continue;
+      }
+      boolean gutters = Boolean.TRUE.equals(spec.get("gutters"));
+      double overhang = spec.get("overhang") instanceof Number ? ((Number)spec.get("overhang")).doubleValue()
+          : AssistantRoofModel.DEFAULT_OVERHANG;
+      if (spec.get("edges") instanceof List) {
+        for (Object edge : (List<?>)spec.get("edges")) {
+          if (edge instanceof Map) {
+            gutters |= Boolean.TRUE.equals(((Map<?, ?>)edge).get("gutter")) || ((Map<?, ?>)edge).get("gutter_spans") instanceof List;
+            if (((Map<?, ?>)edge).get("overhang") instanceof Number) {
+              overhang = Math.max(overhang, ((Number)((Map<?, ?>)edge).get("overhang")).doubleValue());
+            }
+          }
+        }
+      }
+      if (gutters && overhang >= 15) {
+        HomeDiagnostics.add(issues, counts, new Issue(Type.DOWNSPOUT_OFF_WALL, label(piece, furniture) + " has downspouts placed "
+            + "at the start of each gutter by an earlier version: with its overhang of " + round(overhang) + " cm they come down "
+            + "under the corners of the roof, away from the walls. fix_home builds the roof again with its downspouts against "
+            + "the walls", piece, null));
+      }
+    }
   }
 
   private static String label(Room room, List<Room> rooms) {

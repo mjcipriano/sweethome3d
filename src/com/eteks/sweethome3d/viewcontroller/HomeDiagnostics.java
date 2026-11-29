@@ -125,7 +125,9 @@ public class HomeDiagnostics {
     /** Steps of stairs have too little height under a floor that their opening leaves closed. */
     STAIR_HEADROOM(false),
     /** The opening of a piece cuts no floor and no ceiling. */
-    CUTOUT_EMPTY(false);
+    CUTOUT_EMPTY(false),
+    /** The downspouts of a roof built by an earlier version stand off its walls. */
+    DOWNSPOUT_OFF_WALL(true);
 
     private final boolean fixable;
 

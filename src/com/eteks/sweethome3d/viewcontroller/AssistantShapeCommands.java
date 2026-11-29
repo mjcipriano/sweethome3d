@@ -57,6 +57,9 @@ import com.eteks.sweethome3d.model.Wall;
 class AssistantShapeCommands {
   /** Property of a roof storing the parameters it was built from, in JSON. */
   static final String ROOF_SPEC_PROPERTY = "assistantRoofSpec";
+  /** The property of a roof that tells how its model was built: 2 since its downspouts come down against the walls. */
+  static final String ROOF_BUILD_PROPERTY = "assistantRoofBuild";
+  static final String ROOF_BUILD = "2";
   /** Property of the window of a dormer storing the id of its roof. */
   static final String ROOF_WINDOW_PROPERTY = "assistantRoofWindow";
   /** Property of a room whose ceiling follows the roof: <code>follow_roof</code>, or <code>follow_roof:240</code> with a flat part. */
@@ -2053,6 +2056,7 @@ class AssistantShapeCommands {
         ? command.getString("name").trim() : "Roof";
     HomePieceOfFurniture piece = createPiece(name, model, level, true, "roof");
     piece.setProperty(ROOF_SPEC_PROPERTY, toJson(spec));
+    piece.setProperty(ROOF_BUILD_PROPERTY, ROOF_BUILD);
     piece.setProperty(HomeItemTags.TAGS_PROPERTY, "roof");
     add(piece);
     tally [0]++;
@@ -2361,6 +2365,7 @@ class AssistantShapeCommands {
     float [] bounds = model.getBounds();
     Map<String, String> properties = new LinkedHashMap<String, String>();
     properties.put(ROOF_SPEC_PROPERTY, toJson(spec));
+    properties.put(ROOF_BUILD_PROPERTY, ROOF_BUILD);
     properties.put(AssistantCommandExecutor.AUTO_ROOF_PROPERTY, null);
     properties.put(HomeItemTags.TAGS_PROPERTY, roofPiece.getProperty(HomeItemTags.TAGS_PROPERTY) != null
         ? roofPiece.getProperty(HomeItemTags.TAGS_PROPERTY) : "roof");
@@ -2427,6 +2432,7 @@ class AssistantShapeCommands {
     float [] bounds = model.getBounds();
     Map<String, String> properties = new LinkedHashMap<String, String>();
     properties.put(ROOF_SPEC_PROPERTY, toJson(spec));
+    properties.put(ROOF_BUILD_PROPERTY, ROOF_BUILD);
     replaceModel(roofPiece, model, (bounds [0] + bounds [3]) / 2, (bounds [2] + bounds [5]) / 2, bounds [1], properties);
     tally [4]++;
     syncDormerWindows(roofPiece, oldRoof, roof, level, removedDormer, tally);
