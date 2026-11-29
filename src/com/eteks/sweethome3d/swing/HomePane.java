@@ -3820,7 +3820,10 @@ public class HomePane extends JRootPane implements HomeView {
       addActionToPopupMenu(ActionType.SELECT_ALL, furnitureViewPopup);
       furnitureViewPopup.addSeparator();
       addActionToPopupMenu(ActionType.MODIFY_FURNITURE, furnitureViewPopup);
-      furnitureViewPopup.add(new HomeToolsMenus(this, home, preferences, controller).createStateMenu());
+      HomeToolsMenus furnitureViewPopupTools = new HomeToolsMenus(this, home, preferences, controller);
+      furnitureViewPopup.add(furnitureViewPopupTools.createStateMenu());
+      // Beside Modify furniture: the opening that the selected stairs cut in the floors
+      furnitureViewPopup.add(furnitureViewPopupTools.createCutOutItem());
       addActionToPopupMenu(ActionType.GROUP_FURNITURE, furnitureViewPopup);
       addActionToPopupMenu(ActionType.UNGROUP_FURNITURE, furnitureViewPopup);
       furnitureViewPopup.add(createAlignOrDistributeMenu(home, preferences, true));
@@ -4051,7 +4054,10 @@ public class HomePane extends JRootPane implements HomeView {
       addActionToPopupMenu(ActionType.FLIP_HORIZONTALLY, planViewPopup);
       addActionToPopupMenu(ActionType.FLIP_VERTICALLY, planViewPopup);
       addActionToPopupMenu(ActionType.MODIFY_FURNITURE, planViewPopup);
-      planViewPopup.add(new HomeToolsMenus(this, home, preferences, controller).createStateMenu());
+      HomeToolsMenus planViewPopupTools = new HomeToolsMenus(this, home, preferences, controller);
+      planViewPopup.add(planViewPopupTools.createStateMenu());
+      // Beside Modify furniture: the opening that the selected stairs cut in the floors
+      planViewPopup.add(planViewPopupTools.createCutOutItem());
       planViewPopup.add(FurnitureLayersView.createTagsMenu(
           this.preferences.getLocalizedString(HomePane.class, "tagsMenu"),
           this.preferences.getLocalizedString(HomePane.class, "layersAndTags"),
@@ -4200,7 +4206,10 @@ public class HomePane extends JRootPane implements HomeView {
         }
       }
       // The states of the selected furniture
-      view3DPopup.add(new HomeToolsMenus(this, home, preferences, controller).createStateMenu());
+      HomeToolsMenus view3DPopupTools = new HomeToolsMenus(this, home, preferences, controller);
+      view3DPopup.add(view3DPopupTools.createStateMenu());
+      // Beside Modify furniture: the opening that the selected stairs cut in the floors
+      view3DPopup.add(view3DPopupTools.createCutOutItem());
       view3DPopup.addSeparator();
       addToggleActionToPopupMenu(ActionType.VIEW_FROM_TOP, true, view3DPopup);
       addToggleActionToPopupMenu(ActionType.VIEW_FROM_OBSERVER, true, view3DPopup);

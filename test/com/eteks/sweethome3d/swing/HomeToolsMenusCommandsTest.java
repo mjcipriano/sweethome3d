@@ -242,6 +242,26 @@ public class HomeToolsMenusCommandsTest {
         }
       });
     try {
+      // A right click on the plan or on the furniture list offers the opening of stairs too
+      final int [] popupItems = {0};
+      java.awt.EventQueue.invokeAndWait(new Runnable() {
+          public void run() {
+            java.util.List<java.awt.Component> components = new java.util.ArrayList<java.awt.Component>();
+            collect(frame [0], components);
+            for (java.awt.Component component : components) {
+              javax.swing.JPopupMenu popup = component instanceof javax.swing.JComponent
+                  ? ((javax.swing.JComponent)component).getComponentPopupMenu() : null;
+              if (popup != null) {
+                for (java.awt.Component item : popup.getComponents()) {
+                  if (item instanceof javax.swing.JMenuItem && "Opening of stairs...".equals(((javax.swing.JMenuItem)item).getText())) {
+                    popupItems [0]++;
+                  }
+                }
+              }
+            }
+          }
+        });
+      assertTrue(popupItems [0] + " menus", popupItems [0] >= 2);
       // The place of the state the piece shows: 55 cm up, typed in the third field
       javax.swing.JMenuItem placeItem = findItem(stateMenu [0], "Place of the state \"lowered\"");
       assertNotNull(placeItem);
