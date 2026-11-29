@@ -2001,7 +2001,10 @@ gutters inside a room (`roof_in_room`), walls drawn over each other
 room that walls don't close up to its ceiling (`open_two_story_room`), a
 ceiling above the roof (`ceiling_above_roof`, `roof_at_ceiling`), a gap
 between ceilings that shows the roof (`ceiling_gap`, closed by `fix_home`
-with a ceiling as `add_ceiling` adds) and the
+with a ceiling as `add_ceiling` adds), a wall that stops a little under
+the ceilings beside it (`wall_below_ceiling`, raised by `fix_home`), a tall
+room partly under the floor of a room above (`floor_underside_visible`), a
+tree whose crown comes into a room (`plant_in_room`) and the
 finishes of wall sides (`wall_outside_finish_indoors`,
 `wall_inside_finish_outdoors`, `wall_side_unpainted`). A porch, a deck or a
 yard counts as the outside; `modify_room` with `"outdoor":true` or `false`

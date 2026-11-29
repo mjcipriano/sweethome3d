@@ -301,9 +301,10 @@ final class HomeCeilingGaps {
         }
         float floor = HomeDefects.getElevation(level);
         float top = floor + Math.min(HomeDefects.getWallHeight(home, wall, 0), HomeDefects.getWallHeight(home, wall, 1));
-        if (floor <= plane + 40 && top >= plane - 2) {
+        if (floor <= plane + 40 && top > plane - HomeVisibleDefects.LOW_WALL_GAP) {
           // A wall that goes up to the ceilings or stands on the floor above them, with what the rounding
-          // of the outlines leaves along it
+          // of the outlines leaves along it. A wall that stops a little under them is a defect of the wall,
+          // reported as such
           between.subtract(grow(HomeDefects.getArea(wall.getPoints()), 1));
         }
       }

@@ -97,7 +97,13 @@ public class HomeDiagnostics {
     /** A side of a wall that can be seen has no color and no texture. */
     WALL_SIDE_UNPAINTED(false),
     /** A gap between ceilings shows the roof or the sky from the rooms around it. */
-    CEILING_GAP(true);
+    CEILING_GAP(true),
+    /** A wall stops a little under the ceilings of the rooms beside it. */
+    WALL_BELOW_CEILING(true),
+    /** A part of a room higher than its level lies under the floor of a room above. */
+    FLOOR_UNDERSIDE_VISIBLE(false),
+    /** The crown of a plant outdoors comes into a room. */
+    PLANT_IN_ROOM(false);
 
     private final boolean fixable;
 
@@ -266,6 +272,7 @@ public class HomeDiagnostics {
     HomeDefects.checkTwoStoryRooms(home, walls, rooms, issues, counts);
     HomeDefects.checkWallFinishes(home, walls, rooms, issues, counts);
     HomeCeilingGaps.check(home, furniture, walls, rooms, issues, counts);
+    HomeVisibleDefects.check(home, furniture, walls, rooms, issues, counts);
     return issues;
   }
 
