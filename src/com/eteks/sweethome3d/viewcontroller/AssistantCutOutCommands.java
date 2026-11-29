@@ -337,23 +337,118 @@ class AssistantCutOutCommands {
       }
       Map<String, Object> spec = HomeRoofs.getSpec(roof.piece);
       List<Object> holes = new ArrayList<Object>();
-      if (spec != null && spec.get("holes") instanceof List) {
-        holes.addAll((List<Object>)spec.get("holes"));
+      List<Object> holePieces = new ArrayList<Object>();
+      readHoles(spec, holes, holePieces);
+      // The hole this piece cut before is replaced
+      String pieceId = this.executor.getId(piece);
+      for (int i = holes.size() - 1; i >= 0; i--) {
+        if (pieceId.equals(holePieces.get(i))) {
+          holes.remove(i);
+          holePieces.remove(i);
+        }
       }
       holes.add(hole);
+      holePieces.add(pieceId);
       Map<String, Object> parameters = new java.util.LinkedHashMap<String, Object>();
       parameters.put("action", "modify_roof");
       parameters.put("roof", this.executor.getId(roof.piece));
       parameters.put("holes", holes);
+      parameters.put("hole_pieces", holePieces);
       this.executor.applySubCommand(new AssistantCommand("modify_roof", parameters), tally, notes);
       count++;
     }
     if (count == 0) {
       notes.add("No roof built by add_roof is over the opening of " + this.executor.getId(piece) + ": no roof was cut");
     } else {
-      notes.add("The opening was cut as a hole in " + count + (count == 1 ? " roof" : " roofs") + ". A hole of a roof stays where it is "
-          + "when the piece moves: modify_roof with \"holes\" changes the holes of a roof, and \"holes\":[] removes them");
+      notes.add("The opening was cut as a hole in " + count + (count == 1 ? " roof" : " roofs") + ". The hole follows the opening "
+          + "of the piece when a command runs after it moved or changed; modify_roof with \"holes\":[] removes the holes of a roof");
     }
+  }
+
+  /**
+   * Reads the holes of the description of a roof, with the id of the piece each one follows or <code>null</code>.
+   */
+  private static void readHoles(Map<String, Object> spec, List<Object> holes, List<Object> holePieces) {
+    if (spec != null && spec.get("holes") instanceof List) {
+      holes.addAll((List<?>)spec.get("holes"));
+    }
+    List<?> pieces = spec != null && spec.get("hole_pieces") instanceof List ? (List<?>)spec.get("hole_pieces") : null;
+    for (int i = 0; i < holes.size(); i++) {
+      Object id = pieces != null && i < pieces.size() ? pieces.get(i) : null;
+      holePieces.add(id != null ? id.toString() : null);
+    }
+  }
+
+  /**
+   * Gives to the holes that pieces cut in roofs the outline that the opening of their piece has now,
+   * and removes the ones of the pieces that are gone or cut nothing anymore.
+   */
+  void syncRoofHoles(int [] tally, List<String> notes) {
+    for (HomePieceOfFurniture roofPiece : new ArrayList<HomePieceOfFurniture>(this.home.getFurniture())) {
+      // Only the roofs with such holes are read
+      String description = roofPiece.getProperty(AssistantShapeCommands.ROOF_SPEC_PROPERTY);
+      if (description == null || description.indexOf("\"hole_pieces\"") < 0) {
+        continue;
+      }
+      Map<String, Object> spec = HomeRoofs.getSpec(roofPiece);
+      if (spec == null || !(spec.get("hole_pieces") instanceof List)) {
+        continue;
+      }
+      List<Object> holes = new ArrayList<Object>();
+      List<Object> holePieces = new ArrayList<Object>();
+      readHoles(spec, holes, holePieces);
+      boolean changed = false;
+      for (int i = holes.size() - 1; i >= 0; i--) {
+        if (holePieces.get(i) == null) {
+          continue;
+        }
+        Object item = HomeItemIds.find(this.home, holePieces.get(i).toString());
+        float [][] outline = item instanceof HomePieceOfFurniture && this.home.getFurniture().contains(item)
+            && ((HomePieceOfFurniture)item).isVisible() ? getPlanOutline((HomePieceOfFurniture)item) : null;
+        if (outline == null) {
+          holes.remove(i);
+          holePieces.remove(i);
+          changed = true;
+          continue;
+        }
+        List<Object> hole = new ArrayList<Object>();
+        for (float [] point : outline) {
+          hole.add(Arrays.asList(new Object [] {Double.valueOf(Math.round(point [0] * 10) / 10.), Double.valueOf(Math.round(point [1] * 10) / 10.)}));
+        }
+        if (!isSameHole(holes.get(i), hole)) {
+          holes.set(i, hole);
+          changed = true;
+        }
+      }
+      if (changed) {
+        Map<String, Object> parameters = new java.util.LinkedHashMap<String, Object>();
+        parameters.put("action", "modify_roof");
+        parameters.put("roof", this.executor.getId(roofPiece));
+        parameters.put("holes", holes);
+        parameters.put("hole_pieces", holePieces);
+        List<String> roofNotes = new ArrayList<String>();
+        this.executor.applySubCommand(new AssistantCommand("modify_roof", parameters), tally, roofNotes);
+        notes.add("The holes of the roof " + this.executor.getId(roofPiece) + " followed the openings of the pieces that cut them"
+            + (holes.isEmpty() ? ": it has none anymore" : ""));
+      }
+    }
+  }
+
+  private static boolean isSameHole(Object stored, List<Object> hole) {
+    if (!(stored instanceof List) || ((List<?>)stored).size() != hole.size()) {
+      return false;
+    }
+    for (int i = 0; i < hole.size(); i++) {
+      Object point = ((List<?>)stored).get(i);
+      List<?> newPoint = (List<?>)hole.get(i);
+      if (!(point instanceof List) || ((List<?>)point).size() < 2 || !(((List<?>)point).get(0) instanceof Number)
+          || !(((List<?>)point).get(1) instanceof Number)
+          || Math.abs(((Number)((List<?>)point).get(0)).doubleValue() - ((Number)newPoint.get(0)).doubleValue()) > 0.5
+          || Math.abs(((Number)((List<?>)point).get(1)).doubleValue() - ((Number)newPoint.get(1)).doubleValue()) > 0.5) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**

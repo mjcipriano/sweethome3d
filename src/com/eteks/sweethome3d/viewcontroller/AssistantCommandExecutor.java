@@ -788,6 +788,8 @@ public class AssistantCommandExecutor {
       }
       // The ceilings that keep the height of the ceiling of a room
       getBuildingCommands().syncFollowingCeilings(tally, notes);
+      // The holes of roofs that follow the opening of a piece
+      this.cutOutCommands.syncRoofHoles(tally, notes);
       if (commands.size() > 1 && anyIssue) {
         // The commands that worked, as ranges
         StringBuilder text = new StringBuilder("Results by command: ");

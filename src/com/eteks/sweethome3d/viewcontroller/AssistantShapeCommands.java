@@ -1396,7 +1396,7 @@ class AssistantShapeCommands {
   private static final String [] ROOF_PARAMETERS = {"points", "eave_height", "overhang", "pitch", "thickness", "type",
       "ridge", "low_side", "edges", "color", "texture", "texture_id", "texture_category", "texture_scale", "texture_angle",
       "gable_color", "fascia_color", "underside_color", "gutter_color", "fascia", "soffit", "ridge_cap", "gutters",
-      "downspouts", "gable_walls", "dormers", "clip", "clip_to_walls", "clip_to_rooms", "clip_depth", "holes"};
+      "downspouts", "gable_walls", "dormers", "clip", "clip_to_walls", "clip_to_rooms", "clip_depth", "holes", "hole_pieces"};
   // The keys of the objects nested in the commands of roofs
   private static final List<String> EDGE_KEYS = java.util.Arrays.asList(
       "type", "pitch", "overhang", "gutter", "gutter_spans", "fascia", "clip_of");
@@ -2630,6 +2630,10 @@ class AssistantShapeCommands {
     if (command.has("type") && (!command.has("edges") || numberedEdges)) {
       // The type gives the kind of every edge
       spec.remove("edges");
+    }
+    if (command.has("holes") && !command.has("hole_pieces")) {
+      // Holes given by hand follow no piece
+      spec.remove("hole_pieces");
     }
     if (command.has("edges") && !numberedEdges && spec.get("edges") instanceof List) {
       spec.put("edges", cleanEdges("modify_roof", spec.get("edges"), notes));
