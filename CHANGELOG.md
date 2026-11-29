@@ -1,5 +1,14 @@
 # Changelog
 
+## [7.38.0](https://github.com/mjcipriano/sweethome3d/compare/v7.37.0...v7.38.0) (2026-11-29)
+
+
+### Features
+
+* a hole cut in a roof by the opening of a piece follows that opening ([62e31a7](https://github.com/mjcipriano/sweethome3d/commit/62e31a7a109bfc548556d5aef6140c00ec8f66dd)), closes [#218](https://github.com/mjcipriano/sweethome3d/issues/218)
+* holes of roofs follow the piece that cut them, and the right-click menus offer the opening of stairs ([02c532e](https://github.com/mjcipriano/sweethome3d/commit/02c532e04bf4170eefb396f2bc1be61bbfff10d6))
+* the right-click menus of a piece offer the opening of stairs ([78a94e4](https://github.com/mjcipriano/sweethome3d/commit/78a94e490be814217e16e8d98e254c5c0e9c1ee7)), closes [#218](https://github.com/mjcipriano/sweethome3d/issues/218)
+
 ## [7.37.0](https://github.com/mjcipriano/sweethome3d/compare/v7.36.0...v7.37.0) (2026-11-29)
 
 
