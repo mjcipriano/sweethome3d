@@ -527,15 +527,27 @@ public class HomeDiagnostics {
             + format(-piece.getElevation()) + " cm under the floor", piece, null));
       } else {
         float ceiling = level != null ? level.getHeight() : home.getWallHeight();
+        // The ceiling of the room the piece stands in, which may be higher than its level: a room of two stories
+        Room ceilingRoom = null;
+        if (!piece.isDoorOrWindow() && ceiling > 0 && piece.getElevation() + piece.getHeight() > ceiling + 5) {
+          ceilingRoom = getRoomWithOwnCeiling(home, piece);
+          if (ceilingRoom != null) {
+            ceiling = getOwnCeilingHeight(ceilingRoom);
+          }
+        }
         if (!piece.isDoorOrWindow() && ceiling > 0
             && piece.getElevation() + piece.getHeight() > ceiling + 5
             && !"true".equals(piece.getProperty(AssistantCommandExecutor.AUTO_ROOF_PROPERTY))
             && !placedOnPurpose
             // Stairs go through the ceiling to the next level
             && piece.getStaircaseCutOutShape() == null) {
+          int roomIndex = ceilingRoom != null ? rooms.indexOf(ceilingRoom) : -1;
           add(issues, counts, new Issue(Type.FURNITURE_ABOVE_CEILING, id + " reaches "
-              + format(piece.getElevation() + piece.getHeight()) + " cm, above the ceiling at "
-              + format(ceiling) + " cm", piece, null));
+              + format(piece.getElevation() + piece.getHeight()) + " cm, above the ceiling "
+              + (ceilingRoom != null ? "of " + id(ceilingRoom, "R", roomIndex)
+                  + (ceilingRoom.getName() != null && ceilingRoom.getName().trim().length() > 0
+                      ? " \"" + ceilingRoom.getName().trim() + "\" " : " ") : "")
+              + "at " + format(ceiling) + " cm", piece, ceilingRoom));
         }
       }
       if (piece.isDoorOrWindow() && structure) {
@@ -607,6 +619,58 @@ public class HomeDiagnostics {
   /**
    * Returns the id of <code>item</code>, or the one of its place in the home if it has none.
    */
+  /**
+   * Returns the height of the ceiling that a room has of its own above its floor, or 0 if its
+   * ceiling is the one of its level.
+   */
+  private static float getOwnCeilingHeight(Room room) {
+    String ceilingHeight = room.getProperty(HomeDefects.ROOM_CEILING_HEIGHT_PROPERTY);
+    if (ceilingHeight != null) {
+      try {
+        float height = Float.parseFloat(ceilingHeight.trim());
+        return height > 0 && !Float.isInfinite(height) ? height : 0;
+      } catch (NumberFormatException ex) {
+        // The ceiling of the level
+      }
+    }
+    return 0;
+  }
+
+  /**
+   * Returns the room of the level of a piece that the piece stands in, if this room has a ceiling
+   * of its own, or <code>null</code>: the room that contains the center of the piece or, for a piece
+   * whose center is in no room, as a piece hung on a wall at the edge of a room, the room 5 cm
+   * in front of the piece or behind it. Among several rooms the one with the highest ceiling is returned.
+   */
+  private static Room getRoomWithOwnCeiling(Home home, HomePieceOfFurniture piece) {
+    double frontX = -Math.sin(piece.getAngle());
+    double frontY = Math.cos(piece.getAngle());
+    float reach = piece.getDepth() / 2 + 5;
+    float [][] points = {{piece.getX(), piece.getY()},
+        {(float)(piece.getX() + frontX * reach), (float)(piece.getY() + frontY * reach)},
+        {(float)(piece.getX() - frontX * reach), (float)(piece.getY() - frontY * reach)}};
+    for (int i = 0; i < points.length; i++) {
+      Room found = null;
+      boolean inRoom = false;
+      for (Room room : home.getRooms()) {
+        if (room.getLevel() == piece.getLevel() && room.getPointCount() >= 3
+            && room.containsPoint(points [i][0], points [i][1], i == 0 ? 1 : 0)) {
+          inRoom = true;
+          if (getOwnCeilingHeight(room) > 0 && (found == null || getOwnCeilingHeight(room) > getOwnCeilingHeight(found))) {
+            found = room;
+          }
+        }
+      }
+      if (found != null) {
+        return found;
+      } else if (inRoom && i == 0) {
+        // The piece stands in a room under the ceiling of its level
+        return null;
+      }
+    }
+    return null;
+  }
+
   private static String id(Object item, String type, int index) {
     String id = HomeItemIds.getId(item);
     return id != null ? id : type + (index + 1);
