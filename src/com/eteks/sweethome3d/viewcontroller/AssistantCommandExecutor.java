@@ -226,6 +226,7 @@ public class AssistantCommandExecutor {
   private final AssistantCeilingCommands ceilingCommands;
   private final AssistantShapeCommands     shapeCommands;
   private final AssistantWallFinishCommands wallFinishCommands;
+  private final AssistantWallSplitCommands wallSplitCommands;
   private final AssistantRailingCommands   railingCommands;
   private final AssistantStateCommands     stateCommands;
   // Remarks of the commands of a turn about the items they designate
@@ -261,6 +262,7 @@ public class AssistantCommandExecutor {
     this.ceilingCommands = new AssistantCeilingCommands(home, homeController, this);
     this.shapeCommands = new AssistantShapeCommands(home, preferences, homeController, this);
     this.wallFinishCommands = new AssistantWallFinishCommands(home, homeController, this);
+    this.wallSplitCommands = new AssistantWallSplitCommands(home, homeController, this);
     this.railingCommands = new AssistantRailingCommands(home, homeController, this);
     this.stateCommands = new AssistantStateCommands(home, homeController, this);
   }
@@ -501,6 +503,10 @@ public class AssistantCommandExecutor {
       id = HomeItemIds.getId(item);
     }
     return id;
+  }
+
+  AssistantWallSplitCommands getWallSplitCommands() {
+    return this.wallSplitCommands;
   }
 
   AssistantStateCommands getStateCommands() {
@@ -1180,7 +1186,8 @@ public class AssistantCommandExecutor {
                && !this.sceneCommands.apply(action, command, tally, notes)
                && !this.wallFinishCommands.apply(action, command, tally, notes)
                && !this.railingCommands.apply(action, command, tally, notes)
-               && !this.stateCommands.apply(action, command, tally, notes)) {
+               && !this.stateCommands.apply(action, command, tally, notes)
+               && !this.wallSplitCommands.apply(action, command, tally, notes)) {
       this.planCommands.apply(action, command, tally, notes);
     }
     // Unknown actions are ignored so a single bad command doesn't break a turn

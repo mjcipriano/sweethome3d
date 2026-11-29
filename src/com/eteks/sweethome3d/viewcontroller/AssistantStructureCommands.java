@@ -608,6 +608,11 @@ class AssistantStructureCommands {
       // The openings without door and the headers of the walls follow them
       this.executor.getWallFinishCommands().wallsChanged(walls, notes);
     }
+    String droppedJoins = null;
+    if (moved) {
+      // An end moved away from the wall it was joined to isn't joined to it anymore
+      droppedJoins = this.executor.getWallSplitCommands().dropStaleJoins((Wall)walls.get(0));
+    }
     StringBuilder note = new StringBuilder("Modified ");
     for (int i = 0; i < walls.size() && i < 10; i++) {
       note.append(i > 0 ? "; " : "").append(describeWall((Wall)walls.get(i), false));
@@ -616,6 +621,9 @@ class AssistantStructureCommands {
       note.append("; and ").append(walls.size() - 10).append(" more walls");
     }
     notes.add(note.toString());
+    if (droppedJoins != null) {
+      notes.add(droppedJoins);
+    }
   }
 
   private static final List<String> MODIFY_WALL_KEYS = java.util.Arrays.asList("action", "id", "ids", "target", "where",
