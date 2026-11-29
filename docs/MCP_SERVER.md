@@ -319,6 +319,7 @@ when you walk through the home in 3D. Each one names its items by id.
 | `under_floor_outdoors` | warning | A piece that isn't part of the structure stands under the floor of a deck or a porch and comes through it | No: put it on that floor |
 | `railing_unsupported` | warning | A third or more of a railing built by `add_railing` stands over no floor, wall top nor piece top at the height of its foot (stair railings aren't checked) | No: bring the floor up to it |
 | `door_above_floor` | warning | The bottom of a door is more than 5 cm above the floors, the slabs and the ground at both of its sides | No: lower it |
+| `room_wall_gap` | warning | A side of a room runs along walls over most of its length and stops 2.5 to 8 cm short of the face of one over a fifth of it or more, as along a slanted wall: no floor nor ceiling is drawn in the wedge. Thinner wedges aren't reported | No: move the points of the room |
 | `ceiling_above_roof` | warning | The ceiling of a room, or a slab used as a ceiling, passes the roof that covers it: it shows from outside | No |
 | `roof_at_ceiling` | info | A roof within 3 cm of a ceiling over a quarter of it or more: they show through each other | No |
 | `wall_outside_finish_indoors` | warning | A side of a wall that faces a room indoors has an outside material | No |
@@ -433,6 +434,12 @@ level by level with `"crossings":true`:
 - walls that cross each other away from their ends;
 - the roofs in rooms, the walls and the ceilings above the roof and the
   doors through the roof reported above.
+
+Some crossings are meant, as a shelf set in a wall or a lamp on a table. The
+ones that are probably mistakes are marked `suspect:` and listed first, and
+named with the count when the list isn't asked: a piece with a part of it on
+each side of a wall, walls that cross away from their ends, a door turned
+across its wall.
 
 With `"states":"all"`, `check_home` also tries the [states](FURNITURE_STATES.md)
 of furniture other than the ones shown, and lists a state that would cross a

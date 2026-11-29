@@ -425,7 +425,8 @@ public class AssistantCommandExecutor {
       note = "\n" + (Boolean.TRUE.equals(options.get("crossings"))
           ? crossings
           : HomeDefects.countCrossings(crossings) + (HomeDefects.countCrossings(crossings) == 1 ? " item crosses" : " items cross")
-              + " another item: {\"crossings\":true} lists them level by level.") + note;
+              + " another item: {\"crossings\":true} lists them level by level."
+              + describeSuspectCrossings(crossings)) + note;
     }
     // The other states of furniture, checked on request
     if (options.get("states") != null) {
@@ -2660,6 +2661,18 @@ public class AssistantCommandExecutor {
    * optionally restricted to doors and windows, or <code>null</code> if nothing
    * matches at all.
    */
+  private static String describeSuspectCrossings(String crossings) {
+    List<String> suspects = HomeDefects.getSuspectCrossings(crossings, 8);
+    if (suspects.isEmpty()) {
+      return "";
+    }
+    StringBuilder text = new StringBuilder("\nSuspect among them:");
+    for (String suspect : suspects) {
+      text.append("\n- ").append(suspect);
+    }
+    return text.toString();
+  }
+
   public CatalogPieceOfFurniture findCatalogPiece(String query, boolean doorOrWindow) {
     List<CatalogMatch> matches = searchCatalog(query, doorOrWindow, 1);
     return matches.isEmpty() ? null : matches.get(0).piece;

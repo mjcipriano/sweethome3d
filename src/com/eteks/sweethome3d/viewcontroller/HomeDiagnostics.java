@@ -119,7 +119,9 @@ public class HomeDiagnostics {
     /** A railing stands over no floor. */
     RAILING_UNSUPPORTED(false),
     /** A door is higher than the floors at both of its sides. */
-    DOOR_ABOVE_FLOOR(false);
+    DOOR_ABOVE_FLOOR(false),
+    /** A side of a room stops short of the face of the wall it runs along. */
+    ROOM_WALL_GAP(false);
 
     private final boolean fixable;
 

@@ -58,6 +58,10 @@ final class HomeStructureDefects {
   private static final float FLOOR_CURB_HEIGHT = 3;
   /** How far under a ceiling a piece of the level above may hang and be reported. */
   private static final float MAX_HANG = 60;
+  /** A wedge thinner than this between a room and a wall is the imprecision of a drawing. */
+  private static final float MIN_ROOM_WALL_GAP = 2.5f;
+  /** The side of a room farther than this from a wall doesn't run along it. */
+  private static final float MAX_ROOM_WALL_GAP = 8;
   /** The top of a wall or of a piece this close to the foot of a railing bears it. */
   private static final float FOOT_TOLERANCE = 5;
   /** A door less than this above a floor opens on it. */
@@ -73,6 +77,7 @@ final class HomeStructureDefects {
     checkWallEnds(home, walls, issues, counts);
     checkWallTopsInFloors(home, walls, rooms, issues, counts);
     checkHiddenFloors(home, rooms, issues, counts);
+    checkRoomWallGaps(home, rooms, issues, counts);
     checkFurnitureThroughCeilings(home, furniture, rooms, issues, counts);
     checkFurnitureThroughOutdoorFloors(home, furniture, rooms, outdoorRooms, issues, counts);
     checkRailings(home, furniture, rooms, issues, counts);
@@ -310,6 +315,117 @@ final class HomeStructureDefects {
             + ") hides its floor over " + HomeDefects.format(Math.round(surface / 100.) / 100.) + " m2 of the rooms below, as "
             + label(below, rooms) + ": their ceiling is drawn from under it only, so those rooms show from " + label(room, rooms)
             + ". Show its floor (modify_room with \"floor_visible\":true) unless nobody looks into that room", room, below));
+      }
+    }
+  }
+
+  /**
+   * Reports the sides of rooms that run along a wall and stop {@value #MIN_ROOM_WALL_GAP} to {@value #MAX_ROOM_WALL_GAP} cm short
+   * of its face: no floor is drawn in the wedge between them.
+   */
+  private static void checkRoomWallGaps(Home home, List<Room> rooms, List<Issue> issues, int [] counts) {
+    List<Wall> homeWalls = new ArrayList<Wall>(home.getWalls());
+    List<Room> homeRooms = home.getRooms();
+    for (Room room : rooms) {
+      Level level = room.getLevel();
+      if (!isFloor(room)) {
+        continue;
+      }
+      float [][] points = room.getPoints();
+      // The walls and the rooms that may be along its sides
+      Rectangle2D bounds = HomeDefects.getArea(points).getBounds2D();
+      bounds.setRect(bounds.getX() - 20, bounds.getY() - 20, bounds.getWidth() + 40, bounds.getHeight() + 40);
+      List<Wall> walls = new ArrayList<Wall>();
+      List<float [][]> wallPoints = new ArrayList<float [][]>();
+      for (Wall wall : homeWalls) {
+        if (wall.getLevel() == level && wall.getLength() >= 10) {
+          float [][] polygon = wall.getPoints();
+          if (HomeDefects.getArea(polygon).getBounds2D().intersects(bounds)) {
+            walls.add(wall);
+            wallPoints.add(polygon);
+          }
+        }
+      }
+      if (walls.isEmpty()) {
+        continue;
+      }
+      boolean clockwise = room.isClockwise();
+      double worstGap = 0;
+      Wall worstWall = null;
+      float [] worstPlace = null;
+      for (int i = 0; i < points.length; i++) {
+        float [] point = points [i];
+        float [] next = points [(i + 1) % points.length];
+        double length = Math.hypot(next [0] - point [0], next [1] - point [1]);
+        if (length < 30) {
+          continue;
+        }
+        // Toward the outside of the room
+        double nx = (next [1] - point [1]) / length * (clockwise ? 1 : -1);
+        double ny = -(next [0] - point [0]) / length * (clockwise ? 1 : -1);
+        int count = (int)Math.max(4, Math.min(24, length / 20));
+        int gaps = 0;
+        int along = 0;
+        double sideGap = 0;
+        Wall sideWall = null;
+        float [] sidePlace = null;
+        for (int j = 0; j < count; j++) {
+          double t = (j + 0.5) / count;
+          double x = point [0] + (next [0] - point [0]) * t;
+          double y = point [1] + (next [1] - point [1]) * t;
+          float outX = (float)(x + nx * 0.3);
+          float outY = (float)(y + ny * 0.3);
+          boolean covered = false;
+          for (int k = 0; k < walls.size() && !covered; k++) {
+            covered = walls.get(k).containsPoint(outX, outY, 0.05f);
+          }
+          if (covered) {
+            along++;
+            continue;
+          }
+          for (Room other : homeRooms) {
+            if (other != room && other.getLevel() == level && other.getPointCount() >= 3 && other.isFloorVisible()
+                && other.containsPoint(outX, outY, 0.05f)) {
+              covered = true;
+              break;
+            }
+          }
+          if (covered) {
+            continue;
+          }
+          double gap = Double.NaN;
+          Wall gapWall = null;
+          for (int k = 0; k < walls.size(); k++) {
+            double distance = getDistanceAlong(wallPoints.get(k), x, y, nx, ny);
+            if (!Double.isNaN(distance) && !(distance >= gap)) {
+              gap = distance;
+              gapWall = walls.get(k);
+            }
+          }
+          if (!Double.isNaN(gap) && gap <= MAX_ROOM_WALL_GAP) {
+            along++;
+            if (gap > MIN_ROOM_WALL_GAP) {
+              gaps++;
+              if (gap > sideGap) {
+                sideGap = gap;
+                sideWall = gapWall;
+                sidePlace = new float [] {(float)x, (float)y};
+              }
+            }
+          }
+        }
+        // A side that runs along walls over most of its length, and leaves a wedge over a fifth of it at least
+        if (along * 10 >= count * 8 && gaps * 5 >= count && sideGap > worstGap) {
+          worstGap = sideGap;
+          worstWall = sideWall;
+          worstPlace = sidePlace;
+        }
+      }
+      if (worstWall != null) {
+        HomeDiagnostics.add(issues, counts, new Issue(Type.ROOM_WALL_GAP, label(room, rooms) + " stops up to " + round(worstGap)
+            + " cm short of the face of " + HomeDefects.id(worstWall, "W", homeWalls.indexOf(worstWall)) + ", as at ("
+            + Math.round(worstPlace [0]) + ", " + Math.round(worstPlace [1]) + "): no floor nor ceiling is drawn in the wedge between "
+            + "them. Move the points of the room to the face of the wall (modify_room with \"points\")", room, worstWall));
       }
     }
   }

@@ -2043,7 +2043,8 @@ top in the floor of a room above (`wall_top_in_floor`), a hidden floor over
 the rooms below (`floor_hidden_over_room`), a piece that hangs through a
 ceiling (`furniture_through_ceiling`) or comes through the floor of a deck
 (`under_floor_outdoors`), a railing over no floor (`railing_unsupported`), a
-door above the floors at its sides (`door_above_floor`) and the
+door above the floors at its sides (`door_above_floor`), a room that stops
+short of a slanted wall (`room_wall_gap`) and the
 finishes of wall sides (`wall_outside_finish_indoors`,
 `wall_inside_finish_outdoors`, `wall_side_unpainted`). A porch, a deck or a
 yard counts as the outside; `modify_room` with `"outdoor":true` or `false`

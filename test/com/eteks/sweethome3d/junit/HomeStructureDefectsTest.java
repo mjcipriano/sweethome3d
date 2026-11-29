@@ -194,6 +194,21 @@ public class HomeStructureDefectsTest {
   }
 
   @Test
+  public void testRoomShortOfSlantedWall() {
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[room_wall_gap]"));
+    // The partition leans by 10 cm over its length, and the kitchen keeps its straight side
+    this.partition.setXEnd(410);
+    String check = run("{\"action\":\"check_home\"}");
+    assertTrue(check, check.contains("warning [room_wall_gap]"));
+    assertTrue(check, check.contains("\"Kitchen\" stops up to "));
+    assertTrue(check, check.contains("cm short of the face of W1"));
+    // Its side moved along the face of the wall
+    this.kitchen.setPoints(new float [][] {{0, 0}, {395, 0}, {405, 400}, {0, 400}});
+    check = run("{\"action\":\"check_home\"}");
+    assertFalse(check, check.contains("\"Kitchen\" stops up to "));
+  }
+
+  @Test
   public void testPiecesThroughCeilingAndDeck() {
     addRoom("Bedroom", new float [][] {{0, 0}, {800, 0}, {800, 400}, {0, 400}}, this.upstairs);
     HomePieceOfFurniture box = new HomePieceOfFurniture(this.executor.findCatalogPiece("Table", false));
