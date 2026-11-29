@@ -233,4 +233,191 @@ public class AssistantModelInspector implements AssistantCommandExecutor.ModelIn
     opening.newBounds = getModelBounds(root, modelRotation);
     return opening;
   }
+
+  // ---- Joints: hinges and rails set one by one ----
+
+  /**
+   * A hinge or a rail of a model: where it is and the part it moves.
+   */
+  private static final class Joint {
+    String    name;            // hinge_N or rail_N
+    String    transformation;  // The name of its transformation
+    boolean   hinge;
+    int       axis;
+    double [] center;
+    double    sign;
+  }
+
+  /**
+   * Returns the hinges and the rails of a model. A part turns around the longest side of its hinges,
+   * and slides along the longest side of its rail.
+   */
+  private static List<Joint> findJoints(BranchGroup root) {
+    List<Joint> joints = new ArrayList<Joint>();
+    for (int kind = 0; kind < 2; kind++) {
+      String prefix = kind == 0 ? ModelManager.HINGE_PREFIX : ModelManager.RAIL_PREFIX;
+      for (int i = 1; i < 40; i++) {
+        String name = prefix + i;
+        TransformGroup group = findTransformGroup(root, name + ModelManager.DEFORMABLE_TRANSFORM_GROUP_SUFFIX);
+        if (group == null) {
+          break;
+        }
+        List<Node> supports = new ArrayList<Node>();
+        collect(root, name, supports);
+        for (int j = supports.size() - 1; j >= 0; j--) {
+          String supportName = (String)supports.get(j).getUserData();
+          if (supportName.length() > name.length() && Character.isDigit(supportName.charAt(name.length()))) {
+            supports.remove(j);
+          }
+        }
+        double [] supportBounds = getBounds(supports);
+        List<Node> parts = new ArrayList<Node>();
+        parts.add(group);
+        double [] partBounds = getBounds(parts);
+        if (supportBounds == null || partBounds == null) {
+          continue;
+        }
+        Joint joint = new Joint();
+        joint.hinge = kind == 0;
+        joint.name = (joint.hinge ? "hinge_" : "rail_") + i;
+        joint.transformation = name;
+        joint.center = new double [] {(supportBounds [0] + supportBounds [3]) / 2, (supportBounds [1] + supportBounds [4]) / 2,
+                                      (supportBounds [2] + supportBounds [5]) / 2};
+        double [] partCenter = {(partBounds [0] + partBounds [3]) / 2, (partBounds [1] + partBounds [4]) / 2,
+                                (partBounds [2] + partBounds [5]) / 2};
+        double [] size = {supportBounds [3] - supportBounds [0], supportBounds [4] - supportBounds [1],
+                          supportBounds [5] - supportBounds [2]};
+        joint.axis = size [1] >= size [0] && size [1] >= size [2] ? 1 : size [0] >= size [2] ? 0 : 2;
+        if (joint.hinge) {
+          // The same directions as the leaves that getOpening turns: two leaves that face each other open in opposite ways
+          joint.sign = joint.axis == 1 ? (partCenter [0] >= joint.center [0] ? 1 : -1)
+              : joint.axis == 0 ? (partCenter [1] <= joint.center [1] ? 1 : -1)
+              : (partCenter [0] >= joint.center [0] ? 1 : -1);
+        } else {
+          // A positive distance moves the part toward the far end of its rail
+          joint.sign = joint.center [joint.axis] >= partCenter [joint.axis] ? 1 : -1;
+        }
+        joints.add(joint);
+      }
+    }
+    return joints;
+  }
+
+  private static Transformation createTransformation(Joint joint, float value) {
+    Transform3D transform = new Transform3D();
+    if (joint.hinge) {
+      Transform3D rotation = new Transform3D();
+      double radians = Math.toRadians(value) * joint.sign;
+      if (joint.axis == 1) {
+        rotation.rotY(radians);
+      } else if (joint.axis == 0) {
+        rotation.rotX(radians);
+      } else {
+        rotation.rotZ(radians);
+      }
+      Transform3D toOrigin = new Transform3D();
+      toOrigin.setTranslation(new Vector3d(-joint.center [0], -joint.center [1], -joint.center [2]));
+      Transform3D fromOrigin = new Transform3D();
+      fromOrigin.setTranslation(new Vector3d(joint.center [0], joint.center [1], joint.center [2]));
+      transform.mul(fromOrigin, rotation);
+      transform.mul(toOrigin);
+    } else {
+      double [] translation = new double [3];
+      translation [joint.axis] = value * joint.sign;
+      transform.setTranslation(new Vector3d(translation [0], translation [1], translation [2]));
+    }
+    float [] matrix = new float [16];
+    transform.get(matrix);
+    return new Transformation(joint.transformation, new float [][] {
+        {matrix [0], matrix [1], matrix [2], matrix [3]},
+        {matrix [4], matrix [5], matrix [6], matrix [7]},
+        {matrix [8], matrix [9], matrix [10], matrix [11]}});
+  }
+
+  /**
+   * Returns the angle of a hinge in degrees or the distance of a rail that a transformation gives.
+   */
+  private static float getValue(Joint joint, Transformation transformation) {
+    if (transformation == null) {
+      return 0;
+    }
+    float [][] matrix = transformation.getMatrix();
+    double value;
+    if (!joint.hinge) {
+      value = matrix [joint.axis][3];
+    } else if (joint.axis == 1) {
+      value = Math.toDegrees(Math.atan2(matrix [0][2], matrix [0][0]));
+    } else if (joint.axis == 0) {
+      value = Math.toDegrees(Math.atan2(matrix [2][1], matrix [1][1]));
+    } else {
+      value = Math.toDegrees(Math.atan2(matrix [1][0], matrix [0][0]));
+    }
+    value *= joint.sign;
+    return (float)(Math.round(value * 100) / 100.);
+  }
+
+  private static Transformation find(Transformation [] transformations, String name) {
+    if (transformations != null) {
+      for (Transformation transformation : transformations) {
+        if (transformation.getName().equals(name)) {
+          return transformation;
+        }
+      }
+    }
+    return null;
+  }
+
+  public List<AssistantCommandExecutor.ModelJoint> getJoints(Content model, float [][] modelRotation,
+                                                             Transformation [] currentTransformations) throws IOException {
+    List<AssistantCommandExecutor.ModelJoint> joints = new ArrayList<AssistantCommandExecutor.ModelJoint>();
+    for (Joint joint : findJoints(load(model))) {
+      joints.add(new AssistantCommandExecutor.ModelJoint(joint.name, getValue(joint, find(currentTransformations, joint.transformation))));
+    }
+    return joints;
+  }
+
+  public AssistantCommandExecutor.ModelPose getPose(Content model, float [][] modelRotation,
+                                                    Transformation [] currentTransformations,
+                                                    Map<String, Float> values) throws IOException {
+    AssistantCommandExecutor.ModelPose pose = new AssistantCommandExecutor.ModelPose();
+    pose.restBounds = getModelBounds(load(model), modelRotation);
+    BranchGroup currentRoot = load(model);
+    apply(currentRoot, currentTransformations);
+    pose.currentBounds = getModelBounds(currentRoot, modelRotation);
+
+    BranchGroup root = load(model);
+    List<Joint> joints = findJoints(root);
+    Map<String, Transformation> transformations = new TreeMap<String, Transformation>();
+    if (currentTransformations != null) {
+      for (Transformation transformation : currentTransformations) {
+        transformations.put(transformation.getName(), transformation);
+      }
+    }
+    List<String> known = new ArrayList<String>();
+    for (Joint joint : joints) {
+      known.add(joint.name);
+      pose.hingeCount += joint.hinge ? 1 : 0;
+      pose.railCount += joint.hinge ? 0 : 1;
+      Float value = values.get(joint.name);
+      if (value != null) {
+        if (Math.abs(value.floatValue()) < 0.005f) {
+          transformations.remove(joint.transformation);
+        } else {
+          transformations.put(joint.transformation, createTransformation(joint, value.floatValue()));
+        }
+      }
+      pose.joints.add(new AssistantCommandExecutor.ModelJoint(joint.name,
+          value != null ? value.floatValue() : getValue(joint, transformations.get(joint.transformation))));
+    }
+    for (String name : values.keySet()) {
+      if (!known.contains(name)) {
+        pose.unknownJoints.add(name);
+      }
+    }
+    pose.transformations = transformations.isEmpty() ? null
+        : transformations.values().toArray(new Transformation [transformations.size()]);
+    apply(root, pose.transformations);
+    pose.newBounds = getModelBounds(root, modelRotation);
+    return pose;
+  }
 }

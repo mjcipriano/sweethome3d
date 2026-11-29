@@ -1388,6 +1388,9 @@ public class HomeMCPHandler {
     checkProperties.put("crossings", property("boolean",
         "true lists the items that cross another item, level by level: furniture in a wall or in another piece, doors across "
         + "a wall, walls that cross, roofs in rooms, walls and ceilings above the roof. By default they are only counted"));
+    checkProperties.put("states", enumProperty(
+        "\"all\" also checks the states of furniture other than the ones shown (see add_state): a state that would cross a wall "
+        + "or another piece is listed, as a recliner whose footrest would hit a table", "all"));
     tools.add(tool("check_home", "Check home",
         "Looks for defects in the plan: walls that end close to each other without being joined, "
         + "duplicated or empty items, doors and windows that aren't in a wall, furniture under the "
@@ -1503,6 +1506,9 @@ public class HomeMCPHandler {
     image3DProperties.put("labels", property("boolean", "true draws the id of each item in sight on the picture, and lists them"));
     image3DProperties.put("version", property("string", "Draws a saved version instead of the home as it is now, without restoring it: "
         + "its number in list_versions (1 = the most recent) or a part of its label. From the camera of the home unless a view is given"));
+    image3DProperties.put("states", property("object",
+        "Draws pieces of furniture in another of their states for this picture only, without changing the home: "
+        + "{\"F1\":\"reclined\"} (see the add_state and set_state commands), for views before and after"));
     image3DProperties.put("xray", property("boolean", "true draws the trees and the shrubs built by add_tree and add_shrub pale "
         + "and seen through, to see what is behind them"));
     image3DProperties.put("season", enumProperty("Draws the generated trees and shrubs in this season for this picture, "
@@ -3553,6 +3559,7 @@ public class HomeMCPHandler {
     if (sweep == null && (!occludingPieces.isEmpty() || !onlyIds.isEmpty() || this.detached
                           || arguments.get("exclude_tags") != null || arguments.get("include_tags") != null
                           || arguments.get("hide_ids") != null || arguments.get("xray") != null
+                          || arguments.get("states") != null
                           || arguments.get("season") != null || arguments.get("cutaway") != null
                           || arguments.get("date") != null || arguments.get("time") != null)) {
       List<String> excludedTags = strings(arguments.get("exclude_tags"));
@@ -3662,6 +3669,34 @@ public class HomeMCPHandler {
         }
         index++;
       }
+      // Furniture drawn in another of its states
+      String statesText = "";
+      if (arguments.get("states") != null) {
+        if (!(arguments.get("states") instanceof Map)) {
+          return toolResult("\"states\" is an object: the state of each piece by its id, like {\"F1\":\"reclined\"}.", true);
+        }
+        List<HomePieceOfFurniture> allFurniture = HomeFurnitureStates.getAllFurniture(furniture);
+        List<HomePieceOfFurniture> allDrawnFurniture = HomeFurnitureStates.getAllFurniture(drawnFurniture);
+        for (Map.Entry<?, ?> entry : ((Map<?, ?>)arguments.get("states")).entrySet()) {
+          String id = String.valueOf(entry.getKey()).trim();
+          HomePieceOfFurniture statePiece = null;
+          for (int i = 0; i < allFurniture.size() && i < allDrawnFurniture.size(); i++) {
+            if (id.equalsIgnoreCase(HomeItemIds.getId(allFurniture.get(i)))) {
+              statePiece = allDrawnFurniture.get(i);
+            }
+          }
+          if (statePiece == null) {
+            return toolResult("\"states\": no piece of furniture has the id " + id + ".", true);
+          }
+          String state = HomeFurnitureStates.findState(statePiece, entry.getValue() != null ? entry.getValue().toString() : null);
+          if (state == null || !HomeFurnitureStates.setState(statePiece, state)) {
+            return toolResult("\"states\": " + id + " has no state \"" + entry.getValue() + "\". Its states: "
+                + HomeFurnitureStates.getStateNames(statePiece) + ".", true);
+          }
+          statesText += (statesText.length() == 0 ? " Drawn in another state for this picture: " : ", ") + id + " \"" + state + "\"";
+        }
+        statesText += statesText.length() > 0 ? "; the home isn't changed." : "";
+      }
       hiddenDescription = (!onlyIds.isEmpty() ? " Only " + onlyIds.toString().replace("[", "").replace("]", "")
               + (onlyIds.size() == 1 ? " is" : " are") + " drawn (only_ids):" : "")
           + (hidden == 0 && onlyIds.isEmpty() && occludingPieces.isEmpty() && season == null && !xray && Double.isNaN(cutaway)
@@ -3669,6 +3704,7 @@ public class HomeMCPHandler {
           + (changed > 0 ? ", " + changed + " generated plants drawn " + (xray ? "pale and seen through" : "in " + season) : "")
           + (xray && changed == 0 ? " (no generated plant to see through: catalog trees are left out with exclude_tags)" : "")
           + (!Double.isNaN(cutaway) ? "; the walls aren't cut by \"cutaway\"" : "") + "." + sunText);
+      hiddenDescription += statesText;
       if (!occludingPieces.isEmpty()) {
         StringBuilder ids = new StringBuilder();
         for (int i = 0; i < occludingPieces.size() && i < 12; i++) {

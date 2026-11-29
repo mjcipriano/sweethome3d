@@ -1,0 +1,1012 @@
+/*
+ * HomeFurnitureStates.java 29 nov. 2026
+ *
+ * Sweet Home 3D, Copyright (c) 2026 Space Mushrooms <info@sweethome3d.com>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ */
+package com.eteks.sweethome3d.viewcontroller;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.WeakHashMap;
+
+import com.eteks.sweethome3d.model.Content;
+import com.eteks.sweethome3d.model.Home;
+import com.eteks.sweethome3d.model.HomeFurnitureGroup;
+import com.eteks.sweethome3d.model.HomeMaterial;
+import com.eteks.sweethome3d.model.HomePieceOfFurniture;
+import com.eteks.sweethome3d.model.HomeTexture;
+import com.eteks.sweethome3d.model.TextureImage;
+import com.eteks.sweethome3d.model.Transformation;
+import com.eteks.sweethome3d.tools.ResourceURLContent;
+import com.eteks.sweethome3d.tools.URLContent;
+
+/**
+ * The states of a piece of furniture: the shapes it may take, as a recliner closed or reclined,
+ * a table folded or open, a sofa or the bed it turns into. A state has a name and is of one of two kinds:
+ * <ul><li>a <em>pose</em>, the model of the piece with a set of transformations of its parts
+ * (the hinges and the rails of the models made with them);</li>
+ * <li>a <em>model</em>, another 3D model with its own rotation, size and materials.</li></ul>
+ * The current state of a piece is the one its usual fields describe (model, rotation, size, place,
+ * transformations, materials), so a program that knows nothing of states shows the piece as it is.
+ * The other states are stored in properties of the piece, the models as contents saved with the home:
+ * <ul><li><code>com.eteks.sweethome3d.states</code>: the names of the states, separated by commas;</li>
+ * <li><code>com.eteks.sweethome3d.state</code>: the name of the current one;</li>
+ * <li><code>com.eteks.sweethome3d.state.<i>name</i>.kind</code>: <code>pose</code> or <code>model</code>;</li>
+ * <li><code>...state.<i>name</i>.model</code>, <code>.icon</code>, <code>.planIcon</code>: contents;</li>
+ * <li><code>...state.<i>name</i>.modelRotation</code>: 9 numbers;</li>
+ * <li><code>...state.<i>name</i>.size</code>: width, depth and height;</li>
+ * <li><code>...state.<i>name</i>.anchor</code>: the side of the piece that keeps its place when its size changes;</li>
+ * <li><code>...state.<i>name</i>.offset</code>: where the center of a pose is from the one of the model at rest;</li>
+ * <li><code>...state.<i>name</i>.modelTransformations</code>: <code>name:12 numbers</code> separated by semicolons;</li>
+ * <li><code>...state.<i>name</i>.modelMaterials</code>: the materials changed in this state, at JSON format,
+ * with the images of their textures in <code>...state.<i>name</i>.materialImage<i>N</i></code>.</li></ul>
+ * A furniture library gives the same properties without the prefix <code>com.eteks.sweethome3d.</code>
+ * (<code>states#3=closed,reclined</code>, <code>state.reclined.model#3:CONTENT=...</code>).
+ * @author Sweet Home 3D contributors
+ */
+public final class HomeFurnitureStates {
+  private static final String PREFIX = "com.eteks.sweethome3d.";
+  /** The property of a piece that lists the names of its states. */
+  public static final String STATES_PROPERTY = PREFIX + "states";
+  /** The property of a piece that names its current state. */
+  public static final String STATE_PROPERTY = PREFIX + "state";
+  /** The name given to the state a piece is in when its first other state is added. */
+  public static final String DEFAULT_STATE = "default";
+  public static final String KIND_POSE = "pose";
+  public static final String KIND_MODEL = "model";
+  /** The sides of a piece that may keep their place when its size changes. */
+  public static final List<String> ANCHORS = Arrays.asList("center", "back", "front", "left", "right");
+  /** The largest count of states of a piece. */
+  public static final int MAX_STATES = 24;
+
+  private static final String [] FIELDS = {"kind", "model", "icon", "planIcon", "modelRotation", "size", "anchor", "offset",
+      "modelTransformations", "modelMaterials", "modelFlags"};
+  private static final String MATERIAL_IMAGE = "materialImage";
+
+  /** The states dropped from the pieces of a home when it was read. */
+  private static final Map<Home, List<String>> LOST_STATES = new WeakHashMap<Home, List<String>>();
+
+  private HomeFurnitureStates() {
+    // Utility class
+  }
+
+  /**
+   * A state of a piece: what its usual fields are, or will be, in this state.
+   */
+  public static final class State {
+    public String            kind = KIND_POSE;
+    /** The model of a state of kind model, or <code>null</code> for the model of the piece. */
+    public Content           model;
+    public Content           icon;
+    public Content           planIcon;
+    public float [][]        modelRotation;
+    public float             width;
+    public float             depth;
+    public float             height;
+    /** A value of {@link #ANCHORS}, or <code>null</code>. */
+    public String            anchor;
+    /** How far the center of a pose is from the one of its model at rest: toward the right, the front and the top of the piece. */
+    public float []          offset;
+    public Transformation [] modelTransformations;
+    public HomeMaterial []   modelMaterials;
+    public int               modelFlags;
+  }
+
+  // ---- Names ----
+
+  /**
+   * Returns <code>true</code> if a text may name a state: letters, digits, <code>_</code> and
+   * <code>-</code>, 40 characters at most.
+   */
+  public static boolean isValidName(String name) {
+    return name != null && name.matches("[A-Za-z0-9_\\-]{1,40}");
+  }
+
+  /**
+   * Returns the names of the states of a piece, the current one included, or an empty list.
+   */
+  public static List<String> getStateNames(HomePieceOfFurniture piece) {
+    normalize(piece);
+    String value = piece.getProperty(STATES_PROPERTY);
+    List<String> names = new ArrayList<String>();
+    if (value != null) {
+      for (String name : value.split(",")) {
+        name = name.trim();
+        if (isValidName(name) && !names.contains(name)) {
+          names.add(name);
+        }
+      }
+    }
+    return names;
+  }
+
+  /**
+   * Returns the name of the state a piece is in, or <code>null</code> if it has no states.
+   */
+  public static String getCurrentState(HomePieceOfFurniture piece) {
+    List<String> names = getStateNames(piece);
+    if (names.isEmpty()) {
+      return null;
+    }
+    String current = piece.getProperty(STATE_PROPERTY);
+    return current != null && names.contains(current.trim()) ? current.trim() : names.get(0);
+  }
+
+  /**
+   * Returns the name of a state of a piece written in any case, or <code>null</code>.
+   */
+  public static String findState(HomePieceOfFurniture piece, String name) {
+    if (name != null) {
+      for (String state : getStateNames(piece)) {
+        if (state.equalsIgnoreCase(name.trim())) {
+          return state;
+        }
+      }
+    }
+    return null;
+  }
+
+  private static String key(String state, String field) {
+    return STATE_PROPERTY + "." + state + "." + field;
+  }
+
+  /**
+   * Gives their full names to the properties of states that a furniture library wrote without prefix.
+   */
+  private static void normalize(HomePieceOfFurniture piece) {
+    if (piece.getProperty(STATES_PROPERTY) != null || piece.getProperty("states") == null) {
+      return;
+    }
+    for (String name : new ArrayList<String>(piece.getPropertyNames())) {
+      if (name.equals("states") || name.equals("state") || name.startsWith("state.")) {
+        Object value = piece.isContentProperty(name) ? (Object)piece.getContentProperty(name) : piece.getProperty(name);
+        if (value instanceof URLContent && ((URLContent)value).isJAREntry() && !(value instanceof ResourceURLContent)) {
+          // The model of a state in a library comes with the files beside it, as its materials and their images
+          value = new ResourceURLContent(((URLContent)value).getURL(), true);
+        } else if (value instanceof ResourceURLContent && !((ResourceURLContent)value).isMultiPartResource()) {
+          value = new ResourceURLContent(((ResourceURLContent)value).getURL(), true);
+        }
+        piece.setProperty(name, (Object)null);
+        piece.setProperty(PREFIX + name, value);
+      }
+    }
+  }
+
+  /**
+   * Returns the properties that give its states to a piece in a furniture library, with the names such
+   * a library uses: texts, and the models of the states that have their own as contents.
+   * The materials changed in a state aren't kept.
+   */
+  public static Map<String, Object> getLibraryProperties(HomePieceOfFurniture piece) {
+    Map<String, Object> properties = new LinkedHashMap<String, Object>();
+    List<String> names = getStateNames(piece);
+    if (names.isEmpty()) {
+      return properties;
+    }
+    String current = getCurrentState(piece);
+    List<String> kept = new ArrayList<String>();
+    for (String name : names) {
+      State state = name.equals(current) ? capture(piece, getStoredKind(piece, name)) : getStoredState(piece, name);
+      if (state == null) {
+        continue;
+      }
+      State stored = getStoredState(piece, name);
+      if (stored != null) {
+        state.anchor = stored.anchor;
+        state.offset = name.equals(current) && !Arrays.equals(stored.modelTransformations, state.modelTransformations)
+            ? null : stored.offset;
+      }
+      kept.add(name);
+      String prefix = "state." + name + ".";
+      properties.put(prefix + "kind", state.kind);
+      properties.put(prefix + "size", format(state.width) + "," + format(state.depth) + "," + format(state.height));
+      if (KIND_MODEL.equals(state.kind)) {
+        // The model of the state shown is the one of the piece
+        if (state.model != null && !name.equals(current)) {
+          properties.put(prefix + "model", state.model);
+        }
+        if (state.modelRotation != null) {
+          StringBuilder rotation = new StringBuilder();
+          for (float [] row : state.modelRotation) {
+            for (float value : row) {
+              rotation.append(rotation.length() > 0 ? " " : "").append(format(value));
+            }
+          }
+          properties.put(prefix + "modelRotation", rotation.toString());
+        }
+        if (state.modelFlags != 0) {
+          properties.put(prefix + "modelFlags", String.valueOf(state.modelFlags));
+        }
+      }
+      if (state.anchor != null) {
+        properties.put(prefix + "anchor", state.anchor);
+      }
+      if (state.offset != null) {
+        properties.put(prefix + "offset", format(state.offset [0]) + "," + format(state.offset [1]) + "," + format(state.offset [2]));
+      }
+      if (state.modelTransformations != null && state.modelTransformations.length > 0) {
+        properties.put(prefix + "modelTransformations", formatTransformations(state.modelTransformations));
+      }
+    }
+    if (kept.size() < 2) {
+      properties.clear();
+      return properties;
+    }
+    StringBuilder text = new StringBuilder();
+    for (String name : kept) {
+      text.append(text.length() > 0 ? "," : "").append(name);
+    }
+    properties.put("states", text.toString());
+    properties.put("state", current);
+    return properties;
+  }
+
+  // ---- Reading and writing a state ----
+
+  /**
+   * Returns the state of a piece described by its usual fields.
+   * @param kind the kind of the state
+   */
+  public static State capture(HomePieceOfFurniture piece, String kind) {
+    State state = new State();
+    state.kind = KIND_MODEL.equals(kind) ? KIND_MODEL : KIND_POSE;
+    state.model = piece.getModel();
+    state.icon = piece.getIcon();
+    state.planIcon = piece.getPlanIcon();
+    state.modelRotation = piece.getModelRotation();
+    state.width = piece.getWidth();
+    state.depth = piece.getDepth();
+    state.height = piece.getHeight();
+    state.modelTransformations = piece.getModelTransformations();
+    state.modelMaterials = piece.getModelMaterials();
+    state.modelFlags = piece.getModelFlags();
+    return state;
+  }
+
+  /**
+   * Returns a state stored in the properties of a piece, or <code>null</code> if it isn't complete:
+   * a state without size, or a state of kind model whose model is missing.
+   */
+  public static State getStoredState(HomePieceOfFurniture piece, String name) {
+    normalize(piece);
+    State state = new State();
+    state.kind = KIND_MODEL.equals(piece.getProperty(key(name, "kind"))) ? KIND_MODEL : KIND_POSE;
+    float [] size = parseFloats(piece.getProperty(key(name, "size")), 3);
+    if (size == null || !(size [0] > 0) || !(size [1] > 0) || !(size [2] > 0)) {
+      return null;
+    }
+    state.width = size [0];
+    state.depth = size [1];
+    state.height = size [2];
+    if (KIND_MODEL.equals(state.kind)) {
+      state.model = piece.isContentProperty(key(name, "model")) ? piece.getContentProperty(key(name, "model")) : null;
+      if (state.model == null) {
+        return null;
+      }
+      state.icon = piece.isContentProperty(key(name, "icon")) ? piece.getContentProperty(key(name, "icon")) : null;
+      state.planIcon = piece.isContentProperty(key(name, "planIcon")) ? piece.getContentProperty(key(name, "planIcon")) : null;
+      float [] rotation = parseFloats(piece.getProperty(key(name, "modelRotation")), 9);
+      state.modelRotation = rotation == null
+          ? new float [][] {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
+          : new float [][] {{rotation [0], rotation [1], rotation [2]}, {rotation [3], rotation [4], rotation [5]},
+                            {rotation [6], rotation [7], rotation [8]}};
+      state.modelMaterials = parseMaterials(piece, name);
+      try {
+        state.modelFlags = piece.getProperty(key(name, "modelFlags")) != null
+            ? Integer.parseInt(piece.getProperty(key(name, "modelFlags")).trim()) : 0;
+      } catch (NumberFormatException ex) {
+        state.modelFlags = 0;
+      }
+    }
+    String anchor = piece.getProperty(key(name, "anchor"));
+    state.anchor = anchor != null && ANCHORS.contains(anchor.trim().toLowerCase(Locale.ENGLISH))
+        ? anchor.trim().toLowerCase(Locale.ENGLISH) : null;
+    state.offset = parseFloats(piece.getProperty(key(name, "offset")), 3);
+    state.modelTransformations = parseTransformations(piece.getProperty(key(name, "modelTransformations")));
+    return state;
+  }
+
+  /**
+   * Stores a state in the properties of a piece, and adds its name to the names of its states.
+   */
+  public static void store(HomePieceOfFurniture piece, String name, State state) {
+    normalize(piece);
+    for (String propertyName : new ArrayList<String>(piece.getPropertyNames())) {
+      if (propertyName.startsWith(key(name, ""))) {
+        piece.setProperty(propertyName, (Object)null);
+      }
+    }
+    piece.setProperty(key(name, "kind"), state.kind);
+    piece.setProperty(key(name, "size"), format(state.width) + "," + format(state.depth) + "," + format(state.height));
+    if (KIND_MODEL.equals(state.kind)) {
+      piece.setProperty(key(name, "model"), state.model);
+      piece.setProperty(key(name, "icon"), state.icon);
+      piece.setProperty(key(name, "planIcon"), state.planIcon);
+      if (state.modelRotation != null) {
+        StringBuilder rotation = new StringBuilder();
+        for (float [] row : state.modelRotation) {
+          for (float value : row) {
+            rotation.append(rotation.length() > 0 ? " " : "").append(format(value));
+          }
+        }
+        piece.setProperty(key(name, "modelRotation"), rotation.toString());
+      }
+      storeMaterials(piece, name, state.modelMaterials);
+      if (state.modelFlags != 0) {
+        piece.setProperty(key(name, "modelFlags"), String.valueOf(state.modelFlags));
+      }
+    }
+    if (state.anchor != null) {
+      piece.setProperty(key(name, "anchor"), state.anchor);
+    }
+    if (state.offset != null) {
+      piece.setProperty(key(name, "offset"), format(state.offset [0]) + "," + format(state.offset [1]) + "," + format(state.offset [2]));
+    }
+    if (state.modelTransformations != null && state.modelTransformations.length > 0) {
+      piece.setProperty(key(name, "modelTransformations"), formatTransformations(state.modelTransformations));
+    }
+    List<String> names = getStateNames(piece);
+    if (!names.contains(name)) {
+      names.add(name);
+      setStateNames(piece, names);
+    }
+  }
+
+  private static void setStateNames(HomePieceOfFurniture piece, List<String> names) {
+    StringBuilder text = new StringBuilder();
+    for (String name : names) {
+      text.append(text.length() > 0 ? "," : "").append(name);
+    }
+    piece.setProperty(STATES_PROPERTY, names.isEmpty() ? null : text.toString());
+    if (names.isEmpty()) {
+      piece.setProperty(STATE_PROPERTY, null);
+    }
+  }
+
+  /**
+   * Removes what is stored of a state of a piece. A piece left with one state has no states any more.
+   */
+  private static void removeStored(HomePieceOfFurniture piece, String name) {
+    for (String propertyName : new ArrayList<String>(piece.getPropertyNames())) {
+      if (propertyName.startsWith(key(name, ""))) {
+        piece.setProperty(propertyName, (Object)null);
+      }
+    }
+    List<String> names = getStateNames(piece);
+    names.remove(name);
+    if (names.size() <= 1) {
+      for (String other : names) {
+        for (String propertyName : new ArrayList<String>(piece.getPropertyNames())) {
+          if (propertyName.startsWith(key(other, ""))) {
+            piece.setProperty(propertyName, (Object)null);
+          }
+        }
+      }
+      names.clear();
+    }
+    setStateNames(piece, names);
+  }
+
+  // ---- Changing the states of a piece ----
+
+  /**
+   * Gives its first state to a piece: the one it is in, under <code>currentName</code>, is stored
+   * and becomes its current state. Does nothing if the piece has states already.
+   * @param kind the kind of this state
+   */
+  public static void ensureStates(HomePieceOfFurniture piece, String currentName, String kind) {
+    if (getStateNames(piece).isEmpty()) {
+      store(piece, currentName, capture(piece, kind));
+      piece.setProperty(STATE_PROPERTY, currentName);
+    }
+  }
+
+  /**
+   * Adds a state to a piece, or replaces the one of the same name, without changing the state
+   * the piece is in. The piece gets its first state from what it is, named <code>currentName</code>.
+   * The poses of a piece are the ones of one model: once a piece has a state of kind model, each of its
+   * states stores its model, a pose added later being a pose of the model the piece shows.
+   * @throws IllegalArgumentException if the name isn't valid, if the piece has too many states,
+   *           or if <code>name</code> is the state the piece is in
+   */
+  public static void addState(HomePieceOfFurniture piece, String name, State state, String currentName) {
+    if (!isValidName(name)) {
+      throw new IllegalArgumentException("the name of a state is made of letters, digits, _ and -, 40 at most");
+    }
+    ensureStates(piece, isValidName(currentName) && !currentName.equalsIgnoreCase(name) ? currentName
+        : DEFAULT_STATE.equalsIgnoreCase(name) ? "initial" : DEFAULT_STATE, state.kind);
+    String existing = findState(piece, name);
+    if (existing != null && existing.equals(getCurrentState(piece))) {
+      throw new IllegalArgumentException("\"" + existing + "\" is the state the piece is in: change the piece itself, or switch to another state first");
+    }
+    if (existing == null && getStateNames(piece).size() >= MAX_STATES) {
+      throw new IllegalArgumentException("a piece has " + MAX_STATES + " states at most");
+    }
+    boolean modelStates = KIND_MODEL.equals(state.kind);
+    for (String other : getStateNames(piece)) {
+      modelStates |= KIND_MODEL.equals(getStoredKind(piece, other));
+    }
+    if (modelStates) {
+      State shown = capture(piece, KIND_MODEL);
+      for (String other : getStateNames(piece)) {
+        State pose = KIND_MODEL.equals(getStoredKind(piece, other)) ? null : getStoredState(piece, other);
+        if (pose != null) {
+          store(piece, other, toModelState(pose, shown));
+        }
+      }
+      if (!KIND_MODEL.equals(state.kind)) {
+        state = toModelState(state, shown);
+      }
+    }
+    store(piece, existing != null ? existing : name, state);
+  }
+
+  /**
+   * Returns a pose as a state of kind model, with the model that a piece shows.
+   */
+  private static State toModelState(State pose, State shown) {
+    State state = new State();
+    state.kind = KIND_MODEL;
+    state.model = shown.model;
+    state.icon = shown.icon;
+    state.planIcon = shown.planIcon;
+    state.modelRotation = shown.modelRotation;
+    state.modelMaterials = shown.modelMaterials;
+    state.modelFlags = shown.modelFlags;
+    state.width = pose.width;
+    state.depth = pose.depth;
+    state.height = pose.height;
+    state.anchor = pose.anchor;
+    state.offset = pose.offset;
+    state.modelTransformations = pose.modelTransformations;
+    return state;
+  }
+
+  /**
+   * Removes a state of a piece. The piece never changes: when the state removed is the one it is in,
+   * the first of its other states becomes its current state and takes the shape the piece shows.
+   * @return <code>false</code> if the piece has no such state
+   */
+  public static boolean removeState(HomePieceOfFurniture piece, String name) {
+    String state = findState(piece, name);
+    if (state == null) {
+      return false;
+    }
+    String current = getCurrentState(piece);
+    if (state.equals(current)) {
+      // The piece keeps its shape under the name of the next state, whose stored shape is forgotten
+      List<String> names = getStateNames(piece);
+      String next = names.get(names.indexOf(state) == 0 ? 1 : 0);
+      State shown = capture(piece, getStoredKind(piece, state));
+      State stored = getStoredState(piece, state);
+      if (stored != null) {
+        shown.anchor = stored.anchor;
+        shown.offset = stored.offset;
+      }
+      removeStored(piece, state);
+      if (!getStateNames(piece).isEmpty()) {
+        store(piece, next, shown);
+        piece.setProperty(STATE_PROPERTY, next);
+      }
+    } else {
+      removeStored(piece, state);
+    }
+    return true;
+  }
+
+  /**
+   * Renames a state of a piece.
+   * @throws IllegalArgumentException if the new name isn't valid or names another state
+   */
+  public static boolean renameState(HomePieceOfFurniture piece, String name, String newName) {
+    String state = findState(piece, name);
+    if (state == null) {
+      return false;
+    }
+    if (!isValidName(newName)) {
+      throw new IllegalArgumentException("the name of a state is made of letters, digits, _ and -, 40 at most");
+    }
+    String other = findState(piece, newName);
+    if (other != null && !other.equals(state)) {
+      throw new IllegalArgumentException("the piece has a state \"" + other + "\" already");
+    }
+    if (state.equals(newName)) {
+      return true;
+    }
+    for (String propertyName : new ArrayList<String>(piece.getPropertyNames())) {
+      if (propertyName.startsWith(key(state, ""))) {
+        Object value = piece.isContentProperty(propertyName)
+            ? (Object)piece.getContentProperty(propertyName) : piece.getProperty(propertyName);
+        piece.setProperty(propertyName, (Object)null);
+        piece.setProperty(key(newName, propertyName.substring(key(state, "").length())), value);
+      }
+    }
+    boolean current = state.equals(getCurrentState(piece));
+    List<String> names = getStateNames(piece);
+    names.set(names.indexOf(state), newName);
+    setStateNames(piece, names);
+    if (current) {
+      piece.setProperty(STATE_PROPERTY, newName);
+    }
+    return true;
+  }
+
+  private static String getStoredKind(HomePieceOfFurniture piece, String name) {
+    return KIND_MODEL.equals(piece.getProperty(key(name, "kind"))) ? KIND_MODEL : KIND_POSE;
+  }
+
+  /**
+   * Puts a piece in one of its states: what the piece shows is stored back in the state it leaves,
+   * then its model, rotation, size, transformations and materials become the ones of the state it
+   * enters, and it moves to keep the anchored side where it was.
+   * @return <code>false</code> if the piece has no such state, or if this state is incomplete
+   */
+  public static boolean setState(HomePieceOfFurniture piece, String name) {
+    String target = findState(piece, name);
+    if (target == null) {
+      return false;
+    }
+    String current = getCurrentState(piece);
+    if (target.equals(current)) {
+      return true;
+    }
+    State next = getStoredState(piece, target);
+    if (next == null) {
+      return false;
+    }
+    State previous = getStoredState(piece, current);
+    // What changed in the piece since it entered its state belongs to that state
+    State shown = capture(piece, getStoredKind(piece, current));
+    if (previous != null) {
+      shown.anchor = previous.anchor;
+      shown.offset = previous.modelTransformations == null && shown.modelTransformations == null
+          || previous.modelTransformations != null && shown.modelTransformations != null
+             && Arrays.equals(previous.modelTransformations, shown.modelTransformations)
+                ? previous.offset : null;
+    }
+    store(piece, current, shown);
+    applyState(piece, next, shown);
+    piece.setProperty(STATE_PROPERTY, target);
+    return true;
+  }
+
+  /**
+   * Gives a piece the model, the size and the pose of a state, and moves it:
+   * <ul><li>between two states of a same model that know where their center is, by the distance between
+   * these centers;</li>
+   * <li>otherwise to keep in place the side told by the anchor of the state it enters or,
+   * if it has none, by the one of the state it leaves. Without anchor its center stays in place.</li></ul>
+   * The bottom of the piece keeps its elevation, but between two poses whose centers are known.
+   * @param previous the state the piece leaves, which its fields describe
+   */
+  public static void applyState(HomePieceOfFurniture piece, State next, State previous) {
+    float dx = 0;
+    float dy = 0;
+    float dz = 0;
+    if (next.offset != null && previous.offset != null
+        && (!KIND_MODEL.equals(next.kind) && !KIND_MODEL.equals(previous.kind)
+            || next.model != null && next.model.equals(previous.model))) {
+      dx = next.offset [0] - previous.offset [0];
+      dy = next.offset [1] - previous.offset [1];
+      dz = next.offset [2] - previous.offset [2];
+      if (piece.isModelMirrored()) {
+        dx = -dx;
+      }
+    } else {
+      String anchor = next.anchor != null ? next.anchor : previous.anchor;
+      float [] shift = getAnchorShift(anchor, next.width - previous.width, next.depth - previous.depth);
+      dx = shift [0];
+      dy = shift [1];
+    }
+    if (KIND_MODEL.equals(next.kind)) {
+      piece.setModel(next.model);
+      if (next.icon != null) {
+        piece.setIcon(next.icon);
+      }
+      piece.setPlanIcon(next.planIcon);
+      piece.setModelRotation(next.modelRotation);
+      piece.setModelFlags(next.modelFlags);
+      piece.setModelMaterials(next.modelMaterials);
+    }
+    piece.setModelTransformations(next.modelTransformations);
+    piece.setWidth(next.width);
+    piece.setDepth(next.depth);
+    piece.setHeight(next.height);
+    double cos = Math.cos(piece.getAngle());
+    double sin = Math.sin(piece.getAngle());
+    piece.setX((float)(piece.getX() + dx * cos - dy * sin));
+    piece.setY((float)(piece.getY() + dx * sin + dy * cos));
+    if (dz != 0) {
+      piece.setElevation(Math.max(0, piece.getElevation() + dz));
+    }
+  }
+
+  /**
+   * Returns how far the center of a piece moves, toward its right and toward its front, to keep a side
+   * in place when its width and its depth change. The front of a piece is the side its model faces,
+   * down the plan when its angle is 0; its left and its right are the ones of the plan at that angle.
+   * @param anchor <code>back</code>, <code>front</code>, <code>left</code>, <code>right</code>,
+   *          or <code>center</code> or <code>null</code> for a center that stays in place
+   */
+  public static float [] getAnchorShift(String anchor, float widthChange, float depthChange) {
+    if ("back".equals(anchor)) {
+      return new float [] {0, depthChange / 2};
+    } else if ("front".equals(anchor)) {
+      return new float [] {0, -depthChange / 2};
+    } else if ("left".equals(anchor)) {
+      return new float [] {widthChange / 2, 0};
+    } else if ("right".equals(anchor)) {
+      return new float [] {-widthChange / 2, 0};
+    } else {
+      return new float [] {0, 0};
+    }
+  }
+
+  // ---- Undo ----
+
+  /**
+   * Returns what {@link #restore(HomePieceOfFurniture, Object[]) restore} needs to give back to a
+   * piece its shape, its place and its states.
+   */
+  public static Object [] snapshot(HomePieceOfFurniture piece) {
+    normalize(piece);
+    Map<String, Object> properties = new LinkedHashMap<String, Object>();
+    for (String name : piece.getPropertyNames()) {
+      if (name.equals(STATES_PROPERTY) || name.equals(STATE_PROPERTY) || name.startsWith(STATE_PROPERTY + ".")) {
+        properties.put(name, piece.isContentProperty(name) ? (Object)piece.getContentProperty(name) : piece.getProperty(name));
+      }
+    }
+    return new Object [] {piece.getModel(), piece.getIcon(), piece.getPlanIcon(), piece.getModelRotation(),
+        Float.valueOf(piece.getWidth()), Float.valueOf(piece.getDepth()), Float.valueOf(piece.getHeight()),
+        Float.valueOf(piece.getX()), Float.valueOf(piece.getY()), Float.valueOf(piece.getElevation()),
+        piece.getModelTransformations(), piece.getModelMaterials(), Integer.valueOf(piece.getModelFlags()), properties};
+  }
+
+  @SuppressWarnings("unchecked")
+  public static void restore(HomePieceOfFurniture piece, Object [] snapshot) {
+    piece.setModel((Content)snapshot [0]);
+    piece.setIcon((Content)snapshot [1]);
+    piece.setPlanIcon((Content)snapshot [2]);
+    piece.setModelRotation((float [][])snapshot [3]);
+    piece.setModelFlags(((Integer)snapshot [12]).intValue());
+    piece.setModelMaterials((HomeMaterial [])snapshot [11]);
+    piece.setModelTransformations((Transformation [])snapshot [10]);
+    piece.setWidth(((Float)snapshot [4]).floatValue());
+    piece.setDepth(((Float)snapshot [5]).floatValue());
+    piece.setHeight(((Float)snapshot [6]).floatValue());
+    piece.setX(((Float)snapshot [7]).floatValue());
+    piece.setY(((Float)snapshot [8]).floatValue());
+    piece.setElevation(((Float)snapshot [9]).floatValue());
+    Map<String, Object> properties = (Map<String, Object>)snapshot [13];
+    for (String name : new ArrayList<String>(piece.getPropertyNames())) {
+      if ((name.equals(STATES_PROPERTY) || name.equals(STATE_PROPERTY) || name.startsWith(STATE_PROPERTY + "."))
+          && !properties.containsKey(name)) {
+        piece.setProperty(name, (Object)null);
+      }
+    }
+    for (Map.Entry<String, Object> property : properties.entrySet()) {
+      piece.setProperty(property.getKey(), property.getValue());
+    }
+  }
+
+  // ---- Homes read from a file ----
+
+  /**
+   * Removes from the pieces of a home the states that can't be shown any more: the states of kind
+   * model whose model is missing, as a version of the program older than 7.2 saves them, and the
+   * states without size. A piece in such a state keeps the shape it shows.
+   * @return a sentence for each state removed
+   */
+  public static List<String> dropLostStates(Home home) {
+    List<String> messages = new ArrayList<String>();
+    for (HomePieceOfFurniture piece : getAllFurniture(home.getFurniture())) {
+      if (piece.getProperty(STATES_PROPERTY) == null && piece.getProperty("states") == null) {
+        continue;
+      }
+      String current = getCurrentState(piece);
+      for (String name : getStateNames(piece)) {
+        if (name.equals(current)) {
+          continue;
+        }
+        String reason = null;
+        State state = getStoredState(piece, name);
+        if (state == null) {
+          reason = KIND_MODEL.equals(getStoredKind(piece, name)) && !piece.isContentProperty(key(name, "model"))
+              ? "lost its model, saved by an older version of the program" : "has no size";
+        } else if (KIND_MODEL.equals(state.kind) && !isReadable(state.model)) {
+          reason = "lost its model, which isn't in the file of the home";
+        }
+        if (reason != null) {
+          removeStored(piece, name);
+          messages.add("The state \"" + name + "\" of " + (HomeItemIds.getId(piece) != null ? HomeItemIds.getId(piece) + " " : "")
+              + "\"" + piece.getName() + "\" " + reason + ": it was removed");
+        }
+      }
+    }
+    if (!messages.isEmpty()) {
+      synchronized (LOST_STATES) {
+        List<String> lost = LOST_STATES.get(home);
+        if (lost == null) {
+          lost = new ArrayList<String>();
+          LOST_STATES.put(home, lost);
+        }
+        lost.addAll(messages);
+      }
+    }
+    return messages;
+  }
+
+  /**
+   * Returns the sentences about the states removed from the pieces of a home when it was read.
+   */
+  public static List<String> getLostStates(Home home) {
+    synchronized (LOST_STATES) {
+      List<String> lost = LOST_STATES.get(home);
+      return lost != null ? new ArrayList<String>(lost) : Collections.<String>emptyList();
+    }
+  }
+
+  private static boolean isReadable(Content content) {
+    try {
+      InputStream in = content.openStream();
+      try {
+        in.read();
+      } finally {
+        in.close();
+      }
+      return true;
+    } catch (IOException ex) {
+      return false;
+    } catch (RuntimeException ex) {
+      return false;
+    }
+  }
+
+  /**
+   * Returns the pieces of a list with the ones of its groups, groups included.
+   */
+  public static List<HomePieceOfFurniture> getAllFurniture(List<HomePieceOfFurniture> furniture) {
+    List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
+    for (HomePieceOfFurniture piece : furniture) {
+      pieces.add(piece);
+      if (piece instanceof HomeFurnitureGroup) {
+        pieces.addAll(getAllFurniture(((HomeFurnitureGroup)piece).getFurniture()));
+      }
+    }
+    return pieces;
+  }
+
+  // ---- Text forms ----
+
+  private static String format(float value) {
+    return value == Math.rint(value) && Math.abs(value) < 1E7 ? String.valueOf((long)value) : String.valueOf(value);
+  }
+
+  private static float [] parseFloats(String text, int count) {
+    if (text == null) {
+      return null;
+    }
+    String [] values = text.trim().split("[\\s,]+");
+    if (values.length != count) {
+      return null;
+    }
+    float [] numbers = new float [count];
+    try {
+      for (int i = 0; i < count; i++) {
+        numbers [i] = Float.parseFloat(values [i]);
+        if (Float.isNaN(numbers [i]) || Float.isInfinite(numbers [i])) {
+          return null;
+        }
+      }
+    } catch (NumberFormatException ex) {
+      return null;
+    }
+    return numbers;
+  }
+
+  /**
+   * Returns transformations written <code>name:m00 m01 ... m23;name:...</code>, the 12 numbers
+   * of each one being the ones of the <code>matrix</code> attribute of the file of a home.
+   */
+  public static String formatTransformations(Transformation [] transformations) {
+    StringBuilder text = new StringBuilder();
+    for (Transformation transformation : transformations) {
+      text.append(text.length() > 0 ? ";" : "").append(transformation.getName()).append(':');
+      float [][] matrix = transformation.getMatrix();
+      for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 4; j++) {
+          text.append(i + j > 0 ? " " : "").append(format(matrix [i][j]));
+        }
+      }
+    }
+    return text.toString();
+  }
+
+  public static Transformation [] parseTransformations(String text) {
+    if (text == null || text.trim().length() == 0) {
+      return null;
+    }
+    List<Transformation> transformations = new ArrayList<Transformation>();
+    for (String part : text.split(";")) {
+      int colon = part.lastIndexOf(':');
+      float [] values = colon > 0 ? parseFloats(part.substring(colon + 1), 12) : null;
+      if (values != null) {
+        transformations.add(new Transformation(part.substring(0, colon).trim(), new float [][] {
+            {values [0], values [1], values [2], values [3]},
+            {values [4], values [5], values [6], values [7]},
+            {values [8], values [9], values [10], values [11]}}));
+      }
+    }
+    return transformations.isEmpty() ? null : transformations.toArray(new Transformation [transformations.size()]);
+  }
+
+  private static void storeMaterials(HomePieceOfFurniture piece, String name, HomeMaterial [] materials) {
+    if (materials == null) {
+      return;
+    }
+    List<Object> list = new ArrayList<Object>();
+    int imageCount = 0;
+    for (HomeMaterial material : materials) {
+      if (material == null) {
+        list.add(null);
+        continue;
+      }
+      Map<String, Object> item = new LinkedHashMap<String, Object>();
+      item.put("name", material.getName());
+      if (material.getKey() != null) {
+        item.put("key", material.getKey());
+      }
+      if (material.getColor() != null) {
+        item.put("color", Integer.valueOf(material.getColor().intValue()));
+      }
+      if (material.getShininess() != null) {
+        item.put("shininess", Double.valueOf(material.getShininess().doubleValue()));
+      }
+      HomeTexture texture = material.getTexture();
+      if (texture != null && texture.getImage() != null) {
+        Map<String, Object> textureItem = new LinkedHashMap<String, Object>();
+        textureItem.put("name", texture.getName());
+        if (texture.getCreator() != null) {
+          textureItem.put("creator", texture.getCreator());
+        }
+        if (texture.getCatalogId() != null) {
+          textureItem.put("catalogId", texture.getCatalogId());
+        }
+        textureItem.put("width", Double.valueOf(texture.getWidth()));
+        textureItem.put("height", Double.valueOf(texture.getHeight()));
+        textureItem.put("xOffset", Double.valueOf(texture.getXOffset()));
+        textureItem.put("yOffset", Double.valueOf(texture.getYOffset()));
+        textureItem.put("angle", Double.valueOf(texture.getAngle()));
+        textureItem.put("scale", Double.valueOf(texture.getScale()));
+        textureItem.put("fittingArea", Boolean.valueOf(texture.isFittingArea()));
+        textureItem.put("leftToRightOriented", Boolean.valueOf(texture.isLeftToRightOriented()));
+        textureItem.put("image", Integer.valueOf(imageCount));
+        piece.setProperty(key(name, MATERIAL_IMAGE + imageCount++), texture.getImage());
+        item.put("texture", textureItem);
+      }
+      list.add(item);
+    }
+    piece.setProperty(key(name, "modelMaterials"), JSONParser.toJSON(list));
+  }
+
+  private static HomeMaterial [] parseMaterials(HomePieceOfFurniture piece, String name) {
+    String text = piece.getProperty(key(name, "modelMaterials"));
+    if (text == null) {
+      return null;
+    }
+    Object parsed;
+    try {
+      parsed = JSONParser.parse(text);
+    } catch (IllegalArgumentException ex) {
+      return null;
+    }
+    if (!(parsed instanceof List)) {
+      return null;
+    }
+    List<HomeMaterial> materials = new ArrayList<HomeMaterial>();
+    for (Object object : (List<?>)parsed) {
+      if (!(object instanceof Map)) {
+        materials.add(null);
+        continue;
+      }
+      Map<?, ?> item = (Map<?, ?>)object;
+      HomeTexture texture = null;
+      if (item.get("texture") instanceof Map) {
+        final Map<?, ?> textureItem = (Map<?, ?>)item.get("texture");
+        String imageKey = key(name, MATERIAL_IMAGE + (textureItem.get("image") instanceof Number
+            ? ((Number)textureItem.get("image")).intValue() : -1));
+        final Content image = piece.isContentProperty(imageKey) ? piece.getContentProperty(imageKey) : null;
+        if (image != null) {
+          final String textureName = textureItem.get("name") != null ? textureItem.get("name").toString() : null;
+          final String creator = textureItem.get("creator") != null ? textureItem.get("creator").toString() : null;
+          final float width = number(textureItem.get("width"), 100);
+          final float height = number(textureItem.get("height"), 100);
+          texture = new HomeTexture(new StateTextureImage(textureName, creator, image, width, height),
+              number(textureItem.get("xOffset"), 0), number(textureItem.get("yOffset"), 0),
+              number(textureItem.get("angle"), 0), number(textureItem.get("scale"), 1),
+              Boolean.TRUE.equals(textureItem.get("fittingArea")),
+              !Boolean.FALSE.equals(textureItem.get("leftToRightOriented")));
+        }
+      }
+      materials.add(new HomeMaterial(item.get("name") != null ? item.get("name").toString() : null,
+          item.get("key") != null ? item.get("key").toString() : null,
+          item.get("color") instanceof Number ? Integer.valueOf(((Number)item.get("color")).intValue()) : null,
+          texture,
+          item.get("shininess") instanceof Number ? Float.valueOf(((Number)item.get("shininess")).floatValue()) : null));
+    }
+    return materials.toArray(new HomeMaterial [materials.size()]);
+  }
+
+  private static float number(Object value, float defaultValue) {
+    return value instanceof Number ? ((Number)value).floatValue() : defaultValue;
+  }
+
+  /**
+   * The image of the texture of a material of a state.
+   */
+  private static final class StateTextureImage implements TextureImage {
+    private static final long serialVersionUID = 1L;
+
+    private final String  name;
+    private final String  creator;
+    private final Content image;
+    private final float   width;
+    private final float   height;
+
+    StateTextureImage(String name, String creator, Content image, float width, float height) {
+      this.name = name;
+      this.creator = creator;
+      this.image = image;
+      this.width = width;
+      this.height = height;
+    }
+
+    public String getName() {
+      return this.name;
+    }
+
+    public String getCreator() {
+      return this.creator;
+    }
+
+    public Content getImage() {
+      return this.image;
+    }
+
+    public float getWidth() {
+      return this.width;
+    }
+
+    public float getHeight() {
+      return this.height;
+    }
+  }
+
+  /**
+   * Returns the fields a state stores, for the documentation and the tests.
+   */
+  static List<String> getFields() {
+    return Arrays.asList(FIELDS);
+  }
+}

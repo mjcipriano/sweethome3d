@@ -355,7 +355,7 @@ class AssistantObjectCommands {
 
   private static final List<String> IMPORT_FURNITURE_KEYS = java.util.Arrays.asList("action", "path", "name", "x", "y", "angle",
       "width", "depth", "height", "length", "elevation", "level", "on_terrain", "offset", "front", "materials",
-      "target_triangles", "triangle_budget", "keep_helpers", "source", "author", "license", "tags");
+      "target_triangles", "triangle_budget", "keep_helpers", "source", "author", "license", "tags", "states", "anchor");
 
   /**
    * Adds a piece of furniture from a 3D model file (glTF, GLB, OBJ, DAE, 3DS, KMZ, or a
@@ -363,10 +363,48 @@ class AssistantObjectCommands {
    */
   private void importFurniture(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
     List<String> importNotes = new java.util.ArrayList<String>();
+    // The states of the piece, each one from a model file: the first one is the piece itself when no "path" is given
+    Map<String, String> statePaths = new LinkedHashMap<String, String>();
+    String baseState = null;
+    Object statesObject = command.getParameters().get("states");
+    if (statesObject != null) {
+      if (!(statesObject instanceof Map) || ((Map<?, ?>)statesObject).isEmpty()) {
+        throw new IOException("\"states\" is an object: a model file for each state, like {\"closed\":\"/path/a.glb\",\"reclined\":\"/path/b.glb\"}");
+      }
+      for (Map.Entry<?, ?> entry : ((Map<?, ?>)statesObject).entrySet()) {
+        String stateName = String.valueOf(entry.getKey()).trim();
+        if (!HomeFurnitureStates.isValidName(stateName) || !(entry.getValue() instanceof String)) {
+          throw new IOException("\"states\" gives a model file to names of letters, digits, _ and -");
+        }
+        statePaths.put(stateName, (String)entry.getValue());
+      }
+      if (statePaths.size() > HomeFurnitureStates.MAX_STATES) {
+        throw new IOException("a piece has " + HomeFurnitureStates.MAX_STATES + " states at most");
+      }
+      if (!command.has("path")) {
+        baseState = statePaths.keySet().iterator().next();
+        Map<String, Object> parameters = new LinkedHashMap<String, Object>(command.getParameters());
+        parameters.put("path", statePaths.remove(baseState));
+        command = new AssistantCommand(command.getAction(), parameters);
+      }
+    }
+    String anchor = AssistantStateCommands.getAnchor(command);
     HomePieceOfFurniture piece = createImportedPiece(command, importNotes, true);
     if (piece == null) {
       notes.addAll(importNotes);
       return;
+    }
+    if (!statePaths.isEmpty()) {
+      Map<String, HomeFurnitureStates.State> states = new LinkedHashMap<String, HomeFurnitureStates.State>();
+      for (Map.Entry<String, String> entry : statePaths.entrySet()) {
+        states.put(entry.getKey(), this.executor.getStateCommands().importState(entry.getValue(), command, piece.getName()));
+      }
+      String statesNote = AssistantStateCommands.addStates(piece, baseState, states, anchor);
+      if (!importNotes.isEmpty()) {
+        importNotes.set(importNotes.size() - 1, importNotes.get(importNotes.size() - 1) + statesNote);
+      }
+    } else if (baseState != null) {
+      importNotes.add("\"states\" gave one model only: the piece has no states (add_state gives it some)");
     }
     this.executor.warnUnknownKeys(command, IMPORT_FURNITURE_KEYS);
     this.executor.beginTurnUpdate();

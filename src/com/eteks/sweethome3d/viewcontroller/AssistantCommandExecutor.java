@@ -142,6 +142,55 @@ public class AssistantCommandExecutor {
     ModelOpening getOpening(com.eteks.sweethome3d.model.Content model, float [][] modelRotation,
                             com.eteks.sweethome3d.model.Transformation [] currentTransformations,
                             float angle) throws java.io.IOException;
+
+    /**
+     * Returns the hinges and the rails of <code>model</code>, with the angle or the distance
+     * its transformations give to each of them.
+     */
+    default List<ModelJoint> getJoints(com.eteks.sweethome3d.model.Content model, float [][] modelRotation,
+                                       com.eteks.sweethome3d.model.Transformation [] currentTransformations)
+        throws java.io.IOException {
+      throw new java.io.IOException("the hinges of 3D models can't be read here");
+    }
+
+    /**
+     * Returns the transformations of <code>model</code> once some of its joints are set, the other ones
+     * keeping their place, with the bounds of the model before and after.
+     * @param joints the angle in degrees of hinges and the distance of rails, in the unit of the model,
+     *          by the names <code>hinge_<i>N</i></code> and <code>rail_<i>N</i></code>
+     */
+    default ModelPose getPose(com.eteks.sweethome3d.model.Content model, float [][] modelRotation,
+                              com.eteks.sweethome3d.model.Transformation [] currentTransformations,
+                              Map<String, Float> joints) throws java.io.IOException {
+      throw new java.io.IOException("the hinges of 3D models can't be read here");
+    }
+  }
+
+  /**
+   * A part of a model that turns on hinges or slides on a rail.
+   */
+  public static class ModelJoint {
+    /** <code>hinge_<i>N</i></code> or <code>rail_<i>N</i></code>. */
+    public String name;
+    /** The angle of a hinge in degrees, or the distance of a rail in the unit of the model. */
+    public float  value;
+
+    public ModelJoint(String name, float value) {
+      this.name = name;
+      this.value = value;
+    }
+  }
+
+  /**
+   * A model with some of its joints set.
+   */
+  public static class ModelPose extends ModelOpening {
+    /** Lower x, y, z then upper x, y, z of the model without any transformation. */
+    public float []         restBounds;
+    /** The joints of the model with their new values. */
+    public List<ModelJoint> joints = new ArrayList<ModelJoint>();
+    /** The names given that the model doesn't have. */
+    public List<String>     unknownJoints = new ArrayList<String>();
   }
 
   /**
@@ -178,6 +227,7 @@ public class AssistantCommandExecutor {
   private final AssistantShapeCommands     shapeCommands;
   private final AssistantWallFinishCommands wallFinishCommands;
   private final AssistantRailingCommands   railingCommands;
+  private final AssistantStateCommands     stateCommands;
   // Remarks of the commands of a turn about the items they designate
   private List<String>               turnWarnings;
   // Ids of the commands of a turn that designate no item of the home
@@ -212,6 +262,7 @@ public class AssistantCommandExecutor {
     this.shapeCommands = new AssistantShapeCommands(home, preferences, homeController, this);
     this.wallFinishCommands = new AssistantWallFinishCommands(home, homeController, this);
     this.railingCommands = new AssistantRailingCommands(home, homeController, this);
+    this.stateCommands = new AssistantStateCommands(home, homeController, this);
   }
 
   /**
@@ -370,6 +421,18 @@ public class AssistantCommandExecutor {
           : HomeDefects.countCrossings(crossings) + (HomeDefects.countCrossings(crossings) == 1 ? " item crosses" : " items cross")
               + " another item: {\"crossings\":true} lists them level by level.") + note;
     }
+    // The other states of furniture, checked on request
+    if (options.get("states") != null) {
+      if ("all".equalsIgnoreCase(options.get("states").toString().trim())) {
+        note += AssistantStateCommands.describeStateCrossings(this.home, 60);
+      } else {
+        note += "\n\"states\" is \"all\": the states of furniture other than the ones shown, checked against walls and furniture.";
+      }
+    }
+    // The states that the file of the home lost
+    for (String lost : HomeFurnitureStates.getLostStates(this.home)) {
+      note += "\n" + lost + ".";
+    }
     return HomeDiagnostics.describe(kept, ignoredCount) + note;
   }
 
@@ -438,6 +501,10 @@ public class AssistantCommandExecutor {
       id = HomeItemIds.getId(item);
     }
     return id;
+  }
+
+  AssistantStateCommands getStateCommands() {
+    return this.stateCommands;
   }
 
   AssistantWallFinishCommands getWallFinishCommands() {
@@ -1112,7 +1179,8 @@ public class AssistantCommandExecutor {
                && !this.scheduleCommands.apply(action, command, tally, notes)
                && !this.sceneCommands.apply(action, command, tally, notes)
                && !this.wallFinishCommands.apply(action, command, tally, notes)
-               && !this.railingCommands.apply(action, command, tally, notes)) {
+               && !this.railingCommands.apply(action, command, tally, notes)
+               && !this.stateCommands.apply(action, command, tally, notes)) {
       this.planCommands.apply(action, command, tally, notes);
     }
     // Unknown actions are ignored so a single bad command doesn't break a turn

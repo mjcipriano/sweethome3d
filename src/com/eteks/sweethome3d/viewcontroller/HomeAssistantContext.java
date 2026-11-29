@@ -829,6 +829,7 @@ public class HomeAssistantContext {
         + "slabs, walls and furniture of the upper level)\n"
         + AssistantWallFinishCommands.getReference()
         + AssistantRailingCommands.getReference()
+        + AssistantStateCommands.getReference()
         + "  {\"action\":\"duplicate\",\"id\":\"F1\",\"dx\":N,\"dy\":N,\"count\":N}  (copies of furniture, each shifted by dx,dy)\n"
         + "  {\"action\":\"set_camera\",\"x\":N,\"y\":N,\"height\":N,\"look_at_x\":N,\"look_at_y\":N,\"mode\":\"visitor|aerial\"}  "
         + "(moves the virtual visitor, also the starting point of the VR preview; or \"view\":\"top|south|north|east|west|"
