@@ -146,7 +146,10 @@ public class HomeToolsMenusCommandsTest {
 
         public void actionPerformed(java.awt.event.ActionEvent ev) {
           for (java.awt.Window window : java.awt.Window.getWindows()) {
-            if (window instanceof javax.swing.JDialog && window.isShowing()) {
+            // Only the dialogs of these menus: an earlier test may have left another one open
+            if (window instanceof javax.swing.JDialog && window.isShowing()
+                && ("State of furniture".equals(((javax.swing.JDialog)window).getTitle())
+                    || "Opening of stairs".equals(((javax.swing.JDialog)window).getTitle()))) {
               titles.add(((javax.swing.JDialog)window).getTitle());
               java.util.List<java.awt.Component> components = new java.util.ArrayList<java.awt.Component>();
               collect(window, components);
@@ -155,13 +158,18 @@ public class HomeToolsMenusCommandsTest {
                 for (java.awt.Component component : components) {
                   if (component instanceof javax.swing.JTextField && index++ == fieldIndex) {
                     ((javax.swing.JTextField)component).setText(text);
+                    this.typed = true;
                   }
                 }
-                this.typed = true;
+                if (!this.typed) {
+                  // Not the form yet
+                  return;
+                }
               }
+              // Accepted as its OK button does, whatever the look and feel names it
               for (java.awt.Component component : components) {
-                if (component instanceof javax.swing.JButton && "OK".equals(((javax.swing.JButton)component).getText())) {
-                  ((javax.swing.JButton)component).doClick();
+                if (component instanceof javax.swing.JOptionPane) {
+                  ((javax.swing.JOptionPane)component).setValue(Integer.valueOf(javax.swing.JOptionPane.OK_OPTION));
                   return;
                 }
               }
