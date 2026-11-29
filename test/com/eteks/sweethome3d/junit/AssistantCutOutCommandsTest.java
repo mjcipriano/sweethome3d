@@ -20,6 +20,7 @@
 package com.eteks.sweethome3d.junit;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -120,6 +121,53 @@ public class AssistantCutOutCommandsTest {
     assertEquals(message, minY, bounds.getMinY(), 0.05);
     assertEquals(message, maxX, bounds.getMaxX(), 0.05);
     assertEquals(message, maxY, bounds.getMaxY(), 0.05);
+  }
+
+  /**
+   * The heights between which stairs cut, and what they cut, as the 3D view reads them.
+   */
+  @Test
+  public void testVerticalLimits() {
+    float [] elevations = com.eteks.sweethome3d.j3d.Room3D.getCutOutElevations(this.stairs);
+    assertEquals(0, elevations [0], 0.001f);
+    assertEquals(262, elevations [1], 0.001f);
+    assertTrue(com.eteks.sweethome3d.j3d.Room3D.isCutOutPart(this.stairs, true));
+    assertTrue(com.eteks.sweethome3d.j3d.Room3D.isCutOutPart(this.stairs, false));
+
+    // The opening stops 20 cm under the top of the stairs, and cuts floors only
+    String answer = run("{\"action\":\"set_cutout\",\"id\":\"$\",\"top\":242,\"cuts\":[\"floors\"]}");
+    assertTrue(answer, answer.contains("between 0 and 242 cm above its bottom (floors only)"));
+    // The floor upstairs is 12 cm thick under 262 cm: the opening doesn't reach it anymore
+    assertTrue(answer, answer.contains("no floor of a room is over it"));
+    elevations = com.eteks.sweethome3d.j3d.Room3D.getCutOutElevations(this.stairs);
+    assertEquals(242, elevations [1], 0.001f);
+    assertTrue(com.eteks.sweethome3d.j3d.Room3D.isCutOutPart(this.stairs, true));
+    assertFalse(com.eteks.sweethome3d.j3d.Room3D.isCutOutPart(this.stairs, false));
+    assertEquals("242", this.stairs.getProperty(com.eteks.sweethome3d.j3d.Room3D.CUT_OUT_TOP_PROPERTY));
+    assertEquals("floors", this.stairs.getProperty(com.eteks.sweethome3d.j3d.Room3D.CUT_OUT_PARTS_PROPERTY));
+    // The outline didn't change
+    assertCut("footprint", 450, 250, 550, 550);
+    this.homeController.undo();
+    assertNull(this.stairs.getProperty(com.eteks.sweethome3d.j3d.Room3D.CUT_OUT_TOP_PROPERTY));
+    assertTrue(com.eteks.sweethome3d.j3d.Room3D.isCutOutPart(this.stairs, false));
+    this.homeController.redo();
+
+    // From 100 cm above the bottom up to the floor upstairs, with a new outline in the same command
+    answer = run("{\"action\":\"set_cutout\",\"id\":\"$\",\"rect\":{\"front\":0},\"bottom\":100,\"top\":262,"
+        + "\"cuts\":[\"floors\",\"ceilings\"]}");
+    assertCut("upper flight", 450, 250, 550, 400);
+    assertTrue(answer, answer.contains("between 100 and 262 cm above its bottom: it opens the floor of R1"));
+    elevations = com.eteks.sweethome3d.j3d.Room3D.getCutOutElevations(this.stairs);
+    assertEquals(100, elevations [0], 0.001f);
+    assertNull(this.stairs.getProperty(com.eteks.sweethome3d.j3d.Room3D.CUT_OUT_PARTS_PROPERTY));
+    // null puts back the bottom and the top of the piece
+    run("{\"action\":\"set_cutout\",\"id\":\"$\",\"bottom\":null,\"top\":null}");
+    assertNull(this.stairs.getProperty(com.eteks.sweethome3d.j3d.Room3D.CUT_OUT_BOTTOM_PROPERTY));
+    assertNull(this.stairs.getProperty(com.eteks.sweethome3d.j3d.Room3D.CUT_OUT_TOP_PROPERTY));
+    answer = run("{\"action\":\"set_cutout\",\"id\":\"$\",\"bottom\":300}");
+    assertTrue(answer, answer.contains("would start at 300 cm and stop at 262 cm"));
+    answer = run("{\"action\":\"set_cutout\",\"id\":\"$\",\"cuts\":[\"walls\"]}");
+    assertTrue(answer, answer.contains("\"cuts\" lists"));
   }
 
   @Test

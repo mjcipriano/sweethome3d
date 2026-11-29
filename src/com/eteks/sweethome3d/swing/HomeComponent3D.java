@@ -4720,6 +4720,7 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
               || HomePieceOfFurniture.Property.MODEL_FLAGS.name().equals(propertyName)
               || HomePieceOfFurniture.Property.MODEL_TRANSFORMATIONS.name().equals(propertyName)
               || HomePieceOfFurniture.Property.STAIRCASE_CUT_OUT_SHAPE.name().equals(propertyName)
+              || com.eteks.sweethome3d.j3d.Room3D.isCutOutProperty(propertyName)
               || ModelLOD.LOW_POLY_PROPERTY.equals(propertyName)) {
             // The last property swaps a piece between its reduced and original model
             updatePieceOfFurnitureGeometry(updatedPiece, null, null);

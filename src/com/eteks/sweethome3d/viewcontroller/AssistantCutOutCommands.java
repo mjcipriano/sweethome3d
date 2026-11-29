@@ -51,7 +51,11 @@ class AssistantCutOutCommands {
   private static final float MAX_EXTENT = 10;
 
   private static final List<String> SET_CUTOUT_KEYS = Arrays.asList("action", "id", "mode", "rect", "points", "plan_points",
-      "margins", "offset");
+      "margins", "offset", "bottom", "top", "cuts");
+  /** The properties read by the 3D view, where the opening of a piece starts and stops and what it cuts. */
+  static final String CUT_OUT_BOTTOM_PROPERTY = "com.eteks.sweethome3d.cutOutBottom";
+  static final String CUT_OUT_TOP_PROPERTY = "com.eteks.sweethome3d.cutOutTop";
+  static final String CUT_OUT_PARTS_PROPERTY = "com.eteks.sweethome3d.cutOutParts";
 
   private final Home                     home;
   private final HomeController           homeController;
@@ -84,7 +88,10 @@ class AssistantCutOutCommands {
         + "\"plan_points\":[[x,y],...] an outline in the coordinates of the plan, as the opening over the upper flight only. "
         + "\"margins\":{\"left\":N,...} grow each side of the outline, or shrink it when negative, and \"offset\":{\"right\":N,"
         + "\"front\":N} moves it. \"mode\":\"footprint\" puts back the whole footprint, \"mode\":\"none\" stops the piece from "
-        + "cutting anything. The outline turns, moves and stretches with the piece. The answer gives the outline in the plan and "
+        + "cutting anything. The outline turns, moves and stretches with the piece. \"bottom\":N and \"top\":N, in cm above "
+        + "the bottom of the piece, limit the heights between which it cuts, which are its bottom and its top otherwise: a top "
+        + "under the ceiling of a room open on two stories leaves that ceiling whole (null puts back the default); "
+        + "\"cuts\":[\"floors\"] or [\"ceilings\"] cuts only those. The answer gives the outline in the plan and "
         + "the floors it opens; describe_item tells it too)\n";
   }
 
@@ -204,8 +211,17 @@ class AssistantCutOutCommands {
       return "";
     }
     Area opening = HomeDefects.getArea(outline);
-    float bottom = piece.getGroundElevation();
-    float top = bottom + piece.getHeight();
+    float [] elevations = getElevations(piece);
+    float bottom = elevations [0];
+    float top = elevations [1];
+    String parts = piece.getProperty(CUT_OUT_PARTS_PROPERTY);
+    String limits = (piece.getProperty(CUT_OUT_BOTTOM_PROPERTY) != null || piece.getProperty(CUT_OUT_TOP_PROPERTY) != null
+            ? ", between " + format(bottom - piece.getGroundElevation()) + " and " + format(top - piece.getGroundElevation())
+                + " cm above its bottom" : "")
+        + (parts != null ? " (" + parts + " only)" : "");
+    if (parts != null && parts.indexOf("floor") < 0) {
+      return limits;
+    }
     StringBuilder text = new StringBuilder();
     for (Room room : this.home.getRooms()) {
       Level level = room.getLevel();
@@ -226,7 +242,107 @@ class AssistantCutOutCommands {
             .append(" over ").append(HomeDefects.format(Math.round(surface / 100.) / 100.)).append(" m2");
       }
     }
-    return text.length() > 0 ? ": it opens " + text : ": no floor of a room is over it";
+    return limits + (text.length() > 0 ? ": it opens " + text : ": no floor of a room is over it");
+  }
+
+  /**
+   * Returns the elevations between which a piece cuts floors and ceilings.
+   */
+  static float [] getElevations(HomePieceOfFurniture piece) {
+    float bottom = piece.getGroundElevation();
+    float [] elevations = {bottom, bottom + piece.getHeight()};
+    String [] properties = {CUT_OUT_BOTTOM_PROPERTY, CUT_OUT_TOP_PROPERTY};
+    for (int i = 0; i < properties.length; i++) {
+      String value = piece.getProperty(properties [i]);
+      if (value != null) {
+        try {
+          elevations [i] = bottom + Float.parseFloat(value.trim());
+        } catch (NumberFormatException ex) {
+          // The bottom or the top of the piece
+        }
+      }
+    }
+    return elevations;
+  }
+
+  /**
+   * Reads the heights between which a piece cuts and what it cuts, and keeps them in an undoable way.
+   * @return <code>true</code> if the command gave some of them
+   */
+  private boolean setVerticalExtent(AssistantCommand command, final HomePieceOfFurniture piece) throws IOException {
+    if (!command.has("bottom") && !command.has("top") && !command.has("cuts")
+        && !command.getParameters().containsKey("bottom") && !command.getParameters().containsKey("top")
+        && !command.getParameters().containsKey("cuts")) {
+      return false;
+    }
+    final String [] names = {CUT_OUT_BOTTOM_PROPERTY, CUT_OUT_TOP_PROPERTY, CUT_OUT_PARTS_PROPERTY};
+    final String [] oldValues = new String [names.length];
+    final String [] newValues = new String [names.length];
+    for (int i = 0; i < names.length; i++) {
+      oldValues [i] = newValues [i] = piece.getProperty(names [i]);
+    }
+    String [] keys = {"bottom", "top"};
+    for (int i = 0; i < keys.length; i++) {
+      if (command.getParameters().containsKey(keys [i])) {
+        Object value = command.getParameters().get(keys [i]);
+        if (value == null) {
+          newValues [i] = null;
+        } else if (value instanceof Number && Math.abs(((Number)value).doubleValue()) <= 5000) {
+          newValues [i] = format(((Number)value).doubleValue());
+        } else {
+          throw new IOException("\"" + keys [i] + "\" is a height in cm above the bottom of the piece, or null for its "
+              + (i == 0 ? "bottom" : "top"));
+        }
+      }
+    }
+    double bottom = newValues [0] != null ? Double.parseDouble(newValues [0]) : 0;
+    double top = newValues [1] != null ? Double.parseDouble(newValues [1]) : piece.getHeight();
+    if (top - bottom < 1) {
+      throw new IOException("the opening would start at " + format(bottom) + " cm and stop at " + format(top)
+          + " cm above the bottom of the piece");
+    }
+    if (command.getParameters().containsKey("cuts")) {
+      boolean floors = false;
+      boolean ceilings = false;
+      for (String part : command.getStringList("cuts")) {
+        part = part.trim().toLowerCase(Locale.ENGLISH);
+        if ("floors".equals(part) || "floor".equals(part)) {
+          floors = true;
+        } else if ("ceilings".equals(part) || "ceiling".equals(part)) {
+          ceilings = true;
+        } else {
+          throw new IOException("\"cuts\" lists \"floors\" and / or \"ceilings\"");
+        }
+      }
+      newValues [2] = floors == ceilings ? null : floors ? "floors" : "ceilings";
+    }
+    for (int i = 0; i < names.length; i++) {
+      piece.setProperty(names [i], newValues [i]);
+    }
+    this.executor.beginTurnUpdate();
+    this.homeController.getUndoableEditSupport().postEdit(new AbstractUndoableEdit() {
+        @Override
+        public void undo() {
+          super.undo();
+          for (int i = 0; i < names.length; i++) {
+            piece.setProperty(names [i], oldValues [i]);
+          }
+        }
+
+        @Override
+        public void redo() {
+          super.redo();
+          for (int i = 0; i < names.length; i++) {
+            piece.setProperty(names [i], newValues [i]);
+          }
+        }
+
+        @Override
+        public String getPresentationName() {
+          return "Cut-out";
+        }
+      });
+    return true;
   }
 
   private void setCutOut(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
@@ -237,6 +353,21 @@ class AssistantCutOutCommands {
     final HomePieceOfFurniture piece = (HomePieceOfFurniture)targets.get(0);
     if (piece.isDoorOrWindow()) {
       throw new IOException("a door or a window cuts its wall, not the floors");
+    }
+    boolean outlineGiven = command.has("rect") || command.has("points") || command.has("plan_points") || command.has("mode")
+        || command.has("margins") || command.has("offset");
+    if (!outlineGiven && piece.getStaircaseCutOutShape() == null
+        && (command.getParameters().containsKey("bottom") || command.getParameters().containsKey("top")
+            || command.getParameters().containsKey("cuts"))) {
+      throw new IOException(this.executor.getId(piece) + " cuts nothing: give it an opening with \"rect\", \"points\" or "
+          + "\"mode\":\"footprint\" too");
+    }
+    if (setVerticalExtent(command, piece) && !outlineGiven) {
+      // Only the heights of the opening change
+      tally [4]++;
+      notes.add(this.executor.getId(piece) + " \"" + piece.getName() + "\" " + describeCutOut(piece));
+      this.executor.warnUnknownKeys(command, SET_CUTOUT_KEYS);
+      return;
     }
     float width = piece.getWidth();
     float depth = piece.getDepth();
