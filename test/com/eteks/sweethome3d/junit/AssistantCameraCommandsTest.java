@@ -73,6 +73,9 @@ public class AssistantCameraCommandsTest {
     UserPreferences preferences = new DefaultUserPreferences();
     HomeController homeController = new HomeController(this.home, preferences, new SwingViewFactory());
     homeController.getView();
+    // The controller of the 3D view moves the visitor up or down with the selected level, as in the application
+    homeController.getHomeController3D();
+    assertTrue(this.home.getEnvironment().isObserverCameraElevationAdjusted());
     this.executor = new AssistantCommandExecutor(this.home, preferences, homeController);
     this.home.setSelectedLevel(this.upstairs);
   }
@@ -233,6 +236,14 @@ public class AssistantCameraCommandsTest {
     assertEquals(Math.toDegrees(stored.getPitch()), Math.toDegrees(visitor.getPitch()), 0.05);
     assertEquals(80, Math.toDegrees(visitor.getFieldOfView()), 0.05);
     assertTrue(answer, answer.contains("x 1100, y 1370, height 256 cm, yaw 234 degrees, pitch 2 degrees"));
+    assertFalse(answer, answer.contains("adjusted"));
+    // With another level selected, where the visitor was moved up with the level, the view comes back as stored too
+    this.home.setSelectedLevel(this.upstairs);
+    assertFalse(Math.abs(visitor.getZ() - stored.getZ()) < 1);
+    answer = run("{\"action\":\"set_camera\",\"point_of_view\":\"fireplace wall\"}");
+    assertEquals(1100f, visitor.getX(), 0.05f);
+    assertEquals(1370f, visitor.getY(), 0.05f);
+    assertEquals(256.44f, visitor.getZ(), 0.05f);
     assertFalse(answer, answer.contains("adjusted"));
     assertTrue(run("{\"action\":\"set_camera\",\"point_of_view\":\"Attic\"}").contains("Stored: \"Fireplace wall\""));
   }
