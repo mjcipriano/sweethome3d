@@ -195,7 +195,7 @@ on wall finishes, openings, headers and railings in the same guide.
 | Command | What it does |
 | --- | --- |
 | `add_level` | Adds a level above the others and selects it: `name`, `elevation`, `height` |
-| `select_level` | New items go to the selected level: `name` (a name or an id) |
+| `select_level` | New items go to the selected level: `name` (a name or an id; `level` is read too). A wrong key or name is answered with the key expected and the levels of the home |
 | `modify_level` | `new_name`, `elevation`, `height`, `floor_thickness`, `viewable`, `elevation_index` |
 | `delete_level` | Deletes an empty level, given by `name`, `id` or `ids` (several levels). One that isn't empty is refused with the list of what is on it, unless `"move_contents_to":"<level>"` or `"delete_contents":true` |
 | `merge_levels` | Moves everything `from` a level `into` another one and deletes it. Furniture keeps its height above the ground |
@@ -1959,7 +1959,7 @@ Limits to know:
 
 | Command | What it does |
 | --- | --- |
-| `set_camera` | Moves the camera of the user: a place (`x`, `y`, `height`, `look_at_x`, `look_at_y`, `mode` `visitor` or `aerial`), a `view` (`top`, `south`, `north_east`... of the home or of `ids`, or `inside` a room), or a stored `point_of_view` |
+| `set_camera` | Moves the camera of the user, with the keys of the `camera` of `get_3d_image` (which may be given as `"camera":{...}` too): a place `x`, `y`, `height` above the floor of a level or `z` above elevation 0; a point to look at `look_at_x`, `look_at_y`, which sets the yaw, and `look_at_height`, which sets the pitch; or `yaw` and `pitch` in degrees (positive pitch looks down); `fov` from 20 to 120; `mode` `visitor` or `aerial`. Heights are measured from `level` (a name or an id), by default the level with a room at x, y - the selected level first, then the closest one under it; `"select_level":true` selects that level too. What isn't given keeps its value. Otherwise a `view` (`top`, `south`, `north_east`... of the home or of `ids`, or `inside` a room), or a stored `point_of_view`, which comes back as it was stored. The answer gives the camera after the move (x, y, height, yaw, pitch, field of view, level), and reports a key that isn't one of these |
 | `store_point_of_view` | Keeps the camera under a `name` in **3D view > Go to point of view**. With `"camera":{"x","y","height","look_at_x","look_at_y","look_at_height"}` or a `view`, it stores that point of view without moving the camera of the user |
 
 The place of the virtual visitor is also where the VR walk-through and the

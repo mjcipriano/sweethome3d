@@ -268,7 +268,7 @@ public class AssistantBuildingCommandsTest {
 
     summary = run("{\"action\":\"select_level\",\"index\":1}");
     assertEquals(this.home.getLevels().get(0), this.home.getSelectedLevel());
-    assertTrue(run("{\"action\":\"select_level\",\"name\":\"Cellar\"}").contains("no such level"));
+    assertTrue(run("{\"action\":\"select_level\",\"name\":\"Cellar\"}").contains("no level \"Cellar\""));
 
     // The visitor looks toward +y with a yaw of 0, and toward the point it's asked to look at
     run("{\"action\":\"set_camera\",\"x\":200,\"y\":150,\"height\":170,\"look_at_x\":200,\"look_at_y\":300}");

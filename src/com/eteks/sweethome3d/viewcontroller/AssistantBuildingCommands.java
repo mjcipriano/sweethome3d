@@ -27,6 +27,7 @@ import com.eteks.sweethome3d.model.HomePieceOfFurniture;
 import com.eteks.sweethome3d.model.HomeTexture;
 import com.eteks.sweethome3d.model.Label;
 import com.eteks.sweethome3d.model.Level;
+import com.eteks.sweethome3d.model.ObserverCamera;
 import com.eteks.sweethome3d.model.Room;
 import com.eteks.sweethome3d.model.Selectable;
 import com.eteks.sweethome3d.model.TexturesCategory;
@@ -133,17 +134,10 @@ class AssistantBuildingCommands {
           }
         }
         parameters.remove("name");
+        parameters.remove("select_level");
         if (parameters.get("x") instanceof Number && parameters.get("view") == null && parameters.get("mode") == null) {
           // A place and a direction are the ones of the virtual visitor
           parameters.put("mode", "visitor");
-        }
-        if (parameters.get("look_at_height") instanceof Number && parameters.get("height") instanceof Number
-            && parameters.get("look_at_x") instanceof Number && parameters.get("look_at_y") instanceof Number
-            && parameters.get("x") instanceof Number && parameters.get("y") instanceof Number && parameters.get("pitch") == null) {
-          double distance = Math.hypot(((Number)parameters.get("look_at_x")).doubleValue() - ((Number)parameters.get("x")).doubleValue(),
-              ((Number)parameters.get("look_at_y")).doubleValue() - ((Number)parameters.get("y")).doubleValue());
-          parameters.put("pitch", Double.valueOf(Math.toDegrees(Math.atan2(((Number)parameters.get("height")).doubleValue()
-              - ((Number)parameters.get("look_at_height")).doubleValue(), distance))));
         }
         List<String> cameraNotes = new ArrayList<String>();
         setCamera(new AssistantCommand("set_camera", parameters), cameraNotes);
@@ -625,9 +619,25 @@ class AssistantBuildingCommands {
   }
 
   private void selectLevel(AssistantCommand command, List<String> notes) {
-    Level level = findLevel(command.getString("name"), command.getDouble("index", Double.NaN));
+    String name = command.getString("name") != null ? command.getString("name")
+        : command.getString("level") != null ? command.getString("level") : command.getString("id");
+    Level level = findLevel(name, command.getDouble("index", Double.NaN));
     if (level == null) {
-      notes.add("Ignored select_level: no such level");
+      StringBuilder levels = new StringBuilder();
+      for (Level homeLevel : this.home.getLevels()) {
+        levels.append(levels.length() > 0 ? ", " : "").append(this.executor.getId(homeLevel))
+            .append(" \"").append(homeLevel.getName()).append('"');
+      }
+      if (name == null && !command.has("index")) {
+        List<String> keys = new ArrayList<String>(command.getParameters().keySet());
+        keys.remove("action");
+        notes.add("Ignored select_level: it needs \"name\" (or \"level\"), the name or the id L# of a level"
+            + (keys.isEmpty() ? "" : ", and " + keys + " isn't a key of this command")
+            + ". Levels: " + (levels.length() > 0 ? levels : "none"));
+      } else {
+        notes.add("Ignored select_level: no level " + (name != null ? "\"" + name.trim() + "\"" : "at this index")
+            + ". Levels: " + (levels.length() > 0 ? levels : "none"));
+      }
     } else {
       this.home.setSelectedLevel(level);
       notes.add("Selected level \"" + level.getName() + "\": new items go to this level");
@@ -1177,74 +1187,205 @@ class AssistantBuildingCommands {
    * Moves the virtual visitor. Cameras aren't part of the undoable history of a home.
    */
   private void setCamera(AssistantCommand command, List<String> notes) {
+    if (command.getParameters().get("camera") instanceof Map) {
+      // The camera of get_3d_image, with the same keys
+      Map<String, Object> parameters = new java.util.LinkedHashMap<String, Object>(command.getParameters());
+      for (Map.Entry<?, ?> entry : ((Map<?, ?>)parameters.remove("camera")).entrySet()) {
+        parameters.put(String.valueOf(entry.getKey()), entry.getValue());
+      }
+      command = new AssistantCommand("set_camera", parameters);
+    }
+    List<String> unknownKeys = new ArrayList<String>();
+    for (String key : command.getParameters().keySet()) {
+      if (!SET_CAMERA_KEYS.contains(key)) {
+        unknownKeys.add(key);
+      }
+    }
+    String ignoredKeys = unknownKeys.isEmpty() ? ""
+        : ". Ignored " + unknownKeys + ": the keys of set_camera are x, y, height (above the floor of the level) or z "
+          + "(above elevation 0), look_at_x, look_at_y, look_at_height, yaw, pitch, fov, level, select_level, mode, "
+          + "view with id or ids, and point_of_view";
     String pointOfView = command.getString("point_of_view");
     if (pointOfView != null) {
       // A point of view stored in the home
       for (Camera storedCamera : this.home.getStoredCameras()) {
         if (pointOfView.trim().equalsIgnoreCase(storedCamera.getName())) {
           this.homeController.getHomeController3D().goToCamera(storedCamera);
-          notes.add("Went to the point of view \"" + storedCamera.getName() + "\"");
+          Camera camera = this.home.getCamera();
+          String adjustment = "";
+          if (Math.abs(camera.getX() - storedCamera.getX()) > 0.05f || Math.abs(camera.getY() - storedCamera.getY()) > 0.05f
+              || Math.abs(camera.getZ() - storedCamera.getZ()) > 0.05f
+              || Math.abs(camera.getYaw() - storedCamera.getYaw()) > 0.001f
+              || Math.abs(camera.getPitch() - storedCamera.getPitch()) > 0.001f
+              || Math.abs(camera.getFieldOfView() - storedCamera.getFieldOfView()) > 0.001f) {
+            adjustment = ". It was stored as " + HomeViewpoints.describe(storedCamera, !(storedCamera instanceof ObserverCamera))
+                + ": the view adjusted it";
+          }
+          notes.add("Went to the point of view \"" + storedCamera.getName() + "\": " + HomeViewpoints.describeCamera(this.home)
+              + adjustment + ignoredKeys);
           return;
         }
       }
-      notes.add("Ignored set_camera: no stored point of view named \"" + pointOfView + "\"");
+      StringBuilder names = new StringBuilder();
+      for (Camera storedCamera : this.home.getStoredCameras()) {
+        names.append(names.length() > 0 ? ", " : "").append('"').append(storedCamera.getName()).append('"');
+      }
+      notes.add("Ignored set_camera: no stored point of view named \"" + pointOfView + "\". Stored: "
+          + (names.length() > 0 ? names : "none"));
       return;
     }
+    double fieldOfView = command.getDouble("fov", 0);
     String view = command.getString("view");
     if (view != null) {
       // A standard view of the home or of some items, or a view from the inside of a room
       try {
-        double fieldOfView = command.getDouble("fov", 0);
         Level displayedLevel = this.home.getEnvironment().isAllLevelsVisible()
             ? null : this.home.getSelectedLevel();
         HomeViewpoints.Pose pose = HomeViewpoints.getPose(this.home, view, this.executor.resolveTargets(command),
             displayedLevel, 1.5f, fieldOfView >= 10 && fieldOfView <= 150 ? (float)Math.toRadians(fieldOfView) : 0);
         pose.applyTo(this.home);
-        notes.add("Camera: " + pose.describe() + " (camera moves aren't undoable)");
+        notes.add("Camera: " + pose.describe() + " (camera moves aren't undoable)" + ignoredKeys);
       } catch (IllegalArgumentException ex) {
         notes.add("Ignored set_camera: " + ex.getMessage());
       }
       return;
     }
-    Camera camera = this.home.getObserverCamera();
+    String mode = command.getString("mode");
+    boolean aerial = "aerial".equalsIgnoreCase(mode) || "top".equalsIgnoreCase(mode);
+    if (mode != null && !aerial && !"visitor".equalsIgnoreCase(mode)) {
+      notes.add("Ignored set_camera: \"mode\" is visitor or aerial");
+      return;
+    }
+    Camera camera = aerial ? this.home.getTopCamera() : this.home.getObserverCamera();
     double x = command.getDouble("x", Double.NaN);
     double y = command.getDouble("y", Double.NaN);
     double height = command.getDouble("height", Double.NaN);
+    double z = command.getDouble("z", Double.NaN);
+    double lookAtX = command.getDouble("look_at_x", Double.NaN);
+    double lookAtY = command.getDouble("look_at_y", Double.NaN);
+    double lookAtHeight = command.getDouble("look_at_height", Double.NaN);
+    double yaw = command.getDouble("yaw", Double.NaN);
+    double pitch = command.getDouble("pitch", Double.NaN);
     if (!AssistantCommandExecutor.coordinateSane(x) || !AssistantCommandExecutor.coordinateSane(y)
-        || !AssistantCommandExecutor.sizeSane(height)) {
+        || !AssistantCommandExecutor.coordinateSane(lookAtX) || !AssistantCommandExecutor.coordinateSane(lookAtY)
+        || !AssistantCommandExecutor.coordinateSane(lookAtHeight) || !AssistantCommandExecutor.coordinateSane(z)
+        || !Double.isNaN(height) && (height < 0 || height > 1E5) || !Double.isNaN(z) && z < -1E5
+        || !Double.isNaN(yaw) && Math.abs(yaw) > 3600) {
       notes.add("Ignored set_camera with out-of-range values");
       return;
+    } else if (!Double.isNaN(pitch) && Math.abs(pitch) > 90) {
+      notes.add("Ignored set_camera: \"pitch\" goes from -90 to 90 degrees (positive looks down)");
+      return;
+    } else if (command.has("fov") && (fieldOfView < 20 || fieldOfView > 120)) {
+      notes.add("Ignored set_camera: \"fov\" goes from 20 to 120 degrees");
+      return;
+    } else if (Double.isNaN(lookAtX) != Double.isNaN(lookAtY)) {
+      notes.add("Ignored set_camera: the point to look at needs \"look_at_x\" and \"look_at_y\"");
+      return;
     }
+    // The level that the heights are measured from
+    Level level = null;
+    String levelText = "";
+    if (command.has("level")) {
+      level = findLevel(command.getString("level"), Double.NaN);
+      if (level == null) {
+        notes.add("Ignored set_camera: no level \"" + command.getString("level") + "\"");
+        return;
+      }
+    } else if (!Double.isNaN(height) || !Double.isNaN(lookAtHeight)) {
+      level = getLevelAt((float)(Double.isNaN(x) ? camera.getX() : x), (float)(Double.isNaN(y) ? camera.getY() : y));
+      if (level != null && level != this.home.getSelectedLevel()) {
+        levelText = ". Heights are measured from the floor of level \"" + level.getName() + "\", where a room is at this place "
+            + "(\"level\" chooses an other one)";
+      }
+    }
+    Object selectLevel = command.getParameters().get("select_level");
+    if (level != null && level != this.home.getSelectedLevel()
+        && (Boolean.TRUE.equals(selectLevel) || "true".equalsIgnoreCase(String.valueOf(selectLevel)))) {
+      // Selected before the camera moves, because a change of level may shift the visitor
+      this.home.setSelectedLevel(level);
+      levelText = ". Selected level \"" + level.getName() + "\"";
+    }
+    float elevation = level != null ? level.getElevation() : 0;
     if (!Double.isNaN(x)) {
       camera.setX((float)x);
     }
     if (!Double.isNaN(y)) {
       camera.setY((float)y);
     }
-    if (height > 0) {
-      Level level = this.home.getSelectedLevel();
-      camera.setZ((float)height + (level != null ? level.getElevation() : 0));
+    if (!Double.isNaN(z)) {
+      camera.setZ((float)Math.max(1, z));
+    } else if (!Double.isNaN(height)) {
+      camera.setZ(elevation + (float)Math.max(1, height));
     }
-    double lookAtX = command.getDouble("look_at_x", Double.NaN);
-    double lookAtY = command.getDouble("look_at_y", Double.NaN);
-    if (!Double.isNaN(lookAtX) && !Double.isNaN(lookAtY)
-        && (Math.abs(lookAtX - camera.getX()) > 0.01 || Math.abs(lookAtY - camera.getY()) > 0.01)) {
+    boolean lookAt = !Double.isNaN(lookAtX)
+        && (Math.abs(lookAtX - camera.getX()) > 0.01 || Math.abs(lookAtY - camera.getY()) > 0.01);
+    if (lookAt) {
       // With a yaw of 0 the visitor looks toward +y, and turns clockwise in the plan
       camera.setYaw((float)Math.atan2(-(lookAtX - camera.getX()), lookAtY - camera.getY()));
-    } else if (command.has("yaw")) {
-      camera.setYaw((float)Math.toRadians(command.getDouble("yaw", 0)));
+    } else if (!Double.isNaN(yaw)) {
+      camera.setYaw((float)Math.toRadians(yaw));
     }
-    if (command.has("pitch")) {
-      camera.setPitch((float)Math.toRadians(Math.max(-90, Math.min(90, command.getDouble("pitch", 0)))));
+    if (!Double.isNaN(pitch)) {
+      camera.setPitch((float)Math.toRadians(pitch));
+    } else if (!Double.isNaN(lookAtHeight) && !Double.isNaN(lookAtX)) {
+      // Looks down with a positive pitch
+      camera.setPitch((float)Math.atan2(camera.getZ() - (elevation + lookAtHeight),
+          Math.hypot(lookAtX - camera.getX(), lookAtY - camera.getY())));
     }
-    String mode = command.getString("mode");
-    if ("visitor".equalsIgnoreCase(mode)) {
-      this.home.setCamera(this.home.getObserverCamera());
-    } else if ("aerial".equalsIgnoreCase(mode) || "top".equalsIgnoreCase(mode)) {
-      this.home.setCamera(this.home.getTopCamera());
+    if (command.has("fov")) {
+      camera.setFieldOfView((float)Math.toRadians(fieldOfView));
     }
-    notes.add("Moved the virtual visitor to (" + Math.round(camera.getX()) + ", " + Math.round(camera.getY())
-        + ") cm (camera moves aren't undoable)");
+    if (mode != null && this.home.getCamera() != camera) {
+      this.home.setCamera(camera);
+    }
+    Level describedLevel = level != null ? level : this.home.getSelectedLevel();
+    notes.add("Camera: " + HomeViewpoints.describe(camera, aerial)
+        + (describedLevel != null
+            ? ", " + Math.round(camera.getZ() - describedLevel.getElevation()) + " cm above the floor of level \""
+              + describedLevel.getName() + "\""
+            : "")
+        + (this.home.getCamera() != camera
+            ? ". The 3D view shows the " + (aerial ? "virtual visitor: \"mode\":\"aerial\"" : "aerial view: \"mode\":\"visitor\"")
+              + " switches to this camera"
+            : "")
+        + levelText
+        + (!Double.isNaN(lookAtX) && Double.isNaN(lookAtHeight) && Double.isNaN(pitch)
+            ? ". The pitch was kept: \"look_at_height\" or \"pitch\" sets it" : "")
+        + " (camera moves aren't undoable)" + ignoredKeys);
+  }
+
+  private static final List<String> SET_CAMERA_KEYS = java.util.Arrays.asList("action", "x", "y", "z", "height",
+      "look_at_x", "look_at_y", "look_at_height", "yaw", "pitch", "fov", "level", "select_level", "mode", "view",
+      "point_of_view", "camera", "id", "ids", "target", "targets", "names", "where");
+
+  /**
+   * Returns the level with a room at the given point: the selected level if it has one,
+   * otherwise the closest level under it, otherwise the closest one above.
+   * @return <code>null</code> if no room of a level is at this point
+   */
+  private Level getLevelAt(float x, float y) {
+    Level selectedLevel = this.home.getSelectedLevel();
+    Level bestLevel = null;
+    for (Room room : this.home.getRooms()) {
+      Level level = room.getLevel();
+      if (level != null && room.containsPoint(x, y, 0)) {
+        if (level == selectedLevel) {
+          return level;
+        } else if (bestLevel == null || selectedLevel == null) {
+          bestLevel = bestLevel == null || level.getElevation() < bestLevel.getElevation() ? level : bestLevel;
+        } else {
+          boolean under = level.getElevation() < selectedLevel.getElevation();
+          boolean bestUnder = bestLevel.getElevation() < selectedLevel.getElevation();
+          if (under && !bestUnder
+              || under == bestUnder && Math.abs(level.getElevation() - selectedLevel.getElevation())
+                  < Math.abs(bestLevel.getElevation() - selectedLevel.getElevation())) {
+            bestLevel = level;
+          }
+        }
+      }
+    }
+    return bestLevel != null ? bestLevel : selectedLevel;
   }
 
   /**

@@ -616,7 +616,7 @@ public class AssistantPhotoCommands {
     parameters.put("look_at_y", Double.valueOf(number(photo, "y", 0) - Math.cos(heading) * 1000));
     parameters.put("look_at_height", Double.valueOf(command.getDouble("height", 160)));
     parameters.put("mode", "visitor");
-    parameters.put("fov", Double.valueOf(getShape(photo) [1]));
+    parameters.put("fov", Double.valueOf(Math.max(20, Math.min(120, getShape(photo) [1]))));
     List<String> cameraNotes = new ArrayList<String>();
     this.executor.applySubCommand(new AssistantCommand("set_camera", parameters), tally, cameraNotes);
     notes.add("Moved the camera where the photo " + photo.get("id") + " \"" + photo.get("name") + "\" was taken: at ("

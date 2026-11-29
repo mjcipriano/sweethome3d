@@ -483,9 +483,10 @@ of the user doesn't move.
 | `width`, `height` | 800 x 500 by default, at most 1600 x 1200 |
 | `save_to`, `replace` | Absolute path of a `.png` file written at up to 4096 x 4096 pixels; a copy 1000 pixels wide comes back |
 | `store_as` | Name under which the view of the picture is kept in the points of view of the home, to draw the same view again after changes with `point_of_view` |
+| `apply` | `true` to move the camera of the 3D view of the user to the view of the picture, once it is drawn (the `set_camera` command takes the same `camera` otherwise). With a `level`, a view of the virtual visitor selects that level too |
 | `compare_with`, `compare_mode`, `compare_opacity` | A photo to compare the picture with (below) |
 
-`save_to` and `store_as` need **Allow changes to this home**.
+`save_to`, `store_as` and `apply` need **Allow changes to this home**.
 
 Walls and ceilings hide what is indoors from the outside views. For a room or
 a piece indoors, use `inside`, or `top` with `"levels":"selected"`. A roof

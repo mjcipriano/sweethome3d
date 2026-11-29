@@ -1562,6 +1562,9 @@ public class HomeMCPHandler {
     image3DProperties.put("store_as", property("string",
         "Name under which the view of this picture is kept in the points of view of the home, to draw the same view "
         + "again after changes with point_of_view (before / after pictures). Needs the permission to change things"));
+    image3DProperties.put("apply", property("boolean",
+        "true to move the camera of the 3D view of the user to the view of this picture too, once it is drawn "
+        + "(the set_camera command takes the same \"camera\" otherwise). Needs the permission to change things"));
     image3DProperties.put("compare_with", property("string",
         "Absolute path of a photo (PNG or JPEG): the picture returned shows the home at the left and the photo at the right, "
         + "to check roof lines and heights against it"));
@@ -1636,7 +1639,7 @@ public class HomeMCPHandler {
     sunImageProperties.put("false_colors", falseColorsProperty);
     for (Map.Entry<String, Object> imageProperty : image3DProperties.entrySet()) {
       String propertyName = imageProperty.getKey();
-      if (!"store_as".equals(propertyName) && !propertyName.startsWith("compare_")) {
+      if (!"store_as".equals(propertyName) && !"apply".equals(propertyName) && !propertyName.startsWith("compare_")) {
         sunImageProperties.put(propertyName, imageProperty.getValue());
       }
     }
@@ -2628,8 +2631,8 @@ public class HomeMCPHandler {
   private Map<String, Object> getVersionImage(String tool, Map<String, Object> arguments) {
     if (this.homeController == null || this.detached) {
       return toolResult("Versions aren't available here.", true);
-    } else if (arguments.get("store_as") != null) {
-      return toolResult("\"store_as\" stores a point of view in the home as it is now: call it without \"version\".", true);
+    } else if (arguments.get("store_as") != null || bool(arguments, "apply", false)) {
+      return toolResult("\"store_as\" and \"apply\" use the home as it is now: call them without \"version\".", true);
     }
     java.io.File version = HomeVersions.find(this.home, token(arguments, "version"));
     if (version == null) {
@@ -2971,6 +2974,7 @@ public class HomeMCPHandler {
     }
     Map<String, Object> imageArguments = new LinkedHashMap<String, Object>(arguments);
     imageArguments.remove("store_as");
+    imageArguments.remove("apply");
     imageArguments.remove("compare_with");
     // One picture of the hours of sun, or small pictures of instants
     imageArguments.put("width", Integer.valueOf((int)Math.max(160, sweep.hours
@@ -3844,6 +3848,20 @@ public class HomeMCPHandler {
         this.home.setStoredCameras(storedCameras);
         description += " Point of view " + (replaced ? "replaced" : "stored") + " as \"" + storeAs
             + "\": draw it again with \"point_of_view\":\"" + storeAs + "\".";
+      }
+    }
+    if (bool(arguments, "apply", false)) {
+      if (!isEditingAllowed()) {
+        description += " The camera of the 3D view wasn't moved: editing is disabled in Sweet Home 3D.";
+      } else if (pose == null) {
+        description += " The camera of the 3D view is at this view already.";
+      } else {
+        if (level != null && !pose.isAerial() && this.home.getSelectedLevel() != level) {
+          // Selected first, because a change of level may shift the visitor
+          this.home.setSelectedLevel(level);
+        }
+        pose.applyTo(this.home);
+        description += " The camera of the 3D view was moved to this view: " + HomeViewpoints.describeCamera(this.home) + ".";
       }
     }
     byte [] composedImage = null;

@@ -23,6 +23,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import java.awt.image.BufferedImage;
@@ -300,6 +301,26 @@ public class HomeMCPPictureToolsTest {
 
   private String path(String name) {
     return new File(this.folder, name).getPath().replace("\\", "\\\\");
+  }
+
+  /**
+   * The view of a picture becomes the one of the user when asked.
+   */
+  @Test
+  public void testApplyViewOfPicture() throws Exception {
+    float x = this.home.getObserverCamera().getX();
+    String text = text("get_3d_image", "{\"camera\":{\"x\":100,\"y\":300,\"height\":165,\"look_at_x\":500,\"look_at_y\":100,"
+        + "\"look_at_height\":150},\"fov\":80,\"width\":400,\"height\":300}");
+    assertFalse(text, text.contains("was moved"));
+    assertEquals(x, this.home.getObserverCamera().getX(), 0);
+    text = text("get_3d_image", "{\"camera\":{\"x\":100,\"y\":300,\"height\":165,\"look_at_x\":500,\"look_at_y\":100,"
+        + "\"look_at_height\":150},\"fov\":80,\"width\":400,\"height\":300,\"apply\":true}");
+    assertTrue(text, text.contains("The camera of the 3D view was moved to this view: virtual visitor at x 100, y 300, height 165 cm"));
+    assertSame(this.home.getObserverCamera(), this.home.getCamera());
+    assertEquals(100f, this.home.getObserverCamera().getX(), 0.01f);
+    assertEquals(165f, this.home.getObserverCamera().getZ(), 0.01f);
+    assertEquals(80, Math.toDegrees(this.home.getObserverCamera().getFieldOfView()), 0.01);
+    assertEquals(Math.toDegrees(Math.atan2(15, Math.hypot(400, 200))), Math.toDegrees(this.home.getObserverCamera().getPitch()), 0.01);
   }
 
   /**
