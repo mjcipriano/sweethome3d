@@ -136,6 +136,8 @@ class AssistantShapeCommands {
         reportHeadroom(command, notes);
       } else if ("fit_walls_to_roof".equals(action)) {
         fitWallsToRoof(command, tally, notes);
+      } else if ("convert_roof".equals(action)) {
+        convertRoof(command, tally, notes);
       } else if ("modify_furniture_parts".equals(action) || "modify_parts".equals(action)) {
         modifyFurnitureParts(command, tally, notes);
       } else {
@@ -2314,16 +2316,101 @@ class AssistantShapeCommands {
    */
   @SuppressWarnings("unchecked")
   private Map<String, Object> getRoofSpec(HomePieceOfFurniture roofPiece) throws IOException {
-    Object parsed;
-    try {
-      parsed = JSONParser.parse(roofPiece.getProperty(ROOF_SPEC_PROPERTY));
-    } catch (IllegalArgumentException ex) {
-      parsed = null;
-    }
-    if (!(parsed instanceof Map)) {
+    // The one of a roof built by auto_roof is read from its model
+    Map<String, Object> spec = HomeRoofs.getSpec(roofPiece);
+    if (spec == null) {
       throw new IOException("the description of this roof can't be read");
     }
-    return new LinkedHashMap<String, Object>((Map<String, Object>)parsed);
+    return spec;
+  }
+
+  /**
+   * Makes a roof built by <code>auto_roof</code> a roof as <code>add_roof</code> builds them, with the
+   * same top, so <code>modify_roof</code>, <code>add_dormer</code> and <code>set_gutters</code> change it.
+   */
+  private void convertRoof(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
+    this.executor.warnUnknownKeys(command, java.util.Arrays.asList("action", "roof", "id", "thickness", "color", "gable_walls"));
+    HomePieceOfFurniture roofPiece = getRoof(command, "convert_roof", true);
+    if (!HomeRoofs.isAutoRoof(roofPiece)) {
+      notes.add("convert_roof left " + this.executor.getId(roofPiece) + " as it is: it's a roof built by add_roof already");
+      return;
+    }
+    double thickness = command.getDouble("thickness", AssistantRoofModel.DEFAULT_THICKNESS);
+    if (!(thickness >= 1 && thickness <= 100)) {
+      thickness = AssistantRoofModel.DEFAULT_THICKNESS;
+    }
+    Map<String, Object> spec = HomeRoofs.getAutoRoofSpec(roofPiece, thickness);
+    if (spec == null) {
+      throw new IOException("the shape of " + this.executor.getId(roofPiece) + " can't be read from its model");
+    }
+    String color = command.getString("color");
+    if (color == null || AssistantCommandExecutor.parseColor(color) == null) {
+      Integer modelColor = getAutoRoofColor(roofPiece);
+      color = modelColor != null ? String.format("#%06X", modelColor.intValue() & 0xFFFFFF) : null;
+    }
+    if (color != null) {
+      spec.put("color", color);
+    }
+    spec.put("gutters", Boolean.FALSE);
+    if (command.has("gable_walls")) {
+      spec.put("gable_walls", Boolean.valueOf(command.getBoolean("gable_walls", true)));
+    }
+    AssistantRoofModel roof = AssistantRoofModel.create(spec);
+    Level level = roofPiece.getLevel();
+    AssistantGeneratedModel model = roof.build(spec, getTextureFinder(), getGroundHeight(level));
+    float [] bounds = model.getBounds();
+    Map<String, String> properties = new LinkedHashMap<String, String>();
+    properties.put(ROOF_SPEC_PROPERTY, toJson(spec));
+    properties.put(AssistantCommandExecutor.AUTO_ROOF_PROPERTY, null);
+    properties.put(HomeItemTags.TAGS_PROPERTY, roofPiece.getProperty(HomeItemTags.TAGS_PROPERTY) != null
+        ? roofPiece.getProperty(HomeItemTags.TAGS_PROPERTY) : "roof");
+    float angle = roofPiece.getAngle();
+    replaceModel(roofPiece, model, (bounds [0] + bounds [3]) / 2, (bounds [2] + bounds [5]) / 2, bounds [1], properties);
+    if (angle != 0) {
+      // Its points are the ones of the plan now
+      roofPiece.setAngle(0);
+    }
+    tally [4]++;
+    notes.add("Converted the roof " + this.executor.getId(roofPiece) + ": " + describe(roof, roofPiece, level)
+        + ". Its top didn't move; it's " + format(thickness) + " cm thick now and open under its slopes, without overhang "
+        + "nor gutters (modify_roof and set_gutters add them)" + getFitAdvice(roofPiece, roof));
+    for (String note : roof.getNotes()) {
+      notes.add("Roof: " + note);
+    }
+  }
+
+  /**
+   * Returns the color of the model of a roof built by <code>auto_roof</code>, or <code>null</code>.
+   */
+  private static Integer getAutoRoofColor(HomePieceOfFurniture roofPiece) {
+    if (roofPiece.getColor() != null) {
+      return roofPiece.getColor();
+    }
+    if (roofPiece.getModel() instanceof com.eteks.sweethome3d.tools.URLContent) {
+      String url = ((com.eteks.sweethome3d.tools.URLContent)roofPiece.getModel()).getURL().toString();
+      if (url.endsWith(".obj")) {
+        try {
+          java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(
+              new java.net.URL(url.substring(0, url.length() - 4) + ".mtl").openStream(), "ISO-8859-1"));
+          try {
+            for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+              if (line.startsWith("Kd ")) {
+                String [] values = line.trim().split("\\s+");
+                return Integer.valueOf(Math.round(Float.parseFloat(values [1]) * 255) << 16
+                    | Math.round(Float.parseFloat(values [2]) * 255) << 8 | Math.round(Float.parseFloat(values [3]) * 255));
+              }
+            }
+          } finally {
+            reader.close();
+          }
+        } catch (IOException ex) {
+          // The default color
+        } catch (RuntimeException ex) {
+          // The default color
+        }
+      }
+    }
+    return null;
   }
 
   /**
@@ -2621,10 +2708,18 @@ class AssistantShapeCommands {
    * or <code>id</code>, or the only roof of the home.
    */
   private HomePieceOfFurniture getRoof(AssistantCommand command, String action) throws IOException {
+    return getRoof(command, action, false);
+  }
+
+  /**
+   * Returns the roof a command designates.
+   * @param autoRoofs <code>true</code> if the command works on the roofs built by <code>auto_roof</code> too
+   */
+  private HomePieceOfFurniture getRoof(AssistantCommand command, String action, boolean autoRoofs) throws IOException {
     String token = command.getString("roof") != null ? command.getString("roof") : command.getString("id");
     List<HomePieceOfFurniture> roofs = new ArrayList<HomePieceOfFurniture>();
     for (HomePieceOfFurniture piece : this.home.getFurniture()) {
-      if (piece.getProperty(ROOF_SPEC_PROPERTY) != null) {
+      if (piece.getProperty(ROOF_SPEC_PROPERTY) != null || autoRoofs && HomeRoofs.isAutoRoof(piece)) {
         roofs.add(piece);
       }
     }
@@ -2636,6 +2731,11 @@ class AssistantShapeCommands {
             item = roof;
           }
         }
+      }
+      if (item instanceof HomePieceOfFurniture && !roofs.contains(item) && HomeRoofs.isAutoRoof((HomePieceOfFurniture)item)) {
+        throw new IOException("\"" + token + "\" is a roof built by auto_roof, which " + action + " can't change: "
+            + "{\"action\":\"convert_roof\",\"roof\":\"" + token + "\"} makes it a roof as add_roof builds them, "
+            + "with the same top");
       }
       if (!(item instanceof HomePieceOfFurniture) || !roofs.contains(item)) {
         throw new IOException("\"" + token + "\" isn't a roof built by add_roof with \"points\""
@@ -2897,11 +2997,8 @@ class AssistantShapeCommands {
    * where their top changes of slope, as under the peak of a gable.
    */
   private void fitWallsToRoof(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
-    HomePieceOfFurniture roofPiece = getRoof(command, "fit_walls_to_roof");
-    Object parsed = JSONParser.parse(roofPiece.getProperty(ROOF_SPEC_PROPERTY));
-    if (!(parsed instanceof Map)) {
-      throw new IOException("the description of this roof can't be read");
-    }
+    HomePieceOfFurniture roofPiece = getRoof(command, "fit_walls_to_roof", true);
+    Object parsed = getRoofSpec(roofPiece);
     final AssistantRoofModel roof = AssistantRoofModel.create((Map<?, ?>)parsed);
     AssistantRoofGeometry geometry = roof.getGeometry();
     Level roofLevel = roofPiece.getLevel();
@@ -3203,7 +3300,9 @@ class AssistantShapeCommands {
         + (cut > 0 ? ", " + cut + (cut == 1 ? " wall was" : " walls were") + " cut where the slope changes, as under the peak of a gable ("
             + newWalls.size() + (newWalls.size() == 1 ? " wall" : " walls") + " added)" : "")
         + (skipped > 0 ? "; " + skipped + " round or uncovered walls were left as they are" : "")
-        + ". Walls under a dormer or a cross gable go up to its roof. The roof was built with gable walls of its own: build it with \"gable_walls\":false to show these walls instead");
+        + (HomeRoofs.isAutoRoof(roofPiece)
+            ? ". This roof was built by auto_roof and is full under its top: the walls go up to 1 cm under that top"
+            : ". Walls under a dormer or a cross gable go up to its roof. The roof was built with gable walls of its own: build it with \"gable_walls\":false to show these walls instead"));
   }
 
   private static double getDistanceToEdges(double [][] polygon, double x, double y) {

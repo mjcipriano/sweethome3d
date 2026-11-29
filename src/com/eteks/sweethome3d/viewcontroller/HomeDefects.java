@@ -319,7 +319,7 @@ final class HomeDefects {
       double [][] points = null;
       boolean gutters = false;
       try {
-        Object spec = JSONParser.parse(roof.piece.getProperty(AssistantShapeCommands.ROOF_SPEC_PROPERTY));
+        Object spec = HomeRoofs.getSpec(roof.piece);
         if (spec instanceof Map) {
           gutters = Boolean.TRUE.equals(((Map<?, ?>)spec).get("gutters"));
           Object value = ((Map<?, ?>)spec).get("points");
@@ -730,6 +730,14 @@ final class HomeDefects {
    */
   static void checkWallsAboveRoof(Home home, List<Wall> walls, List<Issue> issues, int [] counts) {
     List<RoofData> roofs = getRoofs(home);
+    // The roofs built by auto_roof too
+    for (HomeRoofs.Roof roof : HomeRoofs.getAutoRoofs(home)) {
+      try {
+        roofs.add(new RoofData(roof));
+      } catch (RuntimeException ex) {
+        // A roof that can't be measured
+      }
+    }
     if (roofs.isEmpty()) {
       return;
     }

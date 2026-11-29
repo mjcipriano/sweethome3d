@@ -19,8 +19,11 @@
  */
 package com.eteks.sweethome3d.viewcontroller;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -70,6 +73,156 @@ final class HomeRoofs {
           if (parsed instanceof Map) {
             roofs.add(new Roof(piece, AssistantRoofModel.create((Map<?, ?>)parsed),
                 piece.getLevel() != null ? piece.getLevel().getElevation() : 0));
+          }
+        } catch (IOException ex) {
+          // Not a roof to measure
+        } catch (IllegalArgumentException ex) {
+          // Not a roof to measure
+        }
+      }
+    }
+    return roofs;
+  }
+
+  /**
+   * Returns the description of a roof: the one <code>add_roof</code> kept in its piece, or the one
+   * that gives the shape of a roof built by <code>auto_roof</code>.
+   * @return the description, or <code>null</code> if <code>piece</code> isn't a roof that can be read
+   */
+  @SuppressWarnings("unchecked")
+  static Map<String, Object> getSpec(HomePieceOfFurniture piece) {
+    String spec = piece.getProperty(AssistantShapeCommands.ROOF_SPEC_PROPERTY);
+    if (spec != null) {
+      try {
+        Object parsed = JSONParser.parse(spec);
+        return parsed instanceof Map ? new LinkedHashMap<String, Object>((Map<String, Object>)parsed) : null;
+      } catch (IllegalArgumentException ex) {
+        return null;
+      }
+    }
+    return getAutoRoofSpec(piece, 1);
+  }
+
+  /**
+   * Returns <code>true</code> if a piece is a roof built by <code>auto_roof</code>.
+   */
+  static boolean isAutoRoof(HomePieceOfFurniture piece) {
+    return "true".equals(piece.getProperty(AssistantCommandExecutor.AUTO_ROOF_PROPERTY))
+        && piece.getProperty(AssistantShapeCommands.ROOF_SPEC_PROPERTY) == null;
+  }
+
+  /**
+   * Returns the description, as <code>add_roof</code> reads it, of a roof built by <code>auto_roof</code>:
+   * a rectangle without overhang whose top is the top of the model of the piece, where it is now,
+   * with the size and the angle it has now. It's read from the corners of its model.
+   * @param thickness the thickness of the described roof, under the same top
+   * @return the description, or <code>null</code> if <code>piece</code> isn't such a roof
+   */
+  static Map<String, Object> getAutoRoofSpec(HomePieceOfFurniture piece, double thickness) {
+    if (!isAutoRoof(piece) || piece.getModel() == null) {
+      return null;
+    }
+    List<float []> vertices = new ArrayList<float []>();
+    try {
+      BufferedReader reader = new BufferedReader(new InputStreamReader(piece.getModel().openStream(), "ISO-8859-1"));
+      try {
+        for (String line = reader.readLine(); line != null && vertices.size() <= 8; line = reader.readLine()) {
+          if (line.startsWith("v ")) {
+            String [] values = line.trim().split("\\s+");
+            vertices.add(new float [] {Float.parseFloat(values [1]), Float.parseFloat(values [2]), Float.parseFloat(values [3])});
+          } else if (line.length() > 500) {
+            return null;
+          }
+        }
+      } finally {
+        reader.close();
+      }
+    } catch (IOException ex) {
+      return null;
+    } catch (RuntimeException ex) {
+      return null;
+    }
+    if (vertices.size() != 6 && vertices.size() != 8) {
+      return null;
+    }
+    float [] min = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE};
+    float [] max = {-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+    for (float [] vertex : vertices) {
+      for (int i = 0; i < 3; i++) {
+        min [i] = Math.min(min [i], vertex [i]);
+        max [i] = Math.max(max [i], vertex [i]);
+      }
+    }
+    if (!(max [0] > min [0]) || !(max [1] > min [1]) || !(max [2] > min [2])) {
+      return null;
+    }
+    double halfWidth = piece.getWidth() / 2.;
+    double halfDepth = piece.getDepth() / 2.;
+    double height = piece.getHeight();
+    // The top corners of the model in the frame of the piece
+    List<double []> tops = new ArrayList<double []>();
+    for (float [] vertex : vertices) {
+      if (vertex [1] > (min [1] + max [1]) / 2) {
+        double x = ((vertex [0] - min [0]) / (max [0] - min [0]) * 2 - 1) * halfWidth;
+        tops.add(new double [] {piece.isModelMirrored() ? -x : x, ((vertex [2] - min [2]) / (max [2] - min [2]) * 2 - 1) * halfDepth});
+      }
+    }
+    double [][] corners = {{-halfWidth, -halfDepth}, {halfWidth, -halfDepth}, {halfWidth, halfDepth}, {-halfWidth, halfDepth}};
+    List<Object> edges = new ArrayList<Object>();
+    boolean sloped = false;
+    for (int i = 0; i < 4; i++) {
+      double [] corner = corners [i];
+      double [] next = corners [(i + 1) % 4];
+      double distance = Double.MAX_VALUE;
+      for (double [] top : tops) {
+        distance = Math.min(distance, java.awt.geom.Line2D.ptLineDist(corner [0], corner [1], next [0], next [1], top [0], top [1]));
+      }
+      Map<String, Object> edge = new LinkedHashMap<String, Object>();
+      if (distance < 0.5) {
+        edge.put("type", "gable");
+      } else {
+        double pitch = Math.toDegrees(Math.atan2(height, distance));
+        if (!(pitch >= 1 && pitch <= 80)) {
+          return null;
+        }
+        edge.put("type", "hip");
+        edge.put("pitch", Double.valueOf(pitch));
+        sloped = true;
+      }
+      edges.add(edge);
+    }
+    double cos = Math.cos(piece.getAngle());
+    double sin = Math.sin(piece.getAngle());
+    List<Object> points = new ArrayList<Object>();
+    for (double [] corner : corners) {
+      List<Object> point = new ArrayList<Object>();
+      point.add(Double.valueOf(piece.getX() + corner [0] * cos - corner [1] * sin));
+      point.add(Double.valueOf(piece.getY() + corner [0] * sin + corner [1] * cos));
+      points.add(point);
+    }
+    Map<String, Object> spec = new LinkedHashMap<String, Object>();
+    spec.put("points", points);
+    // The top of a roof is its thickness above its eaves, and a flat roof is 20 cm thick at least
+    spec.put("eave_height", Double.valueOf(sloped ? piece.getElevation() - thickness
+        : piece.getElevation() + height - Math.max(thickness, 20)));
+    spec.put("overhang", Double.valueOf(0));
+    spec.put("thickness", Double.valueOf(thickness));
+    spec.put("edges", edges);
+    return spec;
+  }
+
+  /**
+   * Returns the visible roofs of <code>home</code> built by <code>auto_roof</code>, measured by their top:
+   * they are full under it down to their base.
+   */
+  static List<Roof> getAutoRoofs(Home home) {
+    List<Roof> roofs = new ArrayList<Roof>();
+    for (HomePieceOfFurniture piece : home.getFurniture()) {
+      if (piece.isVisible() && isAutoRoof(piece)) {
+        try {
+          Map<String, Object> spec = getAutoRoofSpec(piece, 1);
+          if (spec != null) {
+            roofs.add(new Roof(piece, AssistantRoofModel.create(spec), piece.getLevel() != null ? piece.getLevel().getElevation() : 0));
           }
         } catch (IOException ex) {
           // Not a roof to measure
