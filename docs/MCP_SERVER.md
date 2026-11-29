@@ -836,11 +836,15 @@ normal windows on your desktop.
 
 ### Limits
 
-- A release is checked with a signature only if the release was signed: the
-  workflow that publishes releases signs `SHA256SUMS.txt` when the repository
-  has the secret `UPDATE_SIGNING_KEY`, and the application must be built with
-  the matching public key (`swing/resources/update-key-1.pem`). Without a key
-  in the build, `app_update` refuses every release.
+- Releases are signed from the first one after 7.35.0: the workflow that
+  publishes them signs `SHA256SUMS.txt` with the repository secret
+  `UPDATE_SIGNING_KEY`, and the application holds the matching public key
+  (`swing/resources/update-key-1.pem`). `app_update` refuses a release without
+  a valid signature, so 7.35.0 and older can't be installed by it, and a
+  version must hold the key itself to update: 7.35.0 doesn't.
+- If the secret is lost or replaced, add the new public key as
+  `update-key-2.pem` (up to 4 keys are read) and keep the old one until every
+  installation has a version that holds the new key.
 - At most 3 restarts in 10 minutes; then the tools refuse.
 - Updates are never made without a request.
 - The program in `supervisor` stays the one of the version that was installed

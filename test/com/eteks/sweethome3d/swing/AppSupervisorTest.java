@@ -275,6 +275,22 @@ public class AppSupervisorTest {
     assertNull(AppReleases.getListedDigest("ab  SweetHome3D-1.jar\n", "SweetHome3D-1.jar"));
   }
 
+  /**
+   * The key built into this program reads, and checks a signature made with its private half
+   * by the command the release workflow runs.
+   */
+  @Test
+  public void testBuiltInKey() throws Exception {
+    List<PublicKey> keys = AppReleases.getBuiltInKeys();
+    assertEquals(1, keys.size());
+    assertTrue(((java.security.interfaces.RSAPublicKey)keys.get(0)).getModulus().bitLength() >= 3072);
+    byte [] data = Files.readAllBytes(new File("test/com/eteks/sweethome3d/swing/resources/update-key-check.txt").toPath());
+    byte [] signature = Files.readAllBytes(new File("test/com/eteks/sweethome3d/swing/resources/update-key-check.sig").toPath());
+    assertTrue(AppReleases.isSigned(data, signature, keys));
+    data [0]++;
+    assertFalse(AppReleases.isSigned(data, signature, keys));
+  }
+
   @Test
   public void testSignatures() throws Exception {
     byte [] data = "digests".getBytes("UTF-8");
