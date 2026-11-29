@@ -91,6 +91,8 @@ public class AssistantCommandExecutor {
   private List<Wall>                 turnWalls;
   private List<Room>                 turnRooms;
   private boolean                    turnUpdateBegun;
+  private boolean                    lastTurnChanged;
+  private boolean                    whereIntersects;
   private final AssistantBuildingCommands buildingCommands;
   private final AssistantObjectCommands   objectCommands;
   private final AssistantOnlineModels     onlineModels;
@@ -826,6 +828,10 @@ public class AssistantCommandExecutor {
       if (this.turnUpdateBegun) {
         this.homeController.getUndoableEditSupport().endUpdate();
       }
+      this.lastTurnChanged = this.turnUpdateBegun;
+      for (int count : tally) {
+        this.lastTurnChanged |= count > 0;
+      }
       this.unresolvedIds = this.turnUnresolvedIds;
       this.turnUnresolvedIds = null;
       this.turnWarnings = null;
@@ -981,6 +987,13 @@ public class AssistantCommandExecutor {
           }
         } else if (field.equals("elevation") && piece != null) {
           text.append(" elevation ").append(Math.round(piece.getElevation()));
+        } else if (field.equals("elevation") && level != null) {
+          // The floor of a room or the foot of a wall, above the ground
+          text.append(" elevation ").append(HomeDefects.format(Math.round(level.getElevation() * 10) / 10.));
+        } else if (item instanceof Wall && describeWallField((Wall)item, field, text)) {
+          // Described
+        } else if (item instanceof Room && describeRoomField((Room)item, field, text)) {
+          // Described
         } else if (field.equals("angle") && piece != null) {
           text.append(" angle ").append(Math.round(Math.toDegrees(piece.getAngle())));
         } else if (field.equals("tags") && piece != null && piece.getProperty(HomeItemTags.TAGS_PROPERTY) != null) {
@@ -992,6 +1005,12 @@ public class AssistantCommandExecutor {
           text.append(' ').append(Math.round(((Room)item).getArea() / 100) / 100f).append(" m2");
         } else if (field.equals("color") && piece != null && piece.getColor() != null) {
           text.append(String.format(" #%06X", piece.getColor() & 0xFFFFFF));
+        } else if (field.equals("color") && item instanceof Wall) {
+          describeWallField((Wall)item, "left_color", text);
+          describeWallField((Wall)item, "right_color", text);
+        } else if (field.equals("color") && item instanceof Room) {
+          describeRoomField((Room)item, "floor_color", text);
+          describeRoomField((Room)item, "ceiling_color", text);
         } else if (field.equals("points") && (item instanceof Room || item instanceof Polyline)) {
           text.append(" points");
           for (float [] point : item.getPoints()) {
@@ -1002,6 +1021,76 @@ public class AssistantCommandExecutor {
       text.append('\n');
     }
     return text.toString().trim();
+  }
+
+  /** The fields of walls and rooms that <code>get_home</code> lists beside the ones of every item. */
+  public static final String WALL_AND_ROOM_FIELDS = "for walls height, height_at_end, thickness, start, end, left_color, "
+      + "right_color, joined; for rooms floor_color, ceiling_color, ceiling_height, floor_visible, ceiling_visible";
+
+  private static String describeFinish(Integer color, HomeTexture texture) {
+    return texture != null ? "\"" + (texture.getName() != null ? texture.getName() : "texture") + "\""
+        : color != null ? String.format("#%06X", color & 0xFFFFFF) : "none";
+  }
+
+  /**
+   * Adds a field of a wall to a line about it, and returns <code>false</code> if it isn't one.
+   */
+  private boolean describeWallField(Wall wall, String field, StringBuilder text) {
+    if (field.equals("height") || field.equals("height_at_end")) {
+      float height = HomeDefects.getWallHeight(this.home, wall, 0);
+      float heightAtEnd = HomeDefects.getWallHeight(this.home, wall, 1);
+      if (field.equals("height")) {
+        text.append(" height ").append(HomeDefects.format(Math.round(height * 10) / 10.));
+        if (heightAtEnd != height) {
+          text.append(" to ").append(HomeDefects.format(Math.round(heightAtEnd * 10) / 10.)).append(" at its end");
+        }
+      } else {
+        text.append(" height at end ").append(HomeDefects.format(Math.round(heightAtEnd * 10) / 10.));
+      }
+    } else if (field.equals("thickness")) {
+      text.append(" thickness ").append(HomeDefects.format(Math.round(wall.getThickness() * 10) / 10.));
+    } else if (field.equals("start")) {
+      text.append(" start (").append(HomeDefects.format(Math.round(wall.getXStart() * 10) / 10.)).append(", ")
+          .append(HomeDefects.format(Math.round(wall.getYStart() * 10) / 10.)).append(")");
+    } else if (field.equals("end")) {
+      text.append(" end (").append(HomeDefects.format(Math.round(wall.getXEnd() * 10) / 10.)).append(", ")
+          .append(HomeDefects.format(Math.round(wall.getYEnd() * 10) / 10.)).append(")");
+    } else if (field.equals("left_color")) {
+      text.append(" left ").append(describeFinish(wall.getLeftSideColor(), wall.getLeftSideTexture()));
+    } else if (field.equals("right_color")) {
+      text.append(" right ").append(describeFinish(wall.getRightSideColor(), wall.getRightSideTexture()));
+    } else if (field.equals("joined") || field.equals("joins")) {
+      text.append(" joined at start to ").append(wall.getWallAtStart() != null ? getId(wall.getWallAtStart()) : "nothing")
+          .append(", at end to ").append(wall.getWallAtEnd() != null ? getId(wall.getWallAtEnd()) : "nothing");
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Adds a field of a room to a line about it, and returns <code>false</code> if it isn't one.
+   */
+  private boolean describeRoomField(Room room, String field, StringBuilder text) {
+    if (field.equals("floor_color")) {
+      text.append(" floor ").append(describeFinish(room.getFloorColor(), room.getFloorTexture()));
+    } else if (field.equals("ceiling_color")) {
+      text.append(" ceiling ").append(describeFinish(room.getCeilingColor(), room.getCeilingTexture()));
+    } else if (field.equals("ceiling_height")) {
+      double height = AssistantCeilingCommands.getCeilingHeight(room);
+      text.append(" ceiling at ").append(HomeDefects.format(Math.round((Double.isNaN(height)
+          ? HomeDefects.getLevelHeight(this.home, room.getLevel()) : height) * 10) / 10.));
+      if (!room.isCeilingVisible() && Double.isNaN(height)) {
+        text.append(" (hidden)");
+      }
+    } else if (field.equals("floor_visible")) {
+      text.append(room.isFloorVisible() ? " floor shown" : " floor hidden");
+    } else if (field.equals("ceiling_visible")) {
+      text.append(room.isCeilingVisible() ? " ceiling shown" : " ceiling hidden");
+    } else {
+      return false;
+    }
+    return true;
   }
 
   // ---- Groups of calls undone as one step ----
@@ -1076,6 +1165,14 @@ public class AssistantCommandExecutor {
    * a selection, rejected commands) doesn't post an empty edit that would make
    * the home look modified and add a no-op Undo step.
    */
+  /**
+   * Returns <code>true</code> if the last commands run changed items of the home, <code>false</code>
+   * if they only read it, or changed what isn't undone as the camera or the selected level.
+   */
+  public boolean hasLastTurnChanged() {
+    return this.lastTurnChanged;
+  }
+
   void beginTurnUpdate() {
     if (!this.turnUpdateBegun) {
       this.homeController.getUndoableEditSupport().beginUpdate();
@@ -1696,6 +1793,22 @@ public class AssistantCommandExecutor {
     if (criteria.get("box") != null && criteria.get("bbox") == null) {
       criteria.put("bbox", criteria.remove("box"));
     }
+    // The items that a box touches rather than the ones it contains, or the ones at a point
+    Object mode = criteria.remove("bbox_mode");
+    this.whereIntersects = mode != null && mode.toString().trim().toLowerCase(Locale.ENGLISH).startsWith("intersect");
+    if (mode != null && !this.whereIntersects && !"inside".equalsIgnoreCase(mode.toString().trim())
+        && !"contains".equalsIgnoreCase(mode.toString().trim())) {
+      warn("\"bbox_mode\" is inside (the default: the items entirely in the box) or intersects (the ones it touches)");
+    }
+    Object at = criteria.remove("at");
+    if (at instanceof List && ((List<?>)at).size() == 2 && ((List<?>)at).get(0) instanceof Number
+        && ((List<?>)at).get(1) instanceof Number && criteria.get("bbox") == null) {
+      criteria.put("bbox", java.util.Arrays.asList(((List<?>)at).get(0), ((List<?>)at).get(1), ((List<?>)at).get(0), ((List<?>)at).get(1)));
+      this.whereIntersects = true;
+    } else if (at != null) {
+      warn("\"where\" ignored \"at\": it is a point [x, y], given without \"bbox\"");
+    }
+    where = criteria;
     List<String> unknown = new ArrayList<String>();
     for (Object key : criteria.keySet()) {
       if (!java.util.Arrays.asList("level", "tag", "name", "type", "bbox").contains(key)) {
@@ -1703,7 +1816,8 @@ public class AssistantCommandExecutor {
       }
     }
     if (!unknown.isEmpty()) {
-      warn("\"where\" ignored " + unknown + ": its criteria are level, tag, name, name_regex, type, bbox (or box) and created_by");
+      warn("\"where\" ignored " + unknown + ": its criteria are level, tag, name, name_regex, type, bbox (or box) with bbox_mode, "
+          + "at and created_by");
       for (String key : unknown) {
         criteria.remove(key);
       }
@@ -1869,7 +1983,32 @@ public class AssistantCommandExecutor {
     return false;
   }
 
-  private static boolean isInside(float [][] points, float [] bbox) {
+  private boolean isInside(float [][] points, float [] bbox) {
+    if (this.whereIntersects) {
+      // A box, or a point, that touches the shape
+      java.awt.geom.Path2D.Float path = new java.awt.geom.Path2D.Float();
+      for (int i = 0; i < points.length; i++) {
+        if (i == 0) {
+          path.moveTo(points [i][0], points [i][1]);
+        } else {
+          path.lineTo(points [i][0], points [i][1]);
+        }
+      }
+      if (points.length > 2) {
+        path.closePath();
+      }
+      java.awt.geom.Rectangle2D.Float box = new java.awt.geom.Rectangle2D.Float(bbox [0] - 0.5f, bbox [1] - 0.5f,
+          bbox [2] - bbox [0] + 1, bbox [3] - bbox [1] + 1);
+      if (points.length > 2 && path.intersects(box)) {
+        return true;
+      }
+      for (int i = 0; i + 1 < points.length; i++) {
+        if (box.intersectsLine(points [i][0], points [i][1], points [i + 1][0], points [i + 1][1])) {
+          return true;
+        }
+      }
+      return points.length == 1 && box.contains(points [0][0], points [0][1]);
+    }
     for (float [] point : points) {
       if (point [0] < bbox [0] || point [0] > bbox [2] || point [1] < bbox [1] || point [1] > bbox [3]) {
         return false;

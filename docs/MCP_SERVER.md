@@ -195,7 +195,9 @@ Three safeguards keep the commands meant for a home out of another one:
   `open_home`, `new_home`, `switch_home`, `help` and the catalog tools are
   answered as usual.
 - The answer of `apply_commands` ends with the home it edited:
-  `Home edited: "C:\...\house.sh3d".`
+  `Home edited: "C:\...\house.sh3d".` When the commands only read the home
+  (`describe_item`, `headroom`, `check_home`...) or moved the camera, it ends
+  with `Home: "C:\...\house.sh3d" (no item of it was changed).` instead.
 - `apply_commands` takes an optional `"home"`: a part of the file name of the
   home the commands are meant for, or `"unsaved"` for a home never saved. When
   the home of the connection is another one, nothing is run.
@@ -279,8 +281,8 @@ furniture. Its filters return a part of a large home, with the same ids:
 | `level` | An id for one level, or a name for every level with it |
 | `type` | `rooms`, `walls`, `furniture` (with doors and windows) or `doors_and_windows`, several separated by commas |
 | `name` | Only the rooms and furniture whose name contains this text; `Pine\|Oak` for either |
-| `where` | The same criteria as the commands: `{"level","tag","name","type","bbox":[x1,y1,x2,y2]}`. The answer is a flat list of the items that match them all |
-| `fields` | With `where`, what to list of each item: `name`, `position`, `size`, `level`, `elevation`, `angle`, `tags`, `type`, `area`, `points`, `color`. The id is always given |
+| `where` | The same criteria as the commands: `{"level","tag","name","type","bbox":[x1,y1,x2,y2]}`. `bbox` keeps the items entirely inside the box; with `"bbox_mode":"intersects"` it keeps the ones the box touches, and `"at":[x,y]` keeps what stands at a point. The answer is a flat list of the items that match them all |
+| `fields` | With `where`, what to list of each item: `name`, `position`, `size`, `level`, `elevation`, `angle`, `tags`, `type`, `area`, `points`, `color`. For walls also `height` (with the height at the end of a sloped wall), `height_at_end`, `thickness`, `start`, `end`, `left_color`, `right_color`, `joined`; for rooms `floor_color`, `ceiling_color`, `ceiling_height`, `floor_visible`, `ceiling_visible`, and `elevation` (the one of their level). The id is always given |
 
 ```json
 {"where":{"bbox":[-600,800,1900,1500],"name":"Pine|Oak"},"fields":["name","position"]}
@@ -476,7 +478,7 @@ of the user doesn't move.
 | `view` | `current` (default, the camera of the home), `top`, `south`, `north`, `east`, `west`, `south_east`, `south_west`, `north_east`, `north_west` (the target entirely in sight from that side, south being the bottom of the plan), `inside` (standing in a corner of a room, or in the room of a piece, or in front of a wall) |
 | `target` | With `view`: ids (`R1`, `F3`, `W2`, several separated by commas), `selection`, or `building` (the walls, without the garden). Default: the whole home |
 | `point_of_view` | The name of a point of view stored in the home |
-| `camera` | `{"x","y","height","look_at_x","look_at_y","look_at_height"}` in centimeters, heights above the floor of the level |
+| `camera` | `{"x","y","height","look_at_x","look_at_y","look_at_height"}` in centimeters, heights above the floor of the level; `z` and `look_at_z` give them from the elevation 0 instead. Or `{"x","y","z","yaw","pitch","fov"}`. A key that isn't one of these is reported in the answer |
 | `fov` | Field of view, 20 to 120 degrees (default 63, 85 inside) |
 | `levels` | `all` (default) or `selected`: the selected level and the ones under it, to look into a floor from above |
 | `level` | The name of the level to select for the picture |
