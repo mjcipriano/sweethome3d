@@ -220,6 +220,25 @@ before the stairs; the answer gives the floor size the stairs take.
 Furniture can only be added by a name of the catalog: the `search_catalog`
 and `list_catalog` tools find one, and `get_catalog_image` shows it.
 
+### States of furniture and joints of models
+
+A piece can take several shapes, one at a time: see
+[Furniture states](FURNITURE_STATES.md).
+
+| Command | What it does |
+| --- | --- |
+| `add_state` | Gives a piece another state without changing what it shows: `id`, `name`, then `model` (a model file with the size options of `import_furniture`), or `hinges` and `rails` (a pose of its model), or nothing (a copy of the shape shown). `anchor` (`back`, `front`, `left`, `right`, `center`), `size`, `current_name`, `"switch":true` |
+| `set_state` | Puts pieces in one of their states, in one undo step: `ids`, `state` |
+| `rename_state` | `id`, `state`, `new_name` |
+| `remove_state` | `id`, `state` |
+| `set_joints` | Turns hinges and slides rails one by one: `ids`, `hinges` (`{"1":90,"seat1_back":25}`, degrees), `rails` (cm), `joint_names` (`{"seat1_back":"hinge_2"}`) |
+
+```json
+{"action":"add_state","id":"F12","name":"reclined","model":"/models/recliner-open.glb","width":200,"anchor":"back"}
+{"action":"set_state","ids":["F12"],"state":"reclined"}
+{"action":"set_joints","ids":["F7"],"hinges":{"1":70}}
+```
+
 ## Changing items
 
 | Command | What it does |

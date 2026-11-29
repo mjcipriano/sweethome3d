@@ -49,6 +49,7 @@ import com.eteks.sweethome3d.model.Wall;
 import com.eteks.sweethome3d.viewcontroller.AssistantCommandExecutor;
 import com.eteks.sweethome3d.viewcontroller.AssistantCommandParser;
 import com.eteks.sweethome3d.viewcontroller.HomeController;
+import com.eteks.sweethome3d.viewcontroller.HomeFurnitureStates;
 import com.eteks.sweethome3d.viewcontroller.HomeItemIds;
 import com.eteks.sweethome3d.viewcontroller.JSONParser;
 
@@ -600,6 +601,134 @@ public class HomeToolsMenus {
           }
         }
       });
+  }
+
+  // ---- States of furniture ----
+
+  /**
+   * Returns the menu that puts the selected furniture in one of its states, and keeps, renames
+   * or deletes a state of the selected piece. Its items follow the selection.
+   */
+  public JMenu createStateMenu() {
+    final JMenu menu = new JMenu("State");
+    final Runnable update = new Runnable() {
+        public void run() {
+          updateStateMenu(menu);
+        }
+      };
+    this.home.addSelectionListener(new com.eteks.sweethome3d.model.SelectionListener() {
+        public void selectionChanged(com.eteks.sweethome3d.model.SelectionEvent ev) {
+          update.run();
+        }
+      });
+    menu.addMenuListener(new javax.swing.event.MenuListener() {
+        public void menuSelected(javax.swing.event.MenuEvent ev) {
+          update.run();
+        }
+
+        public void menuDeselected(javax.swing.event.MenuEvent ev) {
+        }
+
+        public void menuCanceled(javax.swing.event.MenuEvent ev) {
+        }
+      });
+    update.run();
+    return menu;
+  }
+
+  private void updateStateMenu(JMenu menu) {
+    menu.removeAll();
+    final List<HomePieceOfFurniture> pieces = getSelected(HomePieceOfFurniture.class);
+    // The states of the selected pieces, the ones of the pieces of the selected groups included
+    List<String> states = new ArrayList<String>();
+    List<String> currentStates = new ArrayList<String>();
+    for (HomePieceOfFurniture piece : HomeFurnitureStates.getAllFurniture(pieces)) {
+      for (String state : HomeFurnitureStates.getStateNames(piece)) {
+        if (!states.contains(state)) {
+          states.add(state);
+        }
+      }
+      String current = HomeFurnitureStates.getCurrentState(piece);
+      if (current != null && !currentStates.contains(current)) {
+        currentStates.add(current);
+      }
+    }
+    for (final String state : states) {
+      javax.swing.JRadioButtonMenuItem stateItem = new javax.swing.JRadioButtonMenuItem(new AbstractAction(state) {
+          public void actionPerformed(ActionEvent ev) {
+            String summary = runCommands(command("set_state", "ids", getIds(pieces), "state", state));
+            if (summary.contains("Couldn't") || summary.contains("incomplete")) {
+              showMessage("State of furniture", summary);
+            }
+          }
+        });
+      stateItem.setSelected(currentStates.size() == 1 && currentStates.contains(state));
+      menu.add(stateItem);
+    }
+    final HomePieceOfFurniture piece = pieces.size() == 1 && !(pieces.get(0) instanceof com.eteks.sweethome3d.model.HomeFurnitureGroup)
+        ? pieces.get(0) : null;
+    if (!states.isEmpty()) {
+      menu.addSeparator();
+    }
+    JMenuItem keepItem = item("Keep the shape shown as a state...", new Runnable() {
+        public void run() {
+          String name = askStateName("Name of the state that keeps the shape the piece shows\n"
+              + "(turn its doors or change its size first, with Modify furniture):",
+              HomeFurnitureStates.getStateNames(piece).isEmpty() ? "closed" : "open");
+          if (name != null) {
+            String summary = runCommands(command("add_state", "id", getIds(pieces).get(0), "name", name, "switch", Boolean.TRUE));
+            if (summary.contains("Couldn't")) {
+              showMessage("State of furniture", summary);
+            }
+          }
+        }
+      });
+    keepItem.setEnabled(piece != null);
+    menu.add(keepItem);
+    final String current = piece != null ? HomeFurnitureStates.getCurrentState(piece) : null;
+    JMenuItem renameItem = item(current != null ? "Rename the state \"" + current + "\"..." : "Rename the state...", new Runnable() {
+        public void run() {
+          String name = askStateName("New name of the state \"" + current + "\":", current);
+          if (name != null && !name.equals(current)) {
+            String summary = runCommands(command("rename_state", "id", getIds(pieces).get(0), "state", current, "new_name", name));
+            if (summary.contains("Couldn't")) {
+              showMessage("State of furniture", summary);
+            }
+          }
+        }
+      });
+    renameItem.setEnabled(current != null);
+    menu.add(renameItem);
+    JMenuItem deleteItem = item(current != null ? "Delete the state \"" + current + "\"" : "Delete the state", new Runnable() {
+        public void run() {
+          String summary = runCommands(command("remove_state", "id", getIds(pieces).get(0), "state", current));
+          if (summary.contains("Couldn't")) {
+            showMessage("State of furniture", summary);
+          }
+        }
+      });
+    deleteItem.setEnabled(current != null);
+    menu.add(deleteItem);
+  }
+
+  /**
+   * Asks for the name of a state, and returns it or <code>null</code> if the user gave up.
+   */
+  private String askStateName(String message, String proposedName) {
+    while (true) {
+      String answer = (String)JOptionPane.showInputDialog(SwingUtilities.getRootPane(this.parent), message, "State of furniture",
+          JOptionPane.QUESTION_MESSAGE, null, null, proposedName);
+      if (answer == null) {
+        return null;
+      }
+      String name = answer.trim().replace(' ', '_');
+      if (HomeFurnitureStates.isValidName(name)) {
+        return name;
+      }
+      JOptionPane.showMessageDialog(SwingUtilities.getRootPane(this.parent),
+          "The name of a state is made of letters, digits, _ and -, 40 at most.");
+      proposedName = name;
+    }
   }
 
   // ---- 3D view ----

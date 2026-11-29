@@ -11,6 +11,7 @@
 | [Design assistant](AI_ASSISTANT.md) | The chat inside the application, with your own AI provider |
 | [Design tools](DESIGN_TOOLS.md) | Replace furniture, room shapes, styles, report and budget, versions, elevation drawings, 3D web page, and the menu items for garden, symbols, schedules, furnishing, doors and the sun |
 | [Tags, layers and furniture made by the AI](LAYERS_AND_FURNITURE_LIBRARIES.md) | Tags and layers of furniture, furniture built from parts, furniture libraries |
+| [Furniture states](FURNITURE_STATES.md) | Several shapes for one piece (closed and reclined, folded and open): poses of hinges and rails, other models, the State menu, the commands, the file format |
 | [3D view navigation](VIEW_3D_NAVIGATION.md) | Zoom, standard views, doll house display, the sun at a date and a time, 360 degree panorama, room dimensions |
 | [OpenGL renderer](OPENGL_RENDERER.md) | The optional renderer of the 3D view: quality options, measurements, limits |
 | [Walking through a home in VR](WEBXR_VR.md) | Meta Quest and SteamVR headsets, through the browser |

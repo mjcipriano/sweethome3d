@@ -210,6 +210,10 @@ public class HomeController implements Controller {
     this.undoManager = new HistoryManager();
     this.undoSupport.addUndoableEditListener(this.undoManager);
     this.notUndoableModifications = home.isModified();
+    // The states of furniture that the file of the home couldn't keep are removed, and told by check_home
+    for (String message : HomeFurnitureStates.dropLostStates(home)) {
+      System.err.println(message);
+    }
 
     // Update recent homes list
     if (home.getName() != null) {

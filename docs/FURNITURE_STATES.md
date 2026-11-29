@@ -1,0 +1,149 @@
+# Furniture states
+
+A piece of furniture can have several **states**: the shapes it takes, like a
+recliner closed or reclined, a table folded or open, a sofa or the bed it turns
+into, a drawer shut or pulled out. One state is shown at a time. Switching
+keeps the piece itself: its id, name, tags, level, angle and place in groups.
+
+## Two kinds of state
+
+| Kind | What it stores | Good for |
+| --- | --- | --- |
+| **Pose** | The same 3D model with its hinges and rails set to given values | Models made with hinges or rails (doors, cabinets, drawers, the catalog fridge) |
+| **Model** | Another 3D model file, with its own size and materials | A sofa bed, a downloaded model that is one mesh, anything that isn't a rotation |
+
+A state also has a size, and may have an **anchor**: the side of the piece that
+stays in place when the piece takes this state.
+
+| Anchor | What stays in place |
+| --- | --- |
+| `back` | The back of the piece: a recliner against a wall grows toward its front |
+| `front` | Its front |
+| `left`, `right` | That side, as the plan shows it when the angle of the piece is 0 |
+| `center` | Its center (the default) |
+
+The front of a piece is the side its model faces: down the plan when its angle
+is 0. When a state has no anchor, the anchor of the state the piece leaves is
+used, so going to a state and back puts the piece where it was.
+
+## In the application
+
+**Furniture > State**, and the same submenu in the right-click menus of the
+plan, the furniture list and the 3D view:
+
+- one item per state of the selected furniture: choose one to switch. A group
+  puts in that state its pieces that have it;
+- **Keep the shape shown as a state...** names the shape the selected piece
+  shows. To make a pose by hand: turn the doors of the piece with
+  **Modify furniture > Modify openings...**, then keep the shape under a name.
+  The state the piece was in keeps the shape it had;
+- **Rename the state** and **Delete the state** act on the state the piece is
+  in. A piece left with one state has no states any more.
+
+Each change is one step of **Edit > Undo**.
+
+Not available yet: a State list in the Modify furniture window, a State column
+in the furniture list, and the outlines of the other states in the plan.
+
+## With Claude or the design assistant
+
+| Command | What it does |
+| --- | --- |
+| `add_state` | Gives a piece another state, without changing what it shows: `id`, `name`, then `model` (a model file, read as `import_furniture` reads it), or `hinges` and `rails` (a pose), or nothing (a copy of the shape shown). `anchor`, `size`, `current_name` (the name of the state the piece is in, `default` otherwise), `"switch":true` |
+| `set_state` | Puts pieces in a state: `ids`, `state`. The answer gives the new size and corners |
+| `rename_state` | `id`, `state`, `new_name` |
+| `remove_state` | `id`, `state` |
+| `set_joints` | Sets hinges and rails one by one: `ids`, `hinges` (degrees), `rails` (cm), `joint_names` |
+
+```json
+{"action":"add_state","id":"F12","name":"reclined","model":"C:/models/recliner-open.glb","width":200,"anchor":"back","current_name":"closed"}
+{"action":"set_state","ids":["F12"],"state":"reclined"}
+{"action":"set_joints","ids":["F7"],"joint_names":{"door":"hinge_1"},"hinges":{"door":70}}
+{"action":"add_state","id":"F7","name":"ajar","hinges":{"door":20},"current_name":"open"}
+```
+
+Other places where states appear:
+
+- `import_furniture` takes `"states":{"closed":"a.glb","reclined":"b.glb"}`.
+  Without `path`, the first one is the shape the piece shows. Give `width`
+  rather than `length` or `height` when the states don't have the same depth
+  or height: every model is scaled with the same option.
+- `create_furniture` takes `"states":{"open":{"parts":[...]}}` and `"state"`,
+  the name of the state built by its own `parts`.
+- `describe_item` lists the states of a piece and the joints of its model with
+  their values.
+- `get_3d_image` takes `"states":{"F12":"reclined"}` to draw pieces in another
+  state for one picture, without changing the home.
+- `check_home` with `"states":"all"` lists the states that would cross a wall
+  or another piece, like a footrest that would hit a table.
+- `export_furniture_library` keeps the states of the pieces it writes.
+
+### Joints
+
+A model made for Sweet Home 3D names its moving parts `sweethome3d_hinge_1`,
+`sweethome3d_opening_on_hinge_1`, `sweethome3d_rail_1` and so on. `set_joints`
+names them `hinge_1`, `rail_1`, or just `1`, and `joint_names` gives them names
+of yours, kept with the piece.
+
+- A hinge takes an angle from -180 to 180 degrees; a rail a distance in cm.
+- The joints left out keep their place; 0 puts one back.
+- `open_door` still turns every hinge by the same angle.
+- A model without hinges or rails has no joints: use a model state.
+
+## In the file of a home
+
+The state shown is stored as the piece always was: its model, rotation, size,
+place, transformations and materials. The other states are stored in
+properties of the piece, so nothing changes in the format of the file.
+
+| Property | Value |
+| --- | --- |
+| `com.eteks.sweethome3d.states` | The names of the states, separated by commas |
+| `com.eteks.sweethome3d.state` | The name of the state shown |
+| `...state.<name>.kind` | `pose` or `model` |
+| `...state.<name>.model` | The model, a content of the file (`type="CONTENT"`) |
+| `...state.<name>.modelRotation` | 9 numbers |
+| `...state.<name>.size` | Width, depth, height |
+| `...state.<name>.anchor` | `back`, `front`, `left`, `right` or `center` |
+| `...state.<name>.offset` | Where the center of a pose is from the one of the model at rest |
+| `...state.<name>.modelTransformations` | `name:12 numbers`, separated by semicolons |
+| `...state.<name>.modelMaterials` | The materials changed in this state, at JSON format |
+
+What other programs do with such a file:
+
+- **Sweet Home 3D 7.2 and later, and versions of this fork without states:**
+  the piece shows in the state it was saved in. The properties and the models
+  are kept when the file is saved again, so the states are still there when
+  the file comes back.
+- **Versions before 7.2:** the piece shows in the state it was saved in. The
+  models of the other states aren't saved again. When such a file comes back,
+  a state that lost its model is removed, and `check_home` says which one.
+  Poses are kept: they are text.
+
+A piece that has only poses stores no extra model. Once a piece has a model
+state, each of its states stores its model; the same model is written once in
+the file.
+
+## In a furniture library
+
+A library gives the same properties without the prefix, with the index of the
+piece:
+
+```properties
+states#3=closed,reclined
+state#3=closed
+state.reclined.kind#3=model
+state.reclined.model#3\:CONTENT=/3/state-reclined-model/model.obj
+state.reclined.size#3=200,165,104
+state.reclined.anchor#3=back
+```
+
+A piece added from the catalog has its states already. Readers that don't know
+these keys ignore them and get the plain piece.
+
+## Limits
+
+- Materials changed in a state aren't written in furniture libraries.
+- A glTF file with several scenes isn't read as several states.
+- A rail distance is in cm at the scale of the width of the piece.
+- States don't animate: a piece jumps from one to the other.

@@ -1343,6 +1343,7 @@ public class HomePane extends JRootPane implements HomeView {
     final HomeToolsMenus toolsMenus = new HomeToolsMenus(this, home, preferences, controller);
     furnitureMenu.add(toolsMenus.createOpenDoorsItem(true));
     furnitureMenu.add(toolsMenus.createOpenDoorsItem(false));
+    furnitureMenu.add(toolsMenus.createStateMenu());
     furnitureMenu.add(toolsMenus.createFurnishRoomItem());
     furnitureMenu.addSeparator();
     JMenu importMenu = new JMenu("Import");
@@ -3804,6 +3805,7 @@ public class HomePane extends JRootPane implements HomeView {
       addActionToPopupMenu(ActionType.SELECT_ALL, furnitureViewPopup);
       furnitureViewPopup.addSeparator();
       addActionToPopupMenu(ActionType.MODIFY_FURNITURE, furnitureViewPopup);
+      furnitureViewPopup.add(new HomeToolsMenus(this, home, preferences, controller).createStateMenu());
       addActionToPopupMenu(ActionType.GROUP_FURNITURE, furnitureViewPopup);
       addActionToPopupMenu(ActionType.UNGROUP_FURNITURE, furnitureViewPopup);
       furnitureViewPopup.add(createAlignOrDistributeMenu(home, preferences, true));
@@ -4034,6 +4036,7 @@ public class HomePane extends JRootPane implements HomeView {
       addActionToPopupMenu(ActionType.FLIP_HORIZONTALLY, planViewPopup);
       addActionToPopupMenu(ActionType.FLIP_VERTICALLY, planViewPopup);
       addActionToPopupMenu(ActionType.MODIFY_FURNITURE, planViewPopup);
+      planViewPopup.add(new HomeToolsMenus(this, home, preferences, controller).createStateMenu());
       planViewPopup.add(FurnitureLayersView.createTagsMenu(
           this.preferences.getLocalizedString(HomePane.class, "tagsMenu"),
           this.preferences.getLocalizedString(HomePane.class, "layersAndTags"),
@@ -4181,6 +4184,8 @@ public class HomePane extends JRootPane implements HomeView {
             });
         }
       }
+      // The states of the selected furniture
+      view3DPopup.add(new HomeToolsMenus(this, home, preferences, controller).createStateMenu());
       view3DPopup.addSeparator();
       addToggleActionToPopupMenu(ActionType.VIEW_FROM_TOP, true, view3DPopup);
       addToggleActionToPopupMenu(ActionType.VIEW_FROM_OBSERVER, true, view3DPopup);

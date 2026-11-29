@@ -244,6 +244,43 @@ class AssistantLibraryCommands {
             HomeItemTags.formatTags(HomeItemTags.parseTags(HomeItemTags.formatTags(tags))));
         HomeItemTags.showTagsColumn(this.home);
       }
+      // The other shapes the piece may take, each one built from its own parts
+      Object statesObject = command.getParameters().get("states");
+      if (statesObject != null) {
+        if (!(statesObject instanceof Map)) {
+          throw new IOException("\"states\" is an object: the parts of each other state, like {\"open\":{\"parts\":[...]}}");
+        }
+        Map<String, HomeFurnitureStates.State> states = new java.util.LinkedHashMap<String, HomeFurnitureStates.State>();
+        for (Map.Entry<?, ?> entry : ((Map<?, ?>)statesObject).entrySet()) {
+          String stateName = String.valueOf(entry.getKey()).trim();
+          Object stateParts = entry.getValue() instanceof Map ? ((Map<?, ?>)entry.getValue()).get("parts") : entry.getValue();
+          if (!HomeFurnitureStates.isValidName(stateName) || !(stateParts instanceof List)) {
+            throw new IOException("\"states\" gives \"parts\" to names of letters, digits, _ and -");
+          }
+          AssistantGeneratedModel stateModel = AssistantFurnitureBuilder.build((List<?>)stateParts, partNotes,
+              this.executor.getShapeCommands().getTextureFinder());
+          if (!AssistantCommandExecutor.sizeSane(stateModel.getWidth()) || !AssistantCommandExecutor.sizeSane(stateModel.getDepth())
+              || !AssistantCommandExecutor.sizeSane(stateModel.getHeight())) {
+            throw new IOException("the state \"" + stateName + "\" has out-of-range values");
+          }
+          HomeFurnitureStates.State state = new HomeFurnitureStates.State();
+          state.kind = HomeFurnitureStates.KIND_MODEL;
+          state.model = stateModel.getModel();
+          state.planIcon = stateModel.getPlanIcon();
+          state.modelRotation = piece.getModelRotation();
+          state.modelFlags = piece.getModelFlags();
+          state.width = stateModel.getWidth();
+          state.depth = stateModel.getDepth();
+          state.height = stateModel.getHeight();
+          states.put(stateName, state);
+        }
+        String baseState = command.getString("state");
+        if (baseState != null && !HomeFurnitureStates.isValidName(baseState.trim())) {
+          throw new IOException("\"state\", the name of the state built by \"parts\", is made of letters, digits, _ and -");
+        }
+        note.append(AssistantStateCommands.addStates(piece, baseState != null ? baseState.trim() : null, states,
+            AssistantStateCommands.getAnchor(command)));
+      }
       this.executor.beginTurnUpdate();
       this.homeController.getFurnitureController().addFurniture(Collections.singletonList(piece));
       tally [0]++;
@@ -510,6 +547,18 @@ class AssistantLibraryCommands {
         }
         if (tags.get(i) != null) {
           catalog.setProperty("tags#" + index, tags.get(i));
+        }
+        if (piece instanceof HomePieceOfFurniture) {
+          // The states of the piece go with it: texts, and a model for each state that has its own
+          for (Map.Entry<String, Object> property : HomeFurnitureStates.getLibraryProperties((HomePieceOfFurniture)piece).entrySet()) {
+            if (property.getValue() instanceof Content) {
+              String stateFolder = folder + "/" + property.getKey().replaceAll("[^A-Za-z0-9_-]+", "-");
+              String stateModelName = writeContent(zip, (Content)property.getValue(), stateFolder, true, "model.obj");
+              catalog.setProperty(property.getKey() + "#" + index + ":CONTENT", "/" + stateFolder + "/" + stateModelName);
+            } else {
+              catalog.setProperty(property.getKey() + "#" + index, property.getValue().toString());
+            }
+          }
         }
         count++;
       }
