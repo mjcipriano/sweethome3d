@@ -1532,7 +1532,8 @@ class AssistantBuildingCommands {
               } else if (issue.getType() == HomeDiagnostics.Type.DOOR_MISALIGNED) {
                 alignWithWall((HomePieceOfFurniture)issue.getItem(), (Wall)issue.getOtherItem());
                 fixed [0]++;
-              } else if (issue.getType() == HomeDiagnostics.Type.OPEN_TWO_STORY_ROOM) {
+              } else if (issue.getType() == HomeDiagnostics.Type.OPEN_TWO_STORY_ROOM
+                         || issue.getType() == HomeDiagnostics.Type.WALL_BELOW_CEILING) {
                 Wall wall = (Wall)issue.getItem();
                 // Up to the ceiling of the tallest room it closes
                 if (issue.getValue() > HomeDefects.getWallHeight(home, wall, 0)) {
