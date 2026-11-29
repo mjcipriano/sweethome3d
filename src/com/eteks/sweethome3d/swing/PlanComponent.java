@@ -3251,6 +3251,9 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     }
     paintFurniture(g2D, drawnFurniture, selectedItems, level,
         planScale, backgroundColor, foregroundColor, getFurnitureOutlineColor(), paintMode, true);
+    if (paintMode != PaintMode.CLIPBOARD) {
+      paintCutOuts(g2D, this.home.getFurniture(), level, planScale, foregroundColor);
+    }
 
     checkCurrentThreadIsntInterrupted(paintMode);
     paintPolylines(g2D, this.home.getPolylines(), selectedItems, level,
@@ -4217,6 +4220,52 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     }
     return new TexturePaint(patternImage,
         new Rectangle2D.Float(0, 0, 10 / planScale, 10 / planScale));
+  }
+
+  /**
+   * Paints the openings that stairs and other pieces cut in the floor of the level drawn, as dashed
+   * outlines named "opening": at the level above stairs, they show where its floor is open.
+   */
+  private void paintCutOuts(Graphics2D g2D, List<HomePieceOfFurniture> furniture, Level level,
+                            float planScale, Color foregroundColor) {
+    if (level == null) {
+      return;
+    }
+    boolean firstLevel = true;
+    for (Level homeLevel : this.home.getLevels()) {
+      firstLevel &= homeLevel.getElevation() >= level.getElevation();
+    }
+    for (HomePieceOfFurniture piece : furniture) {
+      if (!piece.isVisible() || piece.getLevel() != null && !piece.getLevel().isViewable()) {
+        continue;
+      }
+      if (piece instanceof HomeFurnitureGroup) {
+        paintCutOuts(g2D, ((HomeFurnitureGroup)piece).getFurniture(), level, planScale, foregroundColor);
+      } else if (piece.getStaircaseCutOutShape() != null && !"false".equalsIgnoreCase(piece.getStaircaseCutOutShape())) {
+        Area cutOutArea;
+        try {
+          cutOutArea = com.eteks.sweethome3d.j3d.Room3D.getCutOutArea(piece, true, level, firstLevel);
+        } catch (RuntimeException ex) {
+          cutOutArea = null;
+        }
+        if (cutOutArea != null && !cutOutArea.isEmpty()) {
+          g2D.setPaint(foregroundColor);
+          g2D.setStroke(new BasicStroke(1.5f / planScale, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10,
+              new float [] {6 / planScale, 4 / planScale}, 0));
+          g2D.draw(cutOutArea);
+          Rectangle2D bounds = cutOutArea.getBounds2D();
+          Font previousFont = g2D.getFont();
+          g2D.setFont(previousFont.deriveFont(Font.ITALIC, 11f / planScale));
+          String text = "opening";
+          float textWidth = (float)g2D.getFontMetrics().getStringBounds(text, g2D).getWidth();
+          if (textWidth < bounds.getWidth() || textWidth < bounds.getHeight()) {
+            g2D.drawString(text, (float)(bounds.getCenterX() - Math.min(textWidth, bounds.getWidth()) / 2),
+                (float)(bounds.getCenterY() + 4 / planScale));
+          }
+          g2D.setFont(previousFont);
+        }
+      }
+    }
   }
 
   /**

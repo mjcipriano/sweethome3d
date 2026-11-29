@@ -279,6 +279,54 @@ public class HomeToolsMenusCommandsTest {
     }
   }
 
+  private static java.awt.image.BufferedImage paintPlan(Home home, UserPreferences preferences) {
+    PlanComponent plan = new PlanComponent(home, preferences, null);
+    plan.setSize(500, 500);
+    java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(500, 500, java.awt.image.BufferedImage.TYPE_INT_RGB);
+    java.awt.Graphics2D g2D = image.createGraphics();
+    plan.paint(g2D);
+    g2D.dispose();
+    return image;
+  }
+
+  private static int countDifferentPixels(java.awt.image.BufferedImage image1, java.awt.image.BufferedImage image2) {
+    int count = 0;
+    for (int y = 0; y < image1.getHeight(); y++) {
+      for (int x = 0; x < image1.getWidth(); x++) {
+        if (image1.getRGB(x, y) != image2.getRGB(x, y)) {
+          count++;
+        }
+      }
+    }
+    return count;
+  }
+
+  /**
+   * The plan of the level above stairs draws the opening they cut in its floor.
+   */
+  @Test
+  public void testPlanDrawsOpenings() throws Exception {
+    org.junit.Assume.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
+    final UserPreferences preferences = new DefaultUserPreferences();
+    final java.awt.image.BufferedImage [] images = new java.awt.image.BufferedImage [3];
+    java.awt.EventQueue.invokeAndWait(new Runnable() {
+        public void run() {
+          // Seen from the level above, where the piece isn't drawn
+          home.setSelectedLevel(home.getLevels().get(1));
+          images [0] = paintPlan(home, preferences);
+          piece.setStaircaseCutOutShape("M0,0 v1 h1 v-1 z");
+          images [1] = paintPlan(home, preferences);
+          // An opening that stops under the floor of that level isn't drawn there
+          piece.setProperty(Room3D.CUT_OUT_TOP_PROPERTY, "100");
+          images [2] = paintPlan(home, preferences);
+        }
+      });
+    assertTrue(countDifferentPixels(images [0], images [1]) > 100);
+    // The piece is drawn in both pictures, as stairs that reach the level: what differs is the dashed outline and its name
+    int drawn = countDifferentPixels(images [1], images [2]);
+    assertTrue("The outline of the opening and its name: " + drawn + " pixels", drawn > 50);
+  }
+
   @Test
   public void testOpeningOfStairs() {
     String id = HomeItemIds.getId(this.piece);
