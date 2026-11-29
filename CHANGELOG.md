@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.36.0](https://github.com/mjcipriano/sweethome3d/compare/v7.35.0...v7.36.0) (2026-11-29)
+
+
+### Features
+
+* public key that checks the signature of releases ([2b93dab](https://github.com/mjcipriano/sweethome3d/commit/2b93dabb0e058829c3bf4fbaee44d8799b480067))
+* public key that checks the signature of releases, so app_update can install them ([7cdb66f](https://github.com/mjcipriano/sweethome3d/commit/7cdb66fa97adba8f12d13ae187d0c0aeb34e0596))
+
 ## [7.35.0](https://github.com/mjcipriano/sweethome3d/compare/v7.34.2...v7.35.0) (2026-11-29)
 
 
