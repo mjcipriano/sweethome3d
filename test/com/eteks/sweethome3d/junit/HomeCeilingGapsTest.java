@@ -22,6 +22,7 @@ package com.eteks.sweethome3d.junit;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
@@ -272,5 +273,17 @@ public class HomeCeilingGapsTest {
     String brief = com.eteks.sweethome3d.viewcontroller.HomeAssistantContext.describeHome(this.home);
     assertTrue(brief, brief.contains("Rooms (3)"));
     assertTrue(brief, brief.contains("and 2 ceilings without room"));
+
+    // A ceiling that follows the one of the room upstairs: lowered with it, in the same undo step
+    answer = run("{\"action\":\"add_ceiling\",\"points\":[[0,900],[100,900],[100,1000]],\"level\":\"Level 1\","
+        + "\"match\":\"" + id(this.upstairsRoom) + "\",\"follow\":true}");
+    assertTrue(answer, answer.contains("It keeps the height of the ceiling of [" + id(this.upstairsRoom) + "]"));
+    Room following = this.home.getRooms().get(this.home.getRooms().size() - 1);
+    assertNull(following.getProperty(CEILING_HEIGHT));
+    answer = run("{\"action\":\"modify_room\",\"id\":\"" + id(this.upstairsRoom) + "\",\"ceiling_height\":220}");
+    assertTrue(answer, answer.contains("followed the ceiling of " + id(this.upstairsRoom) + ": 220 cm"));
+    assertEquals("220", following.getProperty(CEILING_HEIGHT));
+    this.homeController.undo();
+    assertNull(following.getProperty(CEILING_HEIGHT));
   }
 }

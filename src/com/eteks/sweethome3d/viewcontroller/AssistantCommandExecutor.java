@@ -785,6 +785,8 @@ public class AssistantCommandExecutor {
           break;
         }
       }
+      // The ceilings that keep the height of the ceiling of a room
+      getBuildingCommands().syncFollowingCeilings(tally, notes);
       if (commands.size() > 1 && anyIssue) {
         // The commands that worked, as ranges
         StringBuilder text = new StringBuilder("Results by command: ");

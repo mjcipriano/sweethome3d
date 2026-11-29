@@ -1499,7 +1499,41 @@ class AssistantBuildingCommands {
   }
 
   private static final List<String> ADD_CEILING_KEYS = java.util.Arrays.asList("action", "points", "level", "height",
-      "match", "name", "color", "thickness");
+      "match", "name", "color", "thickness", "follow");
+  /** The property of a ceiling without room that keeps the ids of the rooms whose ceiling height it follows. */
+  static final String CEILING_FOLLOW_PROPERTY = "com.eteks.sweethome3d.ceilingFollow";
+
+  /**
+   * Gives to the ceilings that follow rooms the height of the ceiling of the first of these rooms
+   * that shows one, when it changed.
+   */
+  void syncFollowingCeilings(int [] tally, List<String> notes) {
+    for (final Room ceiling : this.home.getRooms()) {
+      String follow = ceiling.getProperty(CEILING_FOLLOW_PROPERTY);
+      if (follow == null || !HomeCeilingGaps.isCeilingOnly(ceiling)) {
+        continue;
+      }
+      for (String id : follow.split("\\s*,\\s*")) {
+        Object item = HomeItemIds.find(this.home, id.trim());
+        double elevation = item instanceof Room && item != ceiling
+            ? HomeCeilingGaps.getOwnCeilingElevation(this.home, (Room)item) : Double.NaN;
+        if (Double.isNaN(elevation)) {
+          continue;
+        }
+        final double height = elevation - HomeDefects.getElevation(ceiling.getLevel());
+        double current = HomeCeilingGaps.getOwnCeilingElevation(this.home, ceiling) - HomeDefects.getElevation(ceiling.getLevel());
+        if (height >= 20 && height <= 3000 && Math.abs(height - current) > 0.05) {
+          this.executor.getCeilingCommands().setProperties(ceiling,
+              new String [] {AssistantCeilingCommands.CEILING_HEIGHT_PROPERTY},
+              new String [] {HomeDefects.format(Math.round(height * 100) / 100.)});
+          tally [4]++;
+          notes.add("The ceiling " + this.executor.getId(ceiling) + " \"" + ceiling.getName() + "\" followed the ceiling of "
+              + id.trim() + ": " + HomeDefects.format(Math.round(height * 10) / 10.) + " cm above the floor of its level now");
+        }
+        break;
+      }
+    }
+  }
 
   private void addCeiling(AssistantCommand command, int [] tally, List<String> notes) {
     List<float []> points = command.getPoints("points");
@@ -1557,12 +1591,30 @@ class AssistantBuildingCommands {
         ceiling.setProperty(AssistantCeilingCommands.CEILING_HEIGHT_PROPERTY, HomeDefects.format(Math.round(height * 100) / 100.));
       }
     }
+    // The rooms whose ceiling it keeps the height of
+    List<String> followed = new ArrayList<String>();
+    if (Boolean.TRUE.equals(command.getParameters().get("follow")) && model != null) {
+      followed.add(this.executor.getId(model));
+    } else {
+      for (String id : command.getStringList("follow")) {
+        Object item = HomeItemIds.find(this.home, id.trim());
+        if (item instanceof Room) {
+          followed.add(this.executor.getId(item));
+        } else {
+          notes.add("add_ceiling: \"follow\" lists ids of rooms, and " + id + " isn't one");
+        }
+      }
+    }
+    if (!followed.isEmpty()) {
+      ceiling.setProperty(CEILING_FOLLOW_PROPERTY, followed.toString().replace("[", "").replace("]", "").replace(" ", ""));
+    }
     tally [2]++;
     notes.add("Added the ceiling " + this.executor.getId(ceiling) + " \"" + ceiling.getName() + "\": "
         + HomeDefects.format(Math.round(ceiling.getArea() / 100.) / 100.) + " m2, " + HomeDefects.format(Math.round(height * 10) / 10.)
         + " cm above the floor" + (level != null ? " of " + level.getName() : "") + ", "
         + HomeDefects.format(Math.round((floor + height) * 10) / 10.) + " cm above the ground"
         + (model != null ? ", with the look of the ceiling of " + this.executor.getId(model) : "")
+        + (!followed.isEmpty() ? ". It keeps the height of the ceiling of " + followed + " when that one changes" : "")
         + ". It has no floor and isn't counted among the rooms; modify_room and delete change it as a room");
     this.executor.warnUnknownKeys(command, ADD_CEILING_KEYS);
   }

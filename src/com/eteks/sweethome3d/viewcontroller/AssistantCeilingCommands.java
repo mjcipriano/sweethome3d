@@ -251,7 +251,7 @@ class AssistantCeilingCommands {
   /**
    * Sets properties of an item in an undoable way.
    */
-  private void setProperties(final Room room, final String [] names, final String [] values) {
+  void setProperties(final Room room, final String [] names, final String [] values) {
     final String [] oldValues = new String [names.length];
     boolean changed = false;
     for (int i = 0; i < names.length; i++) {
