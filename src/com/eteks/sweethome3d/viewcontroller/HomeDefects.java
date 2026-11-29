@@ -232,7 +232,7 @@ final class HomeDefects {
     return new Rectangle2D.Float(minX, minY, maxX - minX, maxY - minY);
   }
 
-  private static Area getArea(float [][] points) {
+  static Area getArea(float [][] points) {
     Path2D.Float path = new Path2D.Float();
     for (int i = 0; i < points.length; i++) {
       if (i == 0) {
@@ -248,7 +248,7 @@ final class HomeDefects {
   /**
    * Returns the area of a shape made of straight lines.
    */
-  private static double getSurface(Area area) {
+  static double getSurface(Area area) {
     double surface = 0;
     float [] coordinates = new float [6];
     float startX = 0;

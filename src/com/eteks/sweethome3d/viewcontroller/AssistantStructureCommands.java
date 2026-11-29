@@ -948,6 +948,10 @@ class AssistantStructureCommands {
     if (states != null) {
       text.append(", ").append(states);
     }
+    String cutOut = this.executor.getCutOutCommands().describeCutOut(piece);
+    if (cutOut != null) {
+      text.append(", ").append(cutOut);
+    }
     if (piece instanceof HomeFurnitureGroup) {
       text.append(", group of ").append(((HomeFurnitureGroup)piece).getFurniture().size()).append(" pieces");
     }
