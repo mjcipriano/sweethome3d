@@ -107,6 +107,35 @@ public class FurnitureStatePositionsTest {
   }
 
   /**
+   * Each state keeps what the piece cuts in the floors: attic stairs cut the ceiling when unfolded only.
+   */
+  @Test
+  public void testStateKeepsItsCutOut() {
+    HomePieceOfFurniture stairs = addPiece("Attic stairs", 500, 500, 0, 70, 130, 250, 0);
+    run("{\"action\":\"add_state\",\"id\":\"" + id(stairs) + "\",\"name\":\"folded\",\"current_name\":\"unfolded\"}");
+    run("{\"action\":\"set_cutout\",\"id\":\"" + id(stairs) + "\",\"rect\":{\"front\":0},\"top\":240}");
+    String shape = stairs.getStaircaseCutOutShape();
+    assertTrue(shape, shape != null && shape.startsWith("M "));
+    // Folded, the stairs cut nothing anymore
+    run("{\"action\":\"set_state\",\"ids\":[\"" + id(stairs) + "\"],\"state\":\"folded\"}");
+    assertEquals(shape, stairs.getStaircaseCutOutShape());
+    run("{\"action\":\"set_cutout\",\"id\":\"" + id(stairs) + "\",\"mode\":\"none\"}");
+    assertNull(stairs.getStaircaseCutOutShape());
+    // Unfolded again, they cut what they cut in that state, with its height
+    run("{\"action\":\"set_state\",\"ids\":[\"" + id(stairs) + "\"],\"state\":\"unfolded\"}");
+    assertEquals(shape, stairs.getStaircaseCutOutShape());
+    assertEquals("240", stairs.getProperty("com.eteks.sweethome3d.cutOutTop"));
+    run("{\"action\":\"set_state\",\"ids\":[\"" + id(stairs) + "\"],\"state\":\"folded\"}");
+    assertNull(stairs.getStaircaseCutOutShape());
+    assertNull(stairs.getProperty("com.eteks.sweethome3d.cutOutTop"));
+    // Undone, the stairs are unfolded and cut again
+    this.homeController.undo();
+    assertEquals("unfolded", HomeFurnitureStates.getCurrentState(stairs));
+    assertEquals(shape, stairs.getStaircaseCutOutShape());
+    assertEquals("240", stairs.getProperty("com.eteks.sweethome3d.cutOutTop"));
+  }
+
+  /**
    * A state tilts the piece: a TV on a mount that leans down when it is raised.
    */
   @Test

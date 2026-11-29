@@ -676,7 +676,11 @@ class AssistantCutOutCommands {
     String headroomDetail = headroomDetails [0];
     // One opening replaces the volumes the piece had
     final String oldVolumes = piece.getProperty(CUT_OUT_VOLUMES_PROPERTY);
-    if (oldVolumes != null) {
+    if (newShape == null) {
+      // A piece that cuts nothing keeps no height nor part of an opening
+      setProperties(piece, new String [] {CUT_OUT_VOLUMES_PROPERTY, CUT_OUT_BOTTOM_PROPERTY, CUT_OUT_TOP_PROPERTY, CUT_OUT_PARTS_PROPERTY},
+          new String [] {null, null, null, null});
+    } else if (oldVolumes != null) {
       setProperties(piece, new String [] {CUT_OUT_VOLUMES_PROPERTY}, new String [] {null});
     }
     final String oldShape = piece.getStaircaseCutOutShape();

@@ -47,6 +47,12 @@ plan, the furniture list and the 3D view:
 
 Each change is one step of **Edit > Undo**.
 
+A state keeps what the piece cuts in the floors and the ceilings
+([`set_cutout`](MCP_COMMANDS.md)): attic stairs cut the ceiling when they are
+unfolded and nothing when folded. Put the piece in a state, set its opening or
+remove it with `"mode":"none"`, and the piece gets it back each time it
+enters that state.
+
 Not available yet: a State list in the Modify furniture window, a State column
 in the furniture list, and the outlines of the other states in the plan.
 
@@ -158,6 +164,7 @@ properties of the piece, so nothing changes in the format of the file.
 | `...state.<name>.move` | How far the piece is from its place of reference: right, front, up |
 | `...state.<name>.turn` | Degrees added to the angle of the piece |
 | `...state.<name>.tilt` | Degrees added to the pitch and to the roll of the piece (`-15,0`) |
+| `...state.<name>.cutOut` | What the piece cuts in floors and ceilings in this state: its cut out shape or `none`, then the heights, the parts and the volumes of its opening, separated by ` ## `. Kept when the piece or one of its states cuts something |
 | `...state.<name>.fixed` | `place`, `elevation` or both, for a state that doesn't follow the piece |
 | `...state.<name>.place` | The fixed x, y and angle in degrees |
 | `...state.<name>.elevation` | The fixed elevation |

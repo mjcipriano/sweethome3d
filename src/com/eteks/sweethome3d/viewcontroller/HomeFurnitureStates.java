@@ -67,6 +67,9 @@ import com.eteks.sweethome3d.tools.URLContent;
  * <li><code>...state.<i>name</i>.fixed</code>: <code>place</code> and / or <code>elevation</code>, when the piece goes
  * in this state to a place of the plan or an elevation that don't follow the piece, given by
  * <code>...state.<i>name</i>.place</code> (x, y and angle in degrees) and <code>...state.<i>name</i>.elevation</code>;</li>
+ * <li><code>...state.<i>name</i>.cutOut</code>: what the piece cuts in floors and ceilings in this state, when the piece
+ * or one of its states cuts something: its cut out shape or <code>none</code>, then the heights, the parts and the
+ * volumes of its opening, separated by <code> ## </code>;</li>
  * <li><code>...state.<i>name</i>.offset</code>: where the center of a pose is from the one of the model at rest;</li>
  * <li><code>...state.<i>name</i>.modelTransformations</code>: <code>name:12 numbers</code> separated by semicolons;</li>
  * <li><code>...state.<i>name</i>.modelMaterials</code>: the materials changed in this state, at JSON format,
@@ -110,7 +113,7 @@ public final class HomeFurnitureStates {
   public static final int MAX_STATES = 24;
 
   private static final String [] FIELDS = {"kind", "model", "icon", "planIcon", "modelRotation", "size", "anchor", "offset",
-      "modelTransformations", "modelMaterials", "modelFlags", "move", "turn", "tilt", "fixed", "place", "elevation"};
+      "modelTransformations", "modelMaterials", "modelFlags", "move", "turn", "tilt", "fixed", "place", "elevation", "cutOut"};
   private static final String MATERIAL_IMAGE = "materialImage";
 
   /** The states dropped from the pieces of a home when it was read. */
@@ -850,10 +853,52 @@ public final class HomeFurnitureStates {
       shown.elevation = Float.valueOf(piece.getElevation());
     }
     store(piece, current, shown);
+    storeCutOut(piece, current);
     enterState(piece, next, shown, current);
+    applyCutOut(piece, target);
     piece.setProperty(STATE_PROPERTY, target);
     setEntered(piece);
     return true;
+  }
+
+  private static final String [] CUT_OUT_PROPERTIES = {AssistantCutOutCommands.CUT_OUT_BOTTOM_PROPERTY,
+      AssistantCutOutCommands.CUT_OUT_TOP_PROPERTY, AssistantCutOutCommands.CUT_OUT_PARTS_PROPERTY,
+      AssistantCutOutCommands.CUT_OUT_VOLUMES_PROPERTY};
+  private static final String CUT_OUT_SEPARATOR = " ## ";
+
+  /**
+   * Keeps with a state what the piece cuts in floors and ceilings while it is in this state, if the piece
+   * cuts something or if one of its states does: stairs folded away cut nothing, and cut again once unfolded.
+   */
+  private static void storeCutOut(HomePieceOfFurniture piece, String state) {
+    boolean kept = piece.getStaircaseCutOutShape() != null;
+    for (String name : getStateNames(piece)) {
+      kept |= piece.getProperty(key(name, "cutOut")) != null;
+    }
+    if (!kept) {
+      return;
+    }
+    StringBuilder text = new StringBuilder(piece.getStaircaseCutOutShape() != null ? piece.getStaircaseCutOutShape() : "none");
+    for (String property : CUT_OUT_PROPERTIES) {
+      text.append(CUT_OUT_SEPARATOR).append(piece.getProperty(property) != null ? piece.getProperty(property) : "");
+    }
+    piece.setProperty(key(state, "cutOut"), text.toString());
+  }
+
+  /**
+   * Gives to a piece what it cuts in the state it enters, if this state keeps it.
+   */
+  private static void applyCutOut(HomePieceOfFurniture piece, String state) {
+    String text = piece.getProperty(key(state, "cutOut"));
+    if (text == null) {
+      return;
+    }
+    String [] fields = text.split(CUT_OUT_SEPARATOR, -1);
+    piece.setStaircaseCutOutShape("none".equals(fields [0].trim()) ? null : fields [0]);
+    for (int i = 0; i < CUT_OUT_PROPERTIES.length; i++) {
+      String value = i + 1 < fields.length && fields [i + 1].length() > 0 ? fields [i + 1] : null;
+      piece.setProperty(CUT_OUT_PROPERTIES [i], value);
+    }
   }
 
   /**
@@ -1206,7 +1251,9 @@ public final class HomeFurnitureStates {
         Float.valueOf(piece.getWidth()), Float.valueOf(piece.getDepth()), Float.valueOf(piece.getHeight()),
         Float.valueOf(piece.getX()), Float.valueOf(piece.getY()), Float.valueOf(piece.getElevation()),
         piece.getModelTransformations(), piece.getModelMaterials(), Integer.valueOf(piece.getModelFlags()), properties,
-        Float.valueOf(piece.getAngle()), Float.valueOf(piece.getPitch()), Float.valueOf(piece.getRoll())};
+        Float.valueOf(piece.getAngle()), Float.valueOf(piece.getPitch()), Float.valueOf(piece.getRoll()),
+        piece.getStaircaseCutOutShape(), new String [] {piece.getProperty(CUT_OUT_PROPERTIES [0]),
+            piece.getProperty(CUT_OUT_PROPERTIES [1]), piece.getProperty(CUT_OUT_PROPERTIES [2]), piece.getProperty(CUT_OUT_PROPERTIES [3])}};
   }
 
   /**
@@ -1235,6 +1282,16 @@ public final class HomeFurnitureStates {
     piece.setElevation(((Float)snapshot [9]).floatValue());
     if (snapshot.length > 14 && ((Float)snapshot [14]).floatValue() != piece.getAngle()) {
       piece.setAngle(((Float)snapshot [14]).floatValue());
+    }
+    if (snapshot.length > 18) {
+      String shape = (String)snapshot [17];
+      if (shape == null ? piece.getStaircaseCutOutShape() != null : !shape.equals(piece.getStaircaseCutOutShape())) {
+        piece.setStaircaseCutOutShape(shape);
+      }
+      String [] cutOut = (String [])snapshot [18];
+      for (int i = 0; i < CUT_OUT_PROPERTIES.length; i++) {
+        piece.setProperty(CUT_OUT_PROPERTIES [i], cutOut [i]);
+      }
     }
     if (snapshot.length > 16 && piece.isHorizontallyRotatable()) {
       if (((Float)snapshot [15]).floatValue() != piece.getPitch()) {
