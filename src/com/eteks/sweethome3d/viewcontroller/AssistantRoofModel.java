@@ -1251,7 +1251,17 @@ final class AssistantRoofModel {
         if (downspouts && length > 100) {
           double ux = (x2 - x1) / length;
           double uy = (y2 - y1) / length;
-          addDownspout(mesh, x1 + ux * 12, y1 + uy * 12, eave [5], eave [6], top, groundHeight, metalMaterial);
+          // Past the corner of the roof, where the walls are behind the gutter: the pipe runs down against them
+          double place = 12;
+          while (place < length / 2 && !hasWallBehind(x1 + ux * place, y1 + uy * place, -eave [5], -eave [6])) {
+            place += 4;
+          }
+          if (place > 12 && place < length / 2) {
+            place = Math.min(length / 2, place + 8);
+          } else if (place >= length / 2) {
+            place = 12;
+          }
+          addDownspout(mesh, x1 + ux * place, y1 + uy * place, eave [5], eave [6], top, groundHeight, metalMaterial);
         }
       }
     }
@@ -1367,6 +1377,18 @@ final class AssistantRoofModel {
       }
     }
     return new double [] {x, y};
+  }
+
+  /**
+   * Returns <code>true</code> if the walls of the roof are behind a point of its edge, in the given direction.
+   */
+  private boolean hasWallBehind(double x, double y, double dx, double dy) {
+    for (double distance = 0; distance <= 320; distance += 2) {
+      if (AssistantRoofGeometry.containsPoint(this.points, x + dx * distance, y + dy * distance)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
