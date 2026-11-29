@@ -50,7 +50,7 @@ in the furniture list, and the outlines of the other states in the plan.
 | Command | What it does |
 | --- | --- |
 | `add_state` | Gives a piece another state, without changing what it shows: `id`, `name`, then `model` (a model file, read as `import_furniture` reads it), or `hinges` and `rails` (a pose), or nothing (a copy of the shape shown). `anchor`, `size`, `current_name` (the name of the state the piece is in, `default` otherwise), `"switch":true`, and where the state puts the piece (see below) |
-| `modify_state` | Changes where a state puts the piece: `id`, `state`, then `offset`, `angle`, `elevation`, `x`, `y`, `position`, `absolute`, `anchor`, or `"reference":true` |
+| `modify_state` | Changes where a state puts the piece: `id`, `state`, then `offset`, `angle`, `pitch`, `roll`, `elevation`, `x`, `y`, `position`, `absolute`, `anchor`, or `"reference":true` |
 | `set_state` | Puts pieces in a state: `ids`, `state`. The answer gives the new size and corners, and the elevation and the angle of a piece its states move |
 | `rename_state` | `id`, `state`, `new_name` |
 | `remove_state` | `id`, `state` |
@@ -79,6 +79,7 @@ table, a chair turned to the desk.
 | --- | --- |
 | `offset` | `{"right":N,"front":N,"up":N}` in cm (or `left`, `back`, `down`): how far the piece is in this state from its place of reference, in its own directions. It turns and mirrors with the piece |
 | `angle` | Degrees added to the angle of the piece in this state |
+| `pitch`, `roll` | Degrees added to the pitch and to the roll of the piece in this state: a TV that leans down when it is raised (`"pitch":-15`). Not for a door, a window, a staircase or a piece with lights, which can't be tilted |
 | `anchor` | The side kept in place when the size changes, and after a comma the part kept at its height: `bottom` (the default), `top` or `middle`. `"center,top"` keeps the top of a piece hung from the ceiling when it gets taller |
 | `position` | `relative` (the default) or `absolute`: a fixed place given by `x`, `y`, `angle` and `elevation`, by default where the piece is |
 | `elevation` | A fixed elevation above the floor of the level. Alone, it fixes only the height: the rest stays relative. With `offset` `up` it is refused, unless `"absolute":["elevation"]` says the elevation wins |
@@ -151,6 +152,7 @@ properties of the piece, so nothing changes in the format of the file.
 | `...state.<name>.anchor` | `back`, `front`, `left`, `right` or `center`, then `top` or `middle` after a comma if the bottom isn't what keeps its height |
 | `...state.<name>.move` | How far the piece is from its place of reference: right, front, up |
 | `...state.<name>.turn` | Degrees added to the angle of the piece |
+| `...state.<name>.tilt` | Degrees added to the pitch and to the roll of the piece (`-15,0`) |
 | `...state.<name>.fixed` | `place`, `elevation` or both, for a state that doesn't follow the piece |
 | `...state.<name>.place` | The fixed x, y and angle in degrees |
 | `...state.<name>.elevation` | The fixed elevation |

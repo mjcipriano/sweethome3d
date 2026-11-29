@@ -51,9 +51,10 @@ class AssistantStateCommands {
   private static final List<String> SET_STATE_KEYS = Arrays.asList("action", "id", "ids", "names", "where", "target", "state");
   private static final List<String> ADD_STATE_KEYS = Arrays.asList("action", "id", "name", "state", "model", "path", "hinges", "rails",
       "size", "anchor", "current_name", "switch", "front", "length", "width", "depth", "height", "materials",
-      "target_triangles", "triangle_budget", "keep_helpers", "offset", "angle", "elevation", "x", "y", "position",
+      "target_triangles", "triangle_budget", "keep_helpers", "offset", "angle", "pitch", "roll", "elevation", "x", "y", "position",
       "absolute", "from_current");
   private static final List<String> MODIFY_STATE_KEYS = Arrays.asList("action", "id", "name", "state", "anchor", "offset", "angle",
+      "pitch", "roll",
       "elevation", "x", "y", "position", "absolute", "reference");
   private static final List<String> REMOVE_STATE_KEYS = Arrays.asList("action", "id", "state", "name");
   private static final List<String> RENAME_STATE_KEYS = Arrays.asList("action", "id", "state", "name", "new_name");
@@ -115,7 +116,7 @@ class AssistantStateCommands {
         + "its height too (\"top\", \"middle\" or \"bottom\", the default), for a piece hung from the ceiling. A state may also put "
         + "the piece elsewhere: \"offset\":{\"right\":N,\"front\":N,\"up\":N} in cm (or left, back, down) from the place of reference "
         + "of the piece, which is its place in its first state, in the directions of the piece itself, and \"angle\":N degrees added "
-        + "to its angle. Such a state is relative: the piece moved, turned or raised in any state is moved the same in the others. "
+        + "to its angle, \"pitch\":N and \"roll\":N degrees added to its tilt (a TV that leans down when raised). Such a state is relative: the piece moved, turned or raised in any state is moved the same in the others. "
         + "\"position\":\"absolute\" with \"x\", \"y\", \"angle\", \"elevation\" (by default where the piece is) is a fixed place that "
         + "doesn't follow the piece, as a folding table put away in a closet; \"elevation\":N alone or \"absolute\":[\"elevation\"] "
         + "fixes only the elevation. The anchor applies first, then the offset. \"from_current\":true keeps what the piece shows and "
@@ -337,6 +338,27 @@ class AssistantStateCommands {
       position.turn = (float)angle;
       details.add("turned by " + format(angle) + " degrees");
     }
+    double pitch = command.getDouble("pitch", Double.NaN);
+    double roll = command.getDouble("roll", Double.NaN);
+    if (!Double.isNaN(pitch) || !Double.isNaN(roll)) {
+      if (!Double.isNaN(pitch) && Math.abs(pitch) > 360 || !Double.isNaN(roll) && Math.abs(roll) > 360) {
+        throw new IOException("\"pitch\" and \"roll\" are degrees between -360 and 360");
+      } else if (!piece.isHorizontallyRotatable()) {
+        throw new IOException(describe(piece) + " can't be tilted: a door, a window, a staircase or a piece with lights "
+            + "has no pitch nor roll");
+      }
+      if (!Double.isNaN(pitch)) {
+        position.pitch = (float)pitch;
+      }
+      if (!Double.isNaN(roll)) {
+        position.roll = (float)roll;
+      }
+      if (position.pitch != 0 || position.roll != 0) {
+        details.add("tilted by " + describeTilt(position));
+      } else {
+        details.add("not tilted");
+      }
+    }
     if (absolute.contains("elevation")) {
       Float oldElevation = position.fixedElevation ? position.elevation : null;
       position.fixedElevation = true;
@@ -354,6 +376,12 @@ class AssistantStateCommands {
       details.add("at the place of reference of the piece");
     }
     return details.toString().replace("[", "").replace("]", "");
+  }
+
+  private static String describeTilt(HomeFurnitureStates.State state) {
+    return (state.pitch != 0 ? "a pitch of " + format(state.pitch) + " degrees" : "")
+        + (state.pitch != 0 && state.roll != 0 ? " and " : "")
+        + (state.roll != 0 ? "a roll of " + format(state.roll) + " degrees" : "");
   }
 
   private static String describeMove(float [] move) {
@@ -380,6 +408,9 @@ class AssistantStateCommands {
     }
     if (state.turn != 0) {
       parts.add("turned by " + format(state.turn) + " degrees");
+    }
+    if (state.pitch != 0 || state.roll != 0) {
+      parts.add("tilted by " + describeTilt(state));
     }
     if (state.fixedPlace) {
       parts.add("fixed place " + format(state.place [0]) + "," + format(state.place [1]) + ", angle " + format(state.place [2]));
@@ -556,6 +587,7 @@ class AssistantStateCommands {
     if (fromCurrent) {
       // The shape shown and the place of the piece get a name of their own
       if (modelPath != null || pose || size != null || anchor != null || command.has("offset") || command.has("angle")
+          || command.has("pitch") || command.has("roll")
           || command.has("elevation") || command.has("x") || command.has("y")) {
         throw new IOException("\"from_current\":true keeps what the piece shows and where it is: only \"position\" "
             + "and \"absolute\" go with it");

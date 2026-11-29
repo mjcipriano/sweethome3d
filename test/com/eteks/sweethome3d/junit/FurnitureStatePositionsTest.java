@@ -107,6 +107,42 @@ public class FurnitureStatePositionsTest {
   }
 
   /**
+   * A state tilts the piece: a TV on a mount that leans down when it is raised.
+   */
+  @Test
+  public void testTiltedState() {
+    HomePieceOfFurniture tv = addPiece("TV", 500, 500, 0, 120, 10, 70, 100);
+    String answer = run("{\"action\":\"add_state\",\"id\":\"" + id(tv) + "\",\"name\":\"tilted\",\"current_name\":\"flat\","
+        + "\"offset\":{\"up\":40},\"pitch\":-15}");
+    assertTrue(answer, answer.contains("tilted by a pitch of -15 degrees"));
+    assertEquals(0, tv.getPitch(), 0.0001f);
+    run("{\"action\":\"set_state\",\"ids\":[\"" + id(tv) + "\"],\"state\":\"tilted\"}");
+    assertEquals(345, Math.toDegrees(tv.getPitch()), 0.01);
+    assertEquals(140, tv.getElevation(), 0.01f);
+    assertEquals("-15,0", tv.getProperty("com.eteks.sweethome3d.state.tilted.tilt"));
+    String described = run("{\"action\":\"describe_item\",\"id\":\"" + id(tv) + "\"}");
+    assertTrue(described, described.contains("tilted by a pitch of -15 degrees"));
+    // Back flat, then undone and redone
+    run("{\"action\":\"set_state\",\"ids\":[\"" + id(tv) + "\"],\"state\":\"flat\"}");
+    assertEquals(0, Math.toDegrees(tv.getPitch()) % 360, 0.01);
+    assertEquals(100, tv.getElevation(), 0.01f);
+    this.homeController.undo();
+    assertEquals(345, Math.toDegrees(tv.getPitch()), 0.01);
+    this.homeController.redo();
+    assertEquals(0, Math.toDegrees(tv.getPitch()) % 360, 0.01);
+    // The tilt of a state changes while the piece is in it
+    run("{\"action\":\"set_state\",\"ids\":[\"" + id(tv) + "\"],\"state\":\"tilted\"}");
+    answer = run("{\"action\":\"modify_state\",\"id\":\"" + id(tv) + "\",\"state\":\"tilted\",\"pitch\":-5,\"roll\":0}");
+    assertEquals(answer, 355, Math.toDegrees(tv.getPitch()), 0.01);
+    // A door has no pitch
+    HomePieceOfFurniture door = new com.eteks.sweethome3d.model.HomeDoorOrWindow(
+        (com.eteks.sweethome3d.model.DoorOrWindow)this.executor.findCatalogPiece("Door", true));
+    this.home.addPieceOfFurniture(door);
+    answer = run("{\"action\":\"add_state\",\"id\":\"" + id(door) + "\",\"name\":\"tilted\",\"pitch\":10}");
+    assertTrue(answer, answer.contains("can't be tilted"));
+  }
+
+  /**
    * A TV on a pull-down mount: raised above the mantel, or lowered and deeper in front of it.
    */
   @Test

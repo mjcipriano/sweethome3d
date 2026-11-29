@@ -62,6 +62,8 @@ import com.eteks.sweethome3d.tools.URLContent;
  * <li><code>...state.<i>name</i>.move</code>: how far the piece is in this state from its place of reference, toward
  * its right, its front and the top (<code>0,0,71.1</code>);</li>
  * <li><code>...state.<i>name</i>.turn</code>: the degrees added to the angle of the piece in this state;</li>
+ * <li><code>...state.<i>name</i>.tilt</code>: the degrees added in this state to the pitch and to the roll of a
+ * piece that can be turned around a horizontal axis (<code>-15,0</code>);</li>
  * <li><code>...state.<i>name</i>.fixed</code>: <code>place</code> and / or <code>elevation</code>, when the piece goes
  * in this state to a place of the plan or an elevation that don't follow the piece, given by
  * <code>...state.<i>name</i>.place</code> (x, y and angle in degrees) and <code>...state.<i>name</i>.elevation</code>;</li>
@@ -108,7 +110,7 @@ public final class HomeFurnitureStates {
   public static final int MAX_STATES = 24;
 
   private static final String [] FIELDS = {"kind", "model", "icon", "planIcon", "modelRotation", "size", "anchor", "offset",
-      "modelTransformations", "modelMaterials", "modelFlags", "move", "turn", "fixed", "place", "elevation"};
+      "modelTransformations", "modelMaterials", "modelFlags", "move", "turn", "tilt", "fixed", "place", "elevation"};
   private static final String MATERIAL_IMAGE = "materialImage";
 
   /** The states dropped from the pieces of a home when it was read. */
@@ -144,6 +146,10 @@ public final class HomeFurnitureStates {
     public float []          move;
     /** The degrees added to the angle of the piece. */
     public float             turn;
+    /** The degrees added to the pitch of the piece. */
+    public float             pitch;
+    /** The degrees added to the roll of the piece. */
+    public float             roll;
     /** <code>true</code> if the piece goes to {@link #place} in this state, wherever it was. */
     public boolean           fixedPlace;
     /** <code>true</code> if the piece goes to {@link #elevation} in this state, however high it was. */
@@ -157,7 +163,8 @@ public final class HomeFurnitureStates {
      * Returns <code>true</code> if this state changes where the piece is.
      */
     public boolean hasPosition() {
-      return this.fixedPlace || this.fixedElevation || this.turn != 0 || this.verticalAnchor != null
+      return this.fixedPlace || this.fixedElevation || this.turn != 0 || this.pitch != 0 || this.roll != 0
+          || this.verticalAnchor != null
           || this.move != null && (this.move [0] != 0 || this.move [1] != 0 || this.move [2] != 0);
     }
 
@@ -169,6 +176,8 @@ public final class HomeFurnitureStates {
       this.verticalAnchor = state.verticalAnchor;
       this.move = state.move != null ? state.move.clone() : null;
       this.turn = state.turn;
+      this.pitch = state.pitch;
+      this.roll = state.roll;
       this.fixedPlace = state.fixedPlace;
       this.fixedElevation = state.fixedElevation;
       this.place = state.place != null ? state.place.clone() : null;
@@ -394,6 +403,9 @@ public final class HomeFurnitureStates {
     state.move = parseFloats(piece.getProperty(key(name, "move")), 3);
     float [] turn = parseFloats(piece.getProperty(key(name, "turn")), 1);
     state.turn = turn != null ? turn [0] : 0;
+    float [] tilt = parseFloats(piece.getProperty(key(name, "tilt")), 2);
+    state.pitch = tilt != null ? tilt [0] : 0;
+    state.roll = tilt != null ? tilt [1] : 0;
     String fixed = piece.getProperty(key(name, "fixed"));
     if (fixed != null) {
       List<String> groups = Arrays.asList(fixed.trim().toLowerCase(Locale.ENGLISH).split("\\s*,\\s*"));
@@ -614,6 +626,8 @@ public final class HomeFurnitureStates {
       shown.verticalAnchor = left.verticalAnchor;
       shown.move = left.move != null ? left.move.clone() : new float [3];
       shown.turn = left.turn;
+      shown.pitch = left.pitch;
+      shown.roll = left.roll;
     }
     if (known) {
       // Where the piece is now from where it entered its state, in the frame of the place of reference
@@ -890,6 +904,9 @@ public final class HomeFurnitureStates {
     if (state.turn != 0) {
       properties.put("turn", format(state.turn));
     }
+    if (state.pitch != 0 || state.roll != 0) {
+      properties.put("tilt", format(state.pitch) + "," + format(state.roll));
+    }
     if (state.fixedPlace && state.place != null || state.fixedElevation && state.elevation != null) {
       properties.put("fixed", state.fixedPlace && state.place != null
           ? (state.fixedElevation && state.elevation != null ? "place,elevation" : "place") : "elevation");
@@ -1058,6 +1075,15 @@ public final class HomeFurnitureStates {
       piece.setAngle((float)((angle % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI)));
     }
     piece.setElevation(elevation);
+    // Tilted by the difference between the two states
+    if (piece.isHorizontallyRotatable()) {
+      if (next.pitch != previous.pitch) {
+        piece.setPitch(piece.getPitch() + (float)Math.toRadians(next.pitch - previous.pitch));
+      }
+      if (next.roll != previous.roll) {
+        piece.setRoll(piece.getRoll() + (float)Math.toRadians(next.roll - previous.roll));
+      }
+    }
   }
 
   /**
@@ -1180,7 +1206,7 @@ public final class HomeFurnitureStates {
         Float.valueOf(piece.getWidth()), Float.valueOf(piece.getDepth()), Float.valueOf(piece.getHeight()),
         Float.valueOf(piece.getX()), Float.valueOf(piece.getY()), Float.valueOf(piece.getElevation()),
         piece.getModelTransformations(), piece.getModelMaterials(), Integer.valueOf(piece.getModelFlags()), properties,
-        Float.valueOf(piece.getAngle())};
+        Float.valueOf(piece.getAngle()), Float.valueOf(piece.getPitch()), Float.valueOf(piece.getRoll())};
   }
 
   /**
@@ -1209,6 +1235,14 @@ public final class HomeFurnitureStates {
     piece.setElevation(((Float)snapshot [9]).floatValue());
     if (snapshot.length > 14 && ((Float)snapshot [14]).floatValue() != piece.getAngle()) {
       piece.setAngle(((Float)snapshot [14]).floatValue());
+    }
+    if (snapshot.length > 16 && piece.isHorizontallyRotatable()) {
+      if (((Float)snapshot [15]).floatValue() != piece.getPitch()) {
+        piece.setPitch(((Float)snapshot [15]).floatValue());
+      }
+      if (((Float)snapshot [16]).floatValue() != piece.getRoll()) {
+        piece.setRoll(((Float)snapshot [16]).floatValue());
+      }
     }
     Map<String, Object> properties = (Map<String, Object>)snapshot [13];
     for (String name : new ArrayList<String>(piece.getPropertyNames())) {
