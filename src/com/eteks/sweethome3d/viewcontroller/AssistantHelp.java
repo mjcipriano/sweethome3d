@@ -32,7 +32,7 @@ import java.util.Map;
  */
 public final class AssistantHelp {
   private static final String [][] GROUPS = {
-      {"Rooms and walls", "add_rectangular_room add_room_shape add_room add_wall modify_room modify_wall open_to_above"},
+      {"Rooms and walls", "add_rectangular_room add_room_shape add_room add_wall modify_room modify_wall split_wall remove_wall_part join_walls open_to_above"},
       {"Wall finishes, openings, headers and railings", "paint_rooms add_opening add_header add_soffit add_railing modify_railing"},
       {"Levels and stairs", "add_level select_level modify_level delete_level merge_levels move_to_level add_stairs"},
       {"Furniture, doors and windows", "search_catalog add_furniture add_door_or_window modify_furniture replace_furniture duplicate "
