@@ -135,6 +135,20 @@ public class AssistantSiteAndRoofTest {
     assertTrue(summary, summary.contains("taken as a distance"));
     // The south edge goes from the east to the west: 250 cm from its west end is 770 cm from its start
     assertTrue(summary, summary.contains("its center 770 cm from"));
+    // The floor of the attic goes up to the front of the dormer; once it stops 1 m short, the check tells it
+    Room atticRoom = this.home.getRooms().get(0);
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[dormer_open_below]"));
+    float [][] atticPoints = atticRoom.getPoints();
+    float [][] shortPoints = new float [atticPoints.length][];
+    for (int i = 0; i < atticPoints.length; i++) {
+      shortPoints [i] = new float [] {atticPoints [i][0], Math.min(atticPoints [i][1], 500)};
+    }
+    atticRoom.setPoints(shortPoints);
+    String dormerCheck = run("{\"action\":\"check_home\"}");
+    assertTrue(dormerCheck, dormerCheck.contains("warning [dormer_open_below] The dormer 1 of the roof " + roofId));
+    assertTrue(dormerCheck, dormerCheck.contains("whose floor stops short of it"));
+    atticRoom.setPoints(atticPoints);
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[dormer_open_below]"));
     List<HomePieceOfFurniture> windows = getPieces("Zz roof window");
     assertEquals(summary, 2, windows.size());
     // Two windows side by side in the front wall, 100 cm apart
@@ -326,6 +340,41 @@ public class AssistantSiteAndRoofTest {
     assertEquals(highest - lowest, ceiling.getHeight(), 14);
     summary = run("{\"action\":\"check_home\"}");
     assertFalse(summary, summary.contains("ceiling"));
+
+    // A wall that stops 28 cm under the ceiling along it: panels close the ceiling down to it
+    assertFalse(summary, summary.contains("panels that close it"));
+    com.eteks.sweethome3d.model.Wall southWall = null;
+    for (com.eteks.sweethome3d.model.Wall wall : this.home.getWalls()) {
+      if (wall.getYStart() > 590 && wall.getYEnd() > 590) {
+        southWall = wall;
+      }
+    }
+    assertNotNull(southWall);
+    Float wallHeight = southWall.getHeight();
+    float flatElevation = ceiling.getElevation();
+    southWall.setHeight(100f);
+    summary = run("{\"action\":\"modify_room\",\"id\":\"" + atticId + "\",\"ceiling\":\"follow_roof\"}");
+    assertTrue(summary, summary.contains("m2 of panels that close it down to the walls of the room that stop under it"));
+    // 10 m of wall, about 28 cm under the ceiling
+    assertEquals(summary, 2.8, number(summary, ", with "), 0.6);
+    assertEquals(summary, 99.5f, ceiling.getElevation(), 0.6f);
+    // A ceiling built before these panels existed is reported, and built again by fix_home
+    assertEquals("2", ceiling.getProperty("assistantCeilingBuild"));
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[ceiling_wall_slit]"));
+    ceiling.setProperty("assistantCeilingBuild", null);
+    String slitCheck = run("{\"action\":\"check_home\"}");
+    assertTrue(slitCheck, slitCheck.contains("warning [ceiling_wall_slit] The ceiling "));
+    assertTrue(slitCheck, slitCheck.contains("isn't closed down to the walls of the room that stop under it"));
+    String slitFix = run("{\"action\":\"fix_home\",\"types\":[\"ceiling_wall_slit\"]}");
+    assertEquals(slitFix, "2", ceiling.getProperty("assistantCeilingBuild"));
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[ceiling_wall_slit]"));
+    // A wall much lower is a low wall built on purpose
+    southWall.setHeight(40f);
+    summary = run("{\"action\":\"modify_room\",\"id\":\"" + atticId + "\",\"ceiling\":\"follow_roof\"}");
+    assertFalse(summary, summary.contains("panels that close it"));
+    assertEquals(summary, flatElevation, ceiling.getElevation(), 0.6f);
+    southWall.setHeight(wallHeight);
+    run("{\"action\":\"modify_room\",\"id\":\"" + atticId + "\",\"ceiling\":\"follow_roof\"}");
 
     // Flat from 240 cm, as under collar ties
     summary = run("{\"action\":\"modify_room\",\"id\":\"" + atticId + "\",\"flat_ceiling_at\":240}");

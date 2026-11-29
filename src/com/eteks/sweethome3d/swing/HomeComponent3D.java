@@ -1968,6 +1968,137 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
     }
   }
 
+  /**
+   * Returns what the OpenGL renderer draws at the given <code>pixels</code> of pictures of <code>home</code>
+   * seen from each of the given places, in the same order. The scene is built once for all of them,
+   * where {@link #createOpenGLImage(Home, UserPreferences, int, int, boolean, boolean, List, List)
+   * createOpenGLImage} builds it for each picture.
+   * @param home   a home that this method may change: its camera takes each place in turn
+   * @param poses  the places the home is seen from
+   * @param pixels the pixels to identify from each place
+   * @return a list of items for each place, or <code>null</code> if the OpenGL renderer isn't available
+   */
+  public static List<List<DrawnItem>> identifyOpenGLViews(Home home, UserPreferences preferences,
+                                                          List<com.eteks.sweethome3d.viewcontroller.HomeViewpoints.Pose> poses,
+                                                          int width, int height, List<List<int []>> pixels) {
+    if ("false".equalsIgnoreCase(System.getProperty("com.eteks.sweethome3d.opengl.images"))) {
+      return null;
+    }
+    HomeComponent3D component = null;
+    try {
+      component = new HomeComponent3D(home, preferences, null, false, null);
+      if (component.openGLView != null || component.onscreenUniverse != null || component.offscreenUniverse != null
+          || component.openGLOffscreen != null) {
+        return null;
+      }
+      List<Selectable> emptySelection = Collections.emptyList();
+      home.setSelectedItems(emptySelection);
+      long sceneStart = System.currentTimeMillis();
+      BranchGroup sceneRoot = component.createSceneTree(false, false, true);
+      long sceneTime = System.currentTimeMillis() - sceneStart;
+      long drawTime = 0;
+      long pickTime = 0;
+      List<List<DrawnItem>> views = new ArrayList<List<DrawnItem>>();
+      synchronized (OPENGL_IMAGES_LOCK) {
+        if (openGLImagesOffscreen == null) {
+          openGLImagesOffscreen = new OpenGLOffscreen3D(sceneRoot, (Group)sceneRoot.getChild(0));
+        } else {
+          openGLImagesOffscreen.setScene(sceneRoot, (Group)sceneRoot.getChild(0));
+        }
+        try {
+          for (com.eteks.sweethome3d.viewcontroller.HomeViewpoints.Pose pose : poses) {
+            pose.applyTo(home);
+            Camera camera = home.getCamera();
+            Transform3D transform = new Transform3D();
+            component.updateViewPlatformTransform(transform, camera.getX(), camera.getY(),
+                camera.getZ(), camera.getYaw(), camera.getPitch());
+            float fieldOfView = camera.getFieldOfView();
+            double [] clipDistances = component.getClipDistances(camera, width, height, 24);
+            long drawStart = System.currentTimeMillis();
+            if (views.isEmpty()) {
+              // The shapes of the scene are read once; nothing is drawn, as only what each view would show is asked
+              openGLImagesOffscreen.prepareShapes(transform, fieldOfView != 0 ? fieldOfView : Math.PI * 63 / 180,
+                  clipDistances [0], clipDistances [1]);
+            }
+            openGLImagesOffscreen.prepareView(transform, fieldOfView != 0 ? fieldOfView : Math.PI * 63 / 180,
+                clipDistances [0], clipDistances [1], width, height);
+            long pickStart = System.currentTimeMillis();
+            drawTime += pickStart - drawStart;
+            if (views.isEmpty() && Boolean.getBoolean("com.eteks.sweethome3d.viewsTiming")) {
+              System.err.println("Shapes read in " + (pickStart - drawStart) + " ms");
+            }
+            List<DrawnItem> items = new ArrayList<DrawnItem>();
+            pickPixels(pixels.get(views.size()), items);
+            pickTime += System.currentTimeMillis() - pickStart;
+            views.add(items);
+          }
+          if (Boolean.getBoolean("com.eteks.sweethome3d.viewsTiming")) {
+            int pixelCount = 0;
+            for (List<int []> viewPixels : pixels) {
+              pixelCount += viewPixels.size();
+            }
+            System.err.println("Views identified: scene " + sceneTime + " ms, " + poses.size() + " views prepared in " + drawTime
+                + " ms, " + pixelCount + " pixels identified in " + pickTime + " ms");
+          }
+        } catch (RuntimeException ex) {
+          openGLImagesOffscreen.dispose();
+          openGLImagesOffscreen = null;
+          throw ex;
+        } finally {
+          if (openGLImagesOffscreen != null) {
+            openGLImagesOffscreen.setScene(null, null);
+            final long useTime = openGLImagesUseTime = System.currentTimeMillis();
+            if (openGLImagesTimer == null) {
+              openGLImagesTimer = new java.util.Timer("OpenGL images context disposal", true);
+            }
+            openGLImagesTimer.schedule(new java.util.TimerTask() {
+                @Override
+                public void run() {
+                  synchronized (OPENGL_IMAGES_LOCK) {
+                    if (openGLImagesOffscreen != null && openGLImagesUseTime == useTime) {
+                      openGLImagesOffscreen.dispose();
+                      openGLImagesOffscreen = null;
+                    }
+                  }
+                }
+              }, OPENGL_IMAGES_CONTEXT_LIFE);
+          }
+        }
+      }
+      return views;
+    } catch (Throwable ex) {
+      System.err.println("OpenGL renderer unavailable to identify views: " + ex);
+      return null;
+    } finally {
+      if (component != null) {
+        component.homeObjects.clear();
+      }
+    }
+  }
+
+  /**
+   * Adds to <code>items</code> what the last image of the OpenGL context of images shows at pixels.
+   */
+  private static void pickPixels(List<int []> pixels, List<DrawnItem> items) {
+    List<com.eteks.sweethome3d.j3d.OpenGLSceneRenderer.PickedShape> shapes = openGLImagesOffscreen.pickShapes(pixels);
+    for (int i = 0; i < pixels.size(); i++) {
+      int [] pixel = pixels.get(i);
+      com.eteks.sweethome3d.j3d.OpenGLSceneRenderer.PickedShape shape = shapes.get(i);
+      if (shape == null) {
+        items.add(new DrawnItem(pixel [0], pixel [1], null, null, null, 0));
+      } else {
+        Appearance appearance = shape.getShape() != null ? shape.getShape().getAppearance() : null;
+        Object item = shape.getObject() != null ? shape.getObject().getUserData() : null;
+        // In the scene, the elevation is along the y axis
+        double [] point = shape.getPoint();
+        items.add(new DrawnItem(pixel [0], pixel [1],
+            item != null ? item : shape.getObject() != null ? shape.getObject() : shape,
+            appearance != null ? appearance.getName() : null,
+            new float [] {(float)point [0], (float)point [2], (float)point [1]}, (float)shape.getDistance()));
+      }
+    }
+  }
+
   private BufferedImage getOpenGLOffScreenImage(int width, int height,
                                                 boolean shadows, boolean ambientOcclusion) {
     // Images of better quality than the displayed view
@@ -2014,21 +2145,7 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
                   clipDistances [0], clipDistances [1], width, height, samples, shadows, ambientOcclusion);
               if (this.identifiedPixels != null && this.identifiedItems != null) {
                 // The scene is still the one of the image
-                for (int [] pixel : this.identifiedPixels) {
-                  com.eteks.sweethome3d.j3d.OpenGLSceneRenderer.PickedShape shape = openGLImagesOffscreen.pickShape(pixel [0], pixel [1]);
-                  if (shape == null) {
-                    this.identifiedItems.add(new DrawnItem(pixel [0], pixel [1], null, null, null, 0));
-                  } else {
-                    Appearance appearance = shape.getShape() != null ? shape.getShape().getAppearance() : null;
-                    Object item = shape.getObject() != null ? shape.getObject().getUserData() : null;
-                    // In the scene, the elevation is along the y axis
-                    double [] point = shape.getPoint();
-                    this.identifiedItems.add(new DrawnItem(pixel [0], pixel [1],
-                        item != null ? item : shape.getObject() != null ? shape.getObject() : shape,
-                        appearance != null ? appearance.getName() : null,
-                        new float [] {(float)point [0], (float)point [2], (float)point [1]}, (float)shape.getDistance()));
-                  }
-                }
+                pickPixels(this.identifiedPixels, this.identifiedItems);
               }
               return image;
             } catch (RuntimeException ex) {
@@ -4720,6 +4837,7 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
               || HomePieceOfFurniture.Property.MODEL_FLAGS.name().equals(propertyName)
               || HomePieceOfFurniture.Property.MODEL_TRANSFORMATIONS.name().equals(propertyName)
               || HomePieceOfFurniture.Property.STAIRCASE_CUT_OUT_SHAPE.name().equals(propertyName)
+              || com.eteks.sweethome3d.j3d.Room3D.isCutOutProperty(propertyName)
               || ModelLOD.LOW_POLY_PROPERTY.equals(propertyName)) {
             // The last property swaps a piece between its reduced and original model
             updatePieceOfFurnitureGeometry(updatedPiece, null, null);

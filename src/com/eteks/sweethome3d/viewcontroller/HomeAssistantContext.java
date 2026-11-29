@@ -164,7 +164,7 @@ public class HomeAssistantContext {
         int wallCount = 0;
         int furnitureCount = 0;
         for (Room room : home.getRooms()) {
-          roomCount += room.getLevel() == level ? 1 : 0;
+          roomCount += room.getLevel() == level && !HomeCeilingGaps.isCeilingOnly(room) ? 1 : 0;
         }
         for (Wall wall : home.getWalls()) {
           wallCount += wall.getLevel() == level ? 1 : 0;
@@ -206,11 +206,20 @@ public class HomeAssistantContext {
 
     List<Room> rooms = home.getRooms();
     float totalRoomArea = 0;
+    int ceilingCount = 0;
     for (Room room : rooms) {
-      totalRoomArea += room.getArea();
+      if (HomeCeilingGaps.isCeilingOnly(room)) {
+        ceilingCount++;
+      } else {
+        totalRoomArea += room.getArea();
+      }
     }
-    brief.append("- Rooms (").append(rooms.size()).append("), total floor area ")
+    brief.append("- Rooms (").append(rooms.size() - ceilingCount).append("), total floor area ")
         .append(format.format(totalRoomArea / 10000)).append(" m2");
+    if (ceilingCount > 0) {
+      brief.append(", and ").append(ceilingCount).append(ceilingCount == 1 ? " ceiling" : " ceilings")
+          .append(" without room (add_ceiling), not counted");
+    }
     if (!rooms.isEmpty() && listRooms) {
       brief.append(":\n");
       for (int i = 0; i < rooms.size(); i++) {
@@ -249,7 +258,9 @@ public class HomeAssistantContext {
         } else if (!Double.isNaN(AssistantCeilingCommands.getCeilingHeight(room))) {
           brief.append(", ceiling at ").append(format.format(AssistantCeilingCommands.getCeilingHeight(room))).append(" cm");
         }
-        if (!room.isFloorVisible()) {
+        if (HomeCeilingGaps.isCeilingOnly(room)) {
+          brief.append(", a ceiling without room");
+        } else if (!room.isFloorVisible()) {
           brief.append(", floor hidden");
         }
         brief.append('\n');
@@ -593,7 +604,8 @@ public class HomeAssistantContext {
         + "(the one of its \"type\", or \"clip_of\":\"hip|gable\" in the edge), with no overhang, fascia, soffit, gutter, "
         + "downspout nor gable wall there (\"abut\" makes a lean-to rising to the wall instead). A roof drawn over a taller part "
         + "is cut at the face of its walls by \"clip_to_walls\":[\"W5\"] (what is behind each wall, seen from the roof; "
-        + "\"clip_depth\":N cm limits how far), \"clip_to_rooms\":[\"R3\"] (a room and the walls around it) or "
+        + "\"clip_depth\":N cm limits how far), \"holes\":[[[x,y],[x,y],[x,y],...]] (outlines cut through the roof, as the shaft of a "
+        + "skylight), \"clip_to_rooms\":[\"R3\"] (a room and the walls around it) or "
         + "\"clip\":\"taller_walls\" (the rooms most of whose walls rise through the roof); its slopes keep their planes, and "
         + "its overhangs, the ones of its gables too, are cut with it. A dormer whose place is clipped is kept: its front stands at "
         + "the face of the wall that clips the roof, which closes it (no front wall nor window of its own there). "
@@ -634,9 +646,14 @@ public class HomeAssistantContext {
         + "or a cross gable the walls go up to its roof. The walls it adds stay at the level of the wall they continue. "
         + "\"all\":true for the inside walls too, or \"ids\":[\"W1\"]. Run it again after the roof or its dormers change. "
         + "A wall of a taller part of the building beside the roof, as the two-story wall a one-story roof stops at, is left as it is "
-        + "and named, unless \"force\":true)\n"
+        + "and named, unless \"force\":true. It fits walls to a roof built by auto_roof too, under its top)\n"
+        + "  {\"action\":\"convert_roof\",\"roof\":\"F1\",\"thickness\":N}  (makes a roof built by auto_roof a roof as add_roof "
+        + "builds them, with the same top, so modify_roof, add_dormer and set_gutters change it: it gets its points and its "
+        + "edges, without overhang nor gutters. \"color\" and \"gable_walls\":false as in add_roof)\n"
         + "  {\"action\":\"headroom\",\"ids\":[\"R1\"]}  (the lowest and the highest height of the ceiling of rooms under a roof, "
-        + "and the area at least 213 cm (7 ft) high; without ids, every room under a roof)\n"
+        + "and the area at least 213 cm (7 ft) high; without ids, every room. A room that shows a ceiling of its own also gets "
+        + "what is over it: the least distance from that ceiling to the underside of a roof and to the underside of the floor "
+        + "of a room above, with the place, so a ceiling too close to a roof or one a roof comes through shows)\n"
         + "  {\"action\":\"add_slab\",\"points\":[[x,y],[x,y],...],\"top\":N,\"thickness\":N,\"color\":\"#RRGGBB\",\"name\":\"<name>\"}  "
         + "(a flat slab of any shape as a piece of furniture, without the side effects of a room: a driveway, a garage floor, "
         + "paving, a lawn, a garden bed. top = height of its top above the floor of the level, which may be negative; "
@@ -696,7 +713,7 @@ public class HomeAssistantContext {
         + "  {\"action\":\"import_texture\",\"image\":\"<absolute file path, or attached>\",\"name\":\"<name>\",\"width\":N,\"id\":\"R1\",\"part\":\"floor\"}  "
         + "(adds an image to the textures catalog, width = size in cm of what it shows, and applies it to the ids given)\n"
         + "  {\"action\":\"add_level\",\"name\":\"<name>\",\"elevation\":N,\"height\":N}  (adds a floor above and selects it)\n"
-        + "  {\"action\":\"select_level\",\"name\":\"<level name or id L#>\"}  (new items go to the selected level)\n"
+        + "  {\"action\":\"select_level\",\"name\":\"<level name or id L#>\"}  (new items go to the selected level; \"level\" is read too)\n"
         + "  {\"action\":\"modify_level\",\"id\":\"L1\",\"new_name\":\"<name>\",\"elevation\":N,\"height\":N,\"floor_thickness\":N,"
         + "\"viewable\":true|false,\"elevation_index\":N,\"keep_wall_heights\":true}  (renames, moves, resizes or hides a level, "
         + "designated by its id or by \"name\" if no other level has it. A new \"height\" moves the ceilings at the top of the level and "
@@ -834,9 +851,17 @@ public class HomeAssistantContext {
         + AssistantWallFinishCommands.getReference()
         + AssistantRailingCommands.getReference()
         + AssistantStateCommands.getReference()
+        + AssistantWallSplitCommands.getReference()
+        + AssistantCutOutCommands.getReference()
         + "  {\"action\":\"duplicate\",\"id\":\"F1\",\"dx\":N,\"dy\":N,\"count\":N}  (copies of furniture, each shifted by dx,dy)\n"
-        + "  {\"action\":\"set_camera\",\"x\":N,\"y\":N,\"height\":N,\"look_at_x\":N,\"look_at_y\":N,\"mode\":\"visitor|aerial\"}  "
-        + "(moves the virtual visitor, also the starting point of the VR preview; or \"view\":\"top|south|north|east|west|"
+        + "  {\"action\":\"set_camera\",\"x\":N,\"y\":N,\"height\":N,\"look_at_x\":N,\"look_at_y\":N,\"look_at_height\":N,"
+        + "\"fov\":N,\"mode\":\"visitor|aerial\"}  "
+        + "(moves the virtual visitor, also the starting point of the VR preview, with the keys of the \"camera\" of get_3d_image, "
+        + "which may be given as \"camera\":{...} too: the point to look at sets the yaw, and the pitch with look_at_height; "
+        + "or \"yaw\":N,\"pitch\":N in degrees, positive pitch looking down, and \"z\":N from elevation 0 instead of height. "
+        + "height and look_at_height are above the floor of \"level\":\"<name or L#>\", by default the level with a room at x, y, "
+        + "the selected one first; \"select_level\":true selects it too. Keys not given keep their value, the answer "
+        + "gives the camera after the move, and a key that isn't one of these is reported; or \"view\":\"top|south|north|east|west|"
         + "south_east|south_west|north_east|north_west\" for an aerial view of the whole home or of \"ids\":[\"R1\"] entirely in sight, "
         + "\"view\":\"inside\",\"id\":\"R1\" to stand in a corner of a room or in front of a piece F# or a wall W#, "
         + "or \"point_of_view\":\"<name>\" for a stored one)\n"
@@ -851,13 +876,48 @@ public class HomeAssistantContext {
         + "the edge of the roof to stop at the wall), overlapping_wall, door_misaligned (turned by more than 1 degree from its wall, "
         + "or out of a face of it), wall_above_roof, open_two_story_room (a room higher than its level that walls don't close), "
         + "ceiling_above_roof, roof_at_ceiling, wall_outside_finish_indoors (siding or brick on a side that faces a room), "
-        + "wall_inside_finish_outdoors, wall_side_unpainted. A porch, a deck or a yard is told from its hidden ceiling and its "
+        + "wall_inside_finish_outdoors, wall_side_unpainted, ceiling_gap (a place less than 2 m wide between ceilings that no "
+        + "ceiling, wall or floor above closes, so the roof or the sky shows there: the top of stairs that no room covers, a strip "
+        + "between a room upstairs and a taller room beside it; given with its outline, the ceilings around it and what is under it), "
+        + "wall_below_ceiling (a wall between two rooms that stops 2 to 60 cm under their ceilings, or the wall of one room whose "
+        + "top slopes down under its ceiling), floor_underside_visible (a part of a room higher than its level under the floor of a "
+        + "room above), plant_in_room (the crown of a tree or a shrub outdoors that comes into a room), "
+        + "wall_end_unjoined (the free end of a wall that stops less than 12 cm short of the side of the wall it runs to, so the "
+        + "face of its end shows), stale_join (an end joined to a wall more than 1 cm away), wall_top_in_floor (a wall whose top is "
+        + "level with the floor of a room of another level, with no wall of that level on it: it shows as a stripe), "
+        + "floor_hidden_over_room (info: a room that hides its floor over rooms of the level below, which show from it), "
+        + "furniture_through_ceiling (a piece of a level that hangs less than 60 cm under the ceiling of a room below, as a "
+        + "chimney box), under_floor_outdoors (a piece that stands under the floor of a deck or a porch and comes through it), "
+        + "railing_unsupported (a railing of which a third at least stands over no floor, wall top nor piece at the height of "
+        + "its foot), door_above_floor (a door more than 5 cm above the floors, the slabs or the ground at both of its sides), "
+        + "room_wall_gap (a side of a room that runs along a wall and stops 2.5 to 8 cm short of its face, as along a slanted "
+        + "wall: no floor is drawn in the wedge), stair_headroom (steps of stairs made by add_stairs with less than 203.2 cm "
+        + "under a floor that their opening leaves closed; set_cutout with \"mode\":\"headroom\" opens it), cutout_empty "
+        + "(info: stairs 150 cm high or more under rooms whose opening cuts no floor and no ceiling), downspout_off_wall (a roof with "
+        + "gutters and an overhang built by a version that put its downspouts under the corners of the overhang), dormer_open_below "
+        + "(a dormer that opens on a room whose floor stops short of its walls, so the rooms below show), finish_band_crosses_roof "
+        + "(a finish of a wall side that stops 3 to 80 cm above or under the line where a lower roof meets the wall), "
+        + "ceiling_wall_slit (a ceiling that follows the roof, built without the panels that close it down to low walls). "
+        + "A porch, a deck or a yard is told from its hidden ceiling and its "
         + "open sides: modify_room with \"outdoor\":true or false tells it for a room where that isn't enough, and null lets the "
         + "check tell again. \"crossings\":true lists the items that cross another item, "
-        + "level by level; they are counted otherwise)\n"
+        + "level by level; they are counted otherwise, and the suspect ones are named: a piece with a part on each side of a "
+        + "wall, walls that cross away from their ends, a door turned across its wall)\n"
         + "  {\"action\":\"fix_home\"}  (repairs the defects marked fixable; \"types\":[\"wall_gap\"] limits it. "
         + "overlapping_wall keeps the taller wall, straightened and as long as both; door_misaligned turns the door along its wall; "
-        + "wall_above_roof runs fit_walls_to_roof for those walls; open_two_story_room raises the walls to the ceiling of the room)\n"
+        + "wall_above_roof runs fit_walls_to_roof for those walls; open_two_story_room raises the walls to the ceiling of the room; "
+        + "ceiling_gap adds a ceiling without room over the gap, as add_ceiling, at the height of the ceilings around it; "
+        + "wall_below_ceiling raises the wall to the ceiling; wall_end_unjoined lengthens the wall into the one it runs to; "
+        + "stale_join drops the join; wall_top_in_floor lowers the wall 1 cm under the floor; "
+        + "downspout_off_wall builds the roof again, with its downspouts against the walls; "
+        + "ceiling_wall_slit builds the ceiling again, closed down to the walls; "
+        + "\"fix\":\"ceiling_gap\" is read as \"types\")\n"
+        + "  {\"action\":\"add_ceiling\",\"points\":[[x,y],...],\"level\":\"<name or L#>\",\"height\":N}  (a ceiling that isn't the one "
+        + "of a room, to close a place no room covers: \"height\" above the floor of its level, by default the top of the level; "
+        + "or \"match\":\"R17\" for the height, the color, the texture and the thickness of the ceiling of that room. \"color\", "
+        + "\"thickness\" and \"name\" too. \"follow\":[\"R13\",\"R17\"] (or true with \"match\") keeps its height equal to the one "
+        + "of the ceiling of the first of these rooms when a command changes it. It is stored as a room without floor: get_home lists it apart from the rooms, it has no "
+        + "area and isn't in room_schedule or get_report; modify_room and delete change it)\n"
         + "  {\"action\":\"set_elevation\",\"id\":\"F1\",\"elevation\":N}  (above the floor of its level; negative = under it. "
         + "\"on_terrain\":true puts it on the ground built by set_terrain, \"offset\":N cm above it; a piece out of the terrain takes "
         + "the height of its closest edge, with a warning. With on_terrain, \"align_to_slope\":true tilts a bench or a shed as the "

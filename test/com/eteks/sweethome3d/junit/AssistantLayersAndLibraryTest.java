@@ -348,6 +348,11 @@ public class AssistantLayersAndLibraryTest {
     assertTrue(summary, summary.contains("\"Cube stool\" (already in this category)"));
     assertNotNull(this.executor.findCatalogPiece("Low shelf", false));
 
+    // The shelf cuts two volumes in the floors, which its library keeps
+    summary = run("{\"action\":\"set_cutout\",\"id\":\"F2\",\"volumes\":[{\"rect\":{\"front\":0},\"top\":30,\"cuts\":[\"floors\"]},"
+        + "{\"rect\":{\"back\":0},\"bottom\":10}]}");
+    assertTrue(summary, summary.contains("cuts 2 volumes"));
+
     // A library written from the pieces of a tag
     File library = new File(this.folder, "set-a.sh3f");
     summary = run("{\"action\":\"export_furniture_library\",\"path\":\"" + path("set-a") + "\","
@@ -377,6 +382,17 @@ public class AssistantLayersAndLibraryTest {
     CatalogPieceOfFurniture shelfInLibrary = category.getPieceOfFurniture(1);
     assertEquals("Low shelf", shelfInLibrary.getName());
     assertEquals(43, shelfInLibrary.getHeight(), 0.01f);
+    // With its cut volumes, which a piece placed from the library has too
+    assertNotNull(shelfInLibrary.getStaircaseCutOutShape());
+    assertNotNull(shelfInLibrary.getProperty(com.eteks.sweethome3d.j3d.Room3D.CUT_OUT_VOLUMES_PROPERTY));
+    // The furniture controller copies every property of a catalog piece to the piece it places
+    com.eteks.sweethome3d.model.HomePieceOfFurniture placedShelf = new com.eteks.sweethome3d.model.HomePieceOfFurniture(
+        shelfInLibrary, shelfInLibrary.getPropertyNames().toArray(new String [0]));
+    List<Object []> volumes = com.eteks.sweethome3d.j3d.Room3D.getCutOutVolumes(placedShelf);
+    assertEquals(2, volumes.size());
+    assertEquals(30f, ((Float)volumes.get(0) [1]).floatValue(), 0.01f);
+    assertEquals("floors", volumes.get(0) [2]);
+    assertEquals(10f, ((Float)volumes.get(1) [0]).floatValue(), 0.01f);
 
     // A library of a category of the catalog
     summary = run("{\"action\":\"export_furniture_library\",\"path\":\"" + path("category.sh3f") + "\","

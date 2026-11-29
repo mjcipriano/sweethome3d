@@ -57,6 +57,11 @@ import com.eteks.sweethome3d.model.Wall;
 class AssistantShapeCommands {
   /** Property of a roof storing the parameters it was built from, in JSON. */
   static final String ROOF_SPEC_PROPERTY = "assistantRoofSpec";
+  /** The property of a roof that tells how its model was built: 2 since its downspouts come down against the walls. */
+  static final String ROOF_BUILD_PROPERTY = "assistantRoofBuild";
+  static final String ROOF_BUILD = "2";
+  /** The property of the ceiling of a room under a roof that tells how it was built: 2 since it's closed down to low walls. */
+  static final String CEILING_BUILD_PROPERTY = "assistantCeilingBuild";
   /** Property of the window of a dormer storing the id of its roof. */
   static final String ROOF_WINDOW_PROPERTY = "assistantRoofWindow";
   /** Property of a room whose ceiling follows the roof: <code>follow_roof</code>, or <code>follow_roof:240</code> with a flat part. */
@@ -136,6 +141,8 @@ class AssistantShapeCommands {
         reportHeadroom(command, notes);
       } else if ("fit_walls_to_roof".equals(action)) {
         fitWallsToRoof(command, tally, notes);
+      } else if ("convert_roof".equals(action)) {
+        convertRoof(command, tally, notes);
       } else if ("modify_furniture_parts".equals(action) || "modify_parts".equals(action)) {
         modifyFurnitureParts(command, tally, notes);
       } else {
@@ -1389,7 +1396,7 @@ class AssistantShapeCommands {
   private static final String [] ROOF_PARAMETERS = {"points", "eave_height", "overhang", "pitch", "thickness", "type",
       "ridge", "low_side", "edges", "color", "texture", "texture_id", "texture_category", "texture_scale", "texture_angle",
       "gable_color", "fascia_color", "underside_color", "gutter_color", "fascia", "soffit", "ridge_cap", "gutters",
-      "downspouts", "gable_walls", "dormers", "clip", "clip_to_walls", "clip_to_rooms", "clip_depth"};
+      "downspouts", "gable_walls", "dormers", "clip", "clip_to_walls", "clip_to_rooms", "clip_depth", "holes"};
   // The keys of the objects nested in the commands of roofs
   private static final List<String> EDGE_KEYS = java.util.Arrays.asList(
       "type", "pitch", "overhang", "gutter", "gutter_spans", "fascia", "clip_of");
@@ -2051,6 +2058,7 @@ class AssistantShapeCommands {
         ? command.getString("name").trim() : "Roof";
     HomePieceOfFurniture piece = createPiece(name, model, level, true, "roof");
     piece.setProperty(ROOF_SPEC_PROPERTY, toJson(spec));
+    piece.setProperty(ROOF_BUILD_PROPERTY, ROOF_BUILD);
     piece.setProperty(HomeItemTags.TAGS_PROPERTY, "roof");
     add(piece);
     tally [0]++;
@@ -2314,16 +2322,102 @@ class AssistantShapeCommands {
    */
   @SuppressWarnings("unchecked")
   private Map<String, Object> getRoofSpec(HomePieceOfFurniture roofPiece) throws IOException {
-    Object parsed;
-    try {
-      parsed = JSONParser.parse(roofPiece.getProperty(ROOF_SPEC_PROPERTY));
-    } catch (IllegalArgumentException ex) {
-      parsed = null;
-    }
-    if (!(parsed instanceof Map)) {
+    // The one of a roof built by auto_roof is read from its model
+    Map<String, Object> spec = HomeRoofs.getSpec(roofPiece);
+    if (spec == null) {
       throw new IOException("the description of this roof can't be read");
     }
-    return new LinkedHashMap<String, Object>((Map<String, Object>)parsed);
+    return spec;
+  }
+
+  /**
+   * Makes a roof built by <code>auto_roof</code> a roof as <code>add_roof</code> builds them, with the
+   * same top, so <code>modify_roof</code>, <code>add_dormer</code> and <code>set_gutters</code> change it.
+   */
+  private void convertRoof(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
+    this.executor.warnUnknownKeys(command, java.util.Arrays.asList("action", "roof", "id", "thickness", "color", "gable_walls"));
+    HomePieceOfFurniture roofPiece = getRoof(command, "convert_roof", true);
+    if (!HomeRoofs.isAutoRoof(roofPiece)) {
+      notes.add("convert_roof left " + this.executor.getId(roofPiece) + " as it is: it's a roof built by add_roof already");
+      return;
+    }
+    double thickness = command.getDouble("thickness", AssistantRoofModel.DEFAULT_THICKNESS);
+    if (!(thickness >= 1 && thickness <= 100)) {
+      thickness = AssistantRoofModel.DEFAULT_THICKNESS;
+    }
+    Map<String, Object> spec = HomeRoofs.getAutoRoofSpec(roofPiece, thickness);
+    if (spec == null) {
+      throw new IOException("the shape of " + this.executor.getId(roofPiece) + " can't be read from its model");
+    }
+    String color = command.getString("color");
+    if (color == null || AssistantCommandExecutor.parseColor(color) == null) {
+      Integer modelColor = getAutoRoofColor(roofPiece);
+      color = modelColor != null ? String.format("#%06X", modelColor.intValue() & 0xFFFFFF) : null;
+    }
+    if (color != null) {
+      spec.put("color", color);
+    }
+    spec.put("gutters", Boolean.FALSE);
+    if (command.has("gable_walls")) {
+      spec.put("gable_walls", Boolean.valueOf(command.getBoolean("gable_walls", true)));
+    }
+    AssistantRoofModel roof = AssistantRoofModel.create(spec);
+    Level level = roofPiece.getLevel();
+    AssistantGeneratedModel model = roof.build(spec, getTextureFinder(), getGroundHeight(level));
+    float [] bounds = model.getBounds();
+    Map<String, String> properties = new LinkedHashMap<String, String>();
+    properties.put(ROOF_SPEC_PROPERTY, toJson(spec));
+    properties.put(ROOF_BUILD_PROPERTY, ROOF_BUILD);
+    properties.put(AssistantCommandExecutor.AUTO_ROOF_PROPERTY, null);
+    properties.put(HomeItemTags.TAGS_PROPERTY, roofPiece.getProperty(HomeItemTags.TAGS_PROPERTY) != null
+        ? roofPiece.getProperty(HomeItemTags.TAGS_PROPERTY) : "roof");
+    float angle = roofPiece.getAngle();
+    replaceModel(roofPiece, model, (bounds [0] + bounds [3]) / 2, (bounds [2] + bounds [5]) / 2, bounds [1], properties);
+    if (angle != 0) {
+      // Its points are the ones of the plan now
+      roofPiece.setAngle(0);
+    }
+    tally [4]++;
+    notes.add("Converted the roof " + this.executor.getId(roofPiece) + ": " + describe(roof, roofPiece, level)
+        + ". Its top didn't move; it's " + format(thickness) + " cm thick now and open under its slopes, without overhang "
+        + "nor gutters (modify_roof and set_gutters add them)" + getFitAdvice(roofPiece, roof));
+    for (String note : roof.getNotes()) {
+      notes.add("Roof: " + note);
+    }
+  }
+
+  /**
+   * Returns the color of the model of a roof built by <code>auto_roof</code>, or <code>null</code>.
+   */
+  private static Integer getAutoRoofColor(HomePieceOfFurniture roofPiece) {
+    if (roofPiece.getColor() != null) {
+      return roofPiece.getColor();
+    }
+    if (roofPiece.getModel() instanceof com.eteks.sweethome3d.tools.URLContent) {
+      String url = ((com.eteks.sweethome3d.tools.URLContent)roofPiece.getModel()).getURL().toString();
+      if (url.endsWith(".obj")) {
+        try {
+          java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(
+              new java.net.URL(url.substring(0, url.length() - 4) + ".mtl").openStream(), "ISO-8859-1"));
+          try {
+            for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+              if (line.startsWith("Kd ")) {
+                String [] values = line.trim().split("\\s+");
+                return Integer.valueOf(Math.round(Float.parseFloat(values [1]) * 255) << 16
+                    | Math.round(Float.parseFloat(values [2]) * 255) << 8 | Math.round(Float.parseFloat(values [3]) * 255));
+              }
+            }
+          } finally {
+            reader.close();
+          }
+        } catch (IOException ex) {
+          // The default color
+        } catch (RuntimeException ex) {
+          // The default color
+        }
+      }
+    }
+    return null;
   }
 
   /**
@@ -2340,6 +2434,7 @@ class AssistantShapeCommands {
     float [] bounds = model.getBounds();
     Map<String, String> properties = new LinkedHashMap<String, String>();
     properties.put(ROOF_SPEC_PROPERTY, toJson(spec));
+    properties.put(ROOF_BUILD_PROPERTY, ROOF_BUILD);
     replaceModel(roofPiece, model, (bounds [0] + bounds [3]) / 2, (bounds [2] + bounds [5]) / 2, bounds [1], properties);
     tally [4]++;
     syncDormerWindows(roofPiece, oldRoof, roof, level, removedDormer, tally);
@@ -2621,10 +2716,18 @@ class AssistantShapeCommands {
    * or <code>id</code>, or the only roof of the home.
    */
   private HomePieceOfFurniture getRoof(AssistantCommand command, String action) throws IOException {
+    return getRoof(command, action, false);
+  }
+
+  /**
+   * Returns the roof a command designates.
+   * @param autoRoofs <code>true</code> if the command works on the roofs built by <code>auto_roof</code> too
+   */
+  private HomePieceOfFurniture getRoof(AssistantCommand command, String action, boolean autoRoofs) throws IOException {
     String token = command.getString("roof") != null ? command.getString("roof") : command.getString("id");
     List<HomePieceOfFurniture> roofs = new ArrayList<HomePieceOfFurniture>();
     for (HomePieceOfFurniture piece : this.home.getFurniture()) {
-      if (piece.getProperty(ROOF_SPEC_PROPERTY) != null) {
+      if (piece.getProperty(ROOF_SPEC_PROPERTY) != null || autoRoofs && HomeRoofs.isAutoRoof(piece)) {
         roofs.add(piece);
       }
     }
@@ -2636,6 +2739,11 @@ class AssistantShapeCommands {
             item = roof;
           }
         }
+      }
+      if (item instanceof HomePieceOfFurniture && !roofs.contains(item) && HomeRoofs.isAutoRoof((HomePieceOfFurniture)item)) {
+        throw new IOException("\"" + token + "\" is a roof built by auto_roof, which " + action + " can't change: "
+            + "{\"action\":\"convert_roof\",\"roof\":\"" + token + "\"} makes it a roof as add_roof builds them, "
+            + "with the same top");
       }
       if (!(item instanceof HomePieceOfFurniture) || !roofs.contains(item)) {
         throw new IOException("\"" + token + "\" isn't a roof built by add_roof with \"points\""
@@ -2794,17 +2902,21 @@ class AssistantShapeCommands {
     if (slopedArea + flatArea < 1) {
       throw new IOException("no roof built by add_roof with \"points\" is above this room");
     }
+    // Closed down to the walls of the room that stop a little under it
+    double skirtArea = addCeilingSkirts(this.home, mesh, room, flatHeight, material);
     HomePieceOfFurniture ceiling;
     AssistantGeneratedModel model = mesh.store("ceiling");
     String name = (room.getName() != null ? room.getName() : "Room") + " ceiling";
     if (oldCeiling != null) {
       float [] bounds = model.getBounds();
-      replaceModel(oldCeiling, model, (bounds [0] + bounds [3]) / 2, (bounds [2] + bounds [5]) / 2, bounds [1],
-          new LinkedHashMap<String, String>());
+      Map<String, String> ceilingProperties = new LinkedHashMap<String, String>();
+      ceilingProperties.put(CEILING_BUILD_PROPERTY, ROOF_BUILD);
+      replaceModel(oldCeiling, model, (bounds [0] + bounds [3]) / 2, (bounds [2] + bounds [5]) / 2, bounds [1], ceilingProperties);
       ceiling = oldCeiling;
     } else {
       ceiling = createPiece(name, model, room.getLevel(), false, "ceiling");
       ceiling.setProperty(ROOM_CEILING_PIECE_PROPERTY, room.getId());
+      ceiling.setProperty(CEILING_BUILD_PROPERTY, ROOF_BUILD);
       add(ceiling);
     }
     room.setProperty(ROOM_CEILING_PROPERTY, Double.isNaN(flatHeight) ? "follow_roof" : "follow_roof:" + format(flatHeight));
@@ -2812,8 +2924,109 @@ class AssistantShapeCommands {
     return "the piece " + this.executor.getId(ceiling) + " \"" + ceiling.getName() + "\" is its ceiling under the roof: "
         + format(slopedArea / 10000) + " m2 under the slopes"
         + (flatArea > 0 ? " and " + format(flatArea / 10000) + " m2 flat at " + format(flatHeight) + " cm" : "")
+        + (skirtArea > 1 ? ", with " + format(Math.round(skirtArea / 100.) / 100.) + " m2 of panels that close it down to the "
+            + "walls of the room that stop under it" : "")
         + (roomSurface - slopedArea - flatArea > 100
             ? "; " + format((roomSurface - slopedArea - flatArea) / 10000) + " m2 of the room have no roof above them" : "");
+  }
+
+  /** A wall that stops more than this under a ceiling is a low wall built on purpose. */
+  private static final float MAX_CEILING_SKIRT = 60;
+
+  /**
+   * Adds to the ceiling that a room gets under a roof the panels that close it down to the walls of the
+   * room whose top is {@value #MAX_CEILING_SKIRT} cm at most under it, as a wall that slopes away under
+   * the roof of a dormer: the slit between such a wall and the ceiling would show the roof or the sky.
+   * @param mesh the mesh of the ceiling, or <code>null</code> to measure the panels only
+   * @return the area of the panels added
+   */
+  static double addCeilingSkirts(Home home, AssistantMeshBuilder mesh, Room room, double flatHeight,
+                                 AssistantMeshBuilder.Material material) {
+    float roomElevation = room.getLevel() != null ? room.getLevel().getElevation() : 0;
+    List<HomeRoofs.Roof> roofs = HomeRoofs.get(home);
+    List<Wall> walls = new ArrayList<Wall>();
+    for (Wall wall : home.getWalls()) {
+      if (wall.getLevel() == room.getLevel() && wall.getLength() >= 5) {
+        walls.add(wall);
+      }
+    }
+    float [][] points = room.getPoints();
+    boolean clockwise = room.isClockwise();
+    double area = 0;
+    for (int i = 0; i < points.length; i++) {
+      float [] point = points [i];
+      float [] next = points [(i + 1) % points.length];
+      double length = Math.hypot(next [0] - point [0], next [1] - point [1]);
+      if (length < 5) {
+        continue;
+      }
+      // Toward the outside of the room, where its walls are
+      double nx = (next [1] - point [1]) / length * (clockwise ? 1 : -1);
+      double ny = -(next [0] - point [0]) / length * (clockwise ? 1 : -1);
+      int count = (int)Math.max(1, Math.ceil(length / 15));
+      // For each sample of the side: {x, y, top of the wall there, height of the ceiling}, and its wall
+      double [][] samples = new double [count + 1][];
+      Wall [] sampleWalls = new Wall [count + 1];
+      for (int j = 0; j <= count; j++) {
+        double t = Math.max(0.002, Math.min(0.998, (double)j / count));
+        double x = point [0] + (next [0] - point [0]) * t;
+        double y = point [1] + (next [1] - point [1]) * t;
+        double ceilingHeight = HomeRoofs.getCeilingElevation(roofs, x - nx * 0.5, y - ny * 0.5, roomElevation)
+            - roomElevation - CEILING_GAP;
+        if (!Double.isNaN(flatHeight) && !(ceilingHeight < flatHeight)) {
+          ceilingHeight = Double.isNaN(ceilingHeight) ? Double.NaN : flatHeight;
+        }
+        double wallTop = Double.NaN;
+        for (Wall wall : walls) {
+          if (wall.containsPoint((float)(x + nx * 2), (float)(y + ny * 2), 0.5f)) {
+            double top = HomeDefects.getWallHeight(home, wall, (float)AssistantWallSplitCommands.getPlace(wall, x, y));
+            if (!(top <= wallTop)) {
+              wallTop = top;
+              sampleWalls [j] = wall;
+            }
+          }
+        }
+        samples [j] = new double [] {x, y, wallTop, ceilingHeight};
+      }
+      // The runs of samples along one wall that stops a little under the ceiling
+      boolean [] open = new boolean [count + 1];
+      for (int j = 0; j <= count; j++) {
+        open [j] = sampleWalls [j] != null && !Double.isNaN(samples [j][3]) && samples [j][2] < samples [j][3] - 0.5;
+      }
+      int start = 0;
+      while (start <= count) {
+        if (!open [start]) {
+          start++;
+          continue;
+        }
+        int end = start;
+        while (end + 1 <= count && open [end + 1] && sampleWalls [end + 1] == sampleWalls [start]) {
+          end++;
+        }
+        double largestGap = 0;
+        for (int k = start; k <= end; k++) {
+          largestGap = Math.max(largestGap, samples [k][3] - samples [k][2]);
+        }
+        if (largestGap <= MAX_CEILING_SKIRT) {
+          for (int k = start; k < end; k++) {
+            double [] first = samples [k];
+            double [] second = samples [k + 1];
+            float [][] panel = {
+                {(float)first [0], (float)first [2] - 0.5f, (float)first [1]}, {(float)second [0], (float)second [2] - 0.5f, (float)second [1]},
+                {(float)second [0], (float)second [3], (float)second [1]}, {(float)first [0], (float)first [3], (float)first [1]}};
+            // Seen from the room, and from behind
+            if (mesh != null) {
+              mesh.addPolygon(panel, material, (float)-nx, 0, (float)-ny);
+              mesh.addPolygon(new float [][] {panel [3], panel [2], panel [1], panel [0]}, material, (float)nx, 0, (float)ny);
+            }
+            area += Math.hypot(second [0] - first [0], second [1] - first [1])
+                * (first [3] - first [2] + second [3] - second [2]) / 2;
+          }
+        }
+        start = end + 1;
+      }
+    }
+    return area;
   }
 
   private static void addCeiling(AssistantMeshBuilder mesh, double [][] polygon, double [] plane,
@@ -2869,16 +3082,92 @@ class AssistantShapeCommands {
         }
         continue;
       }
-      // Without roof above, a room has the height of its level: said only if asked
-      if (all && Math.abs(headroom [1] - headroom [0]) < 0.5 && Double.isNaN(HomeRoofs.getCeilingElevation(roofs,
-              room.getXCenter(), room.getYCenter(), room.getLevel() != null ? room.getLevel().getElevation() : 0))) {
-        continue;
-      }
+      String clearance = describeClearance(room, roofs);
       text.append("\n- ").append(this.executor.getId(room))
-          .append(room.getName() != null ? " \"" + room.getName() + "\"" : "").append(": ").append(describeHeadroom(room));
+          .append(room.getName() != null ? " \"" + room.getName() + "\"" : "").append(": ");
+      if (Math.abs(headroom [1] - headroom [0]) < 0.5 && Double.isNaN(HomeRoofs.getCeilingElevation(roofs,
+              room.getXCenter(), room.getYCenter(), room.getLevel() != null ? room.getLevel().getElevation() : 0))) {
+        // Without roof above, a room has the height of its ceiling
+        text.append(format(headroom [0])).append(" cm high");
+      } else {
+        text.append(describeHeadroom(room));
+      }
+      text.append(clearance);
       count++;
     }
-    notes.add(count > 0 ? text.toString() : "Headroom: no room is under a roof built by add_roof; every room has the height of its level");
+    notes.add(count > 0 ? text.toString() : "Headroom: this home has no room with a ceiling");
+  }
+
+  /**
+   * Returns what is over the ceiling a room shows: the least distance from it to the underside of a
+   * roof built by <code>add_roof</code> and to the underside of the floor of a room above.
+   * @return a text that starts with a semicolon, or an empty one for a room without a ceiling of its own
+   *         or with nothing over it
+   */
+  private String describeClearance(Room room, List<HomeRoofs.Roof> roofs) {
+    double ceiling = HomeCeilingGaps.getOwnCeilingElevation(this.home, room);
+    if (Double.isNaN(ceiling) || room.getPointCount() < 3) {
+      return "";
+    }
+    java.awt.geom.Rectangle2D bounds = HomeDefects.getArea(room.getPoints()).getBounds2D();
+    double step = Math.max(5, Math.max(bounds.getWidth(), bounds.getHeight()) / 60);
+    double floor = room.getLevel() != null ? room.getLevel().getElevation() : 0;
+    // {least distance, x, y} to a roof and to a floor
+    double [] roofClearance = null;
+    HomeRoofs.Roof closestRoof = null;
+    double [] floorClearance = null;
+    Room closestRoom = null;
+    List<Room> roomsAbove = new ArrayList<Room>();
+    for (Room other : this.home.getRooms()) {
+      Level level = other.getLevel();
+      if (other != room && level != null && level.isViewable() && other.isFloorVisible() && other.getPointCount() >= 3
+          && level.getElevation() > floor + 1 && !HomeCeilingGaps.isCeilingOnly(other)
+          && HomeDefects.getArea(other.getPoints()).getBounds2D().intersects(bounds)) {
+        roomsAbove.add(other);
+      }
+    }
+    for (double x = bounds.getMinX() + step / 2; x < bounds.getMaxX(); x += step) {
+      for (double y = bounds.getMinY() + step / 2; y < bounds.getMaxY(); y += step) {
+        if (!room.containsPoint((float)x, (float)y, 0)) {
+          continue;
+        }
+        for (HomeRoofs.Roof roof : roofs) {
+          double underside = roof.model.getGeometry().getCeilingHeight(x, y) + roof.elevation;
+          if (!Double.isNaN(underside) && underside > floor && (roofClearance == null || underside - ceiling < roofClearance [0])) {
+            roofClearance = new double [] {underside - ceiling, x, y};
+            closestRoof = roof;
+          }
+        }
+        for (Room other : roomsAbove) {
+          double underside = other.getLevel().getElevation() - other.getLevel().getFloorThickness();
+          if (underside > floor + 1 && (floorClearance == null || underside - ceiling < floorClearance [0])
+              && other.containsPoint((float)x, (float)y, 0)) {
+            floorClearance = new double [] {underside - ceiling, x, y};
+            closestRoom = other;
+          }
+        }
+      }
+    }
+    StringBuilder text = new StringBuilder();
+    if (roofClearance != null && floorClearance != null && roofClearance [0] > floorClearance [0] + 1) {
+      // The roof is over the rooms above
+      roofClearance = null;
+    }
+    if (roofClearance != null) {
+      text.append("; its ceiling at ").append(format(ceiling - floor)).append(" cm is ")
+          .append(roofClearance [0] >= 0 ? format(roofClearance [0]) + " cm under" : format(-roofClearance [0]) + " cm ABOVE")
+          .append(" the underside of the roof ").append(this.executor.getId(closestRoof.piece)).append(" where they are the closest, at (")
+          .append(Math.round(roofClearance [1])).append(", ").append(Math.round(roofClearance [2])).append(")")
+          .append(roofClearance [0] < 0 ? ": the roof comes through that ceiling" : "");
+    }
+    if (floorClearance != null) {
+      text.append(roofClearance != null ? ", and " : "; its ceiling at " + format(ceiling - floor) + " cm is ")
+          .append(floorClearance [0] >= 0 ? format(floorClearance [0]) + " cm under" : format(-floorClearance [0]) + " cm ABOVE")
+          .append(" the underside of the floor of ").append(this.executor.getId(closestRoom))
+          .append(closestRoom.getName() != null ? " \"" + closestRoom.getName() + "\"" : "")
+          .append(floorClearance [0] < -0.5 ? ": that floor shows under the ceiling" : "");
+    }
+    return text.toString();
   }
 
   private static int countDormers(HomePieceOfFurniture roofPiece) {
@@ -2897,11 +3186,8 @@ class AssistantShapeCommands {
    * where their top changes of slope, as under the peak of a gable.
    */
   private void fitWallsToRoof(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
-    HomePieceOfFurniture roofPiece = getRoof(command, "fit_walls_to_roof");
-    Object parsed = JSONParser.parse(roofPiece.getProperty(ROOF_SPEC_PROPERTY));
-    if (!(parsed instanceof Map)) {
-      throw new IOException("the description of this roof can't be read");
-    }
+    HomePieceOfFurniture roofPiece = getRoof(command, "fit_walls_to_roof", true);
+    Object parsed = getRoofSpec(roofPiece);
     final AssistantRoofModel roof = AssistantRoofModel.create((Map<?, ?>)parsed);
     AssistantRoofGeometry geometry = roof.getGeometry();
     Level roofLevel = roofPiece.getLevel();
@@ -3203,7 +3489,9 @@ class AssistantShapeCommands {
         + (cut > 0 ? ", " + cut + (cut == 1 ? " wall was" : " walls were") + " cut where the slope changes, as under the peak of a gable ("
             + newWalls.size() + (newWalls.size() == 1 ? " wall" : " walls") + " added)" : "")
         + (skipped > 0 ? "; " + skipped + " round or uncovered walls were left as they are" : "")
-        + ". Walls under a dormer or a cross gable go up to its roof. The roof was built with gable walls of its own: build it with \"gable_walls\":false to show these walls instead");
+        + (HomeRoofs.isAutoRoof(roofPiece)
+            ? ". This roof was built by auto_roof and is full under its top: the walls go up to 1 cm under that top"
+            : ". Walls under a dormer or a cross gable go up to its roof. The roof was built with gable walls of its own: build it with \"gable_walls\":false to show these walls instead"));
   }
 
   private static double getDistanceToEdges(double [][] polygon, double x, double y) {

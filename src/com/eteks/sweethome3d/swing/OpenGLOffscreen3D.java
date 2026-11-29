@@ -132,10 +132,37 @@ class OpenGLOffscreen3D {
   }
 
   /**
+   * Prepares the scene as seen from a camera without drawing it, to tell with
+   * {@link #pickShape(int, int) pickShape} what an image of the given size would show at its pixels.
+   * An image must have been created before, or {@link #prepareShapes prepareShapes} called, so the shapes of the scene are known.
+   */
+  public void prepareView(Transform3D cameraTransform, double fieldOfView,
+                          double frontClipDistance, double backClipDistance, int width, int height) {
+    this.renderer.prepareImageView(cameraTransform, fieldOfView, frontClipDistance, backClipDistance, width, height);
+  }
+
+  /**
+   * Reads the shapes of the scene without drawing them nor copying them to the graphics card, which is
+   * enough to tell with {@link #prepareView prepareView} and {@link #pickShapes(java.util.List) pickShapes}
+   * what images would show.
+   */
+  public void prepareShapes(Transform3D cameraTransform, double fieldOfView,
+                            double frontClipDistance, double backClipDistance) {
+    this.renderer.prepareFrame(cameraTransform, fieldOfView, frontClipDistance, backClipDistance);
+  }
+
+  /**
    * Returns the shape drawn at the pixel (x, y) of the last image created, or <code>null</code>.
    */
   public OpenGLSceneRenderer.PickedShape pickShape(int x, int y) {
     return this.renderer.pickShape(x, y);
+  }
+
+  /**
+   * Returns the shapes drawn at the given pixels of the last image created, <code>null</code> where there's none.
+   */
+  public java.util.List<OpenGLSceneRenderer.PickedShape> pickShapes(java.util.List<int []> pixels) {
+    return this.renderer.pickShapes(pixels);
   }
 
   /**

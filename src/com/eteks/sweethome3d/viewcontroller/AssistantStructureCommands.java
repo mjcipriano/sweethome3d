@@ -608,6 +608,11 @@ class AssistantStructureCommands {
       // The openings without door and the headers of the walls follow them
       this.executor.getWallFinishCommands().wallsChanged(walls, notes);
     }
+    String droppedJoins = null;
+    if (moved) {
+      // An end moved away from the wall it was joined to isn't joined to it anymore
+      droppedJoins = this.executor.getWallSplitCommands().dropStaleJoins((Wall)walls.get(0));
+    }
     StringBuilder note = new StringBuilder("Modified ");
     for (int i = 0; i < walls.size() && i < 10; i++) {
       note.append(i > 0 ? "; " : "").append(describeWall((Wall)walls.get(i), false));
@@ -616,6 +621,38 @@ class AssistantStructureCommands {
       note.append("; and ").append(walls.size() - 10).append(" more walls");
     }
     notes.add(note.toString());
+    if (droppedJoins != null) {
+      notes.add(droppedJoins);
+    }
+  }
+
+  /**
+   * Returns the edges of a roof with their numbers, from its description.
+   */
+  static String describeRoofEdges(String roofSpec) {
+    try {
+      Object spec = JSONParser.parse(roofSpec);
+      Object points = spec instanceof Map ? ((Map<?, ?>)spec).get("points") : null;
+      if (!(points instanceof List) || ((List<?>)points).size() < 3) {
+        return "";
+      }
+      List<?> list = (List<?>)points;
+      StringBuilder text = new StringBuilder(", edges of the roof:");
+      for (int i = 0; i < list.size(); i++) {
+        List<?> start = (List<?>)list.get(i);
+        List<?> end = (List<?>)list.get((i + 1) % list.size());
+        double startX = ((Number)start.get(0)).doubleValue();
+        double startY = ((Number)start.get(1)).doubleValue();
+        double endX = ((Number)end.get(0)).doubleValue();
+        double endY = ((Number)end.get(1)).doubleValue();
+        text.append(i > 0 ? ";" : "").append(" edge ").append(i + 1).append(" from (").append(format((float)startX)).append(", ")
+            .append(format((float)startY)).append(") to (").append(format((float)endX)).append(", ").append(format((float)endY))
+            .append("), ").append(format((float)Math.hypot(endX - startX, endY - startY))).append(" cm");
+      }
+      return text.toString();
+    } catch (RuntimeException ex) {
+      return "";
+    }
   }
 
   private static final List<String> MODIFY_WALL_KEYS = java.util.Arrays.asList("action", "id", "ids", "target", "where",
@@ -860,11 +897,14 @@ class AssistantStructureCommands {
       if (value != null && !HomeItemIds.ID_PROPERTY.equals(name) && !HomeItemTags.TAGS_PROPERTY.equals(name)
           && !AssistantCommandExecutor.CREATED_BY_PROPERTY.equals(name)
           // The states of a piece are told in words
-          && !HomeFurnitureStates.STATES_PROPERTY.equals(name) && !HomeFurnitureStates.STATE_PROPERTY.equals(name)
-          && !name.startsWith(HomeFurnitureStates.STATE_PROPERTY + ".") && !AssistantStateCommands.JOINT_NAMES_PROPERTY.equals(name)
-          && !HomeFurnitureStates.SHOWN_OFFSET_PROPERTY.equals(name)) {
+          && !HomeFurnitureStates.isStateProperty(name) && !AssistantStateCommands.JOINT_NAMES_PROPERTY.equals(name)) {
+        // The description of a roof is the one its commands take back: it is given whole
+        boolean whole = AssistantShapeCommands.ROOF_SPEC_PROPERTY.equals(name);
         text.append(text.length() == 0 ? ", properties: " : ", ").append(name).append('=')
-            .append(value.length() > 60 ? value.substring(0, 60) + "..." : value);
+            .append(value.length() > 60 && !whole ? value.substring(0, 60) + "..." : value);
+        if (whole) {
+          text.append(describeRoofEdges(value));
+        }
       }
     }
     return text.append(", object id ").append(item.getId()).toString();
@@ -947,6 +987,10 @@ class AssistantStructureCommands {
     String states = this.executor.getStateCommands().describeStates(piece);
     if (states != null) {
       text.append(", ").append(states);
+    }
+    String cutOut = this.executor.getCutOutCommands().describeCutOut(piece);
+    if (cutOut != null) {
+      text.append(", ").append(cutOut);
     }
     if (piece instanceof HomeFurnitureGroup) {
       text.append(", group of ").append(((HomeFurnitureGroup)piece).getFurniture().size()).append(" pieces");

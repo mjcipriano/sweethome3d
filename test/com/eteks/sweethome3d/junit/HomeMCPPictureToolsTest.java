@@ -23,6 +23,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import java.awt.image.BufferedImage;
@@ -87,6 +88,8 @@ public class HomeMCPPictureToolsTest {
   private final List<HomeMCPHandler.Image3DRequest> requests = new ArrayList<HomeMCPHandler.Image3DRequest>();
   private final List<Home>                          planHomes = new ArrayList<Home>();
   private boolean                                   identifying = true;
+  private boolean                                   cameraInSofa;
+  private boolean                                   wallSideFromOutside;
 
   @Before
   public void setUp() throws Exception {
@@ -222,6 +225,14 @@ public class HomeMCPPictureToolsTest {
               firstWall = homeWall;
             }
           }
+          if (cameraInSofa && y != 5) {
+            // The sofa fills the picture, 3 cm from the camera
+            return new HomeMCPHandler.IdentifiedItem(x, y, furniture.get(0), "Cushion", "fabric", new float [] {300, 320, 45}, 3);
+          }
+          if (wallSideFromOutside && x == 12) {
+            // The right side of the wall, which faces the room
+            return new HomeMCPHandler.IdentifiedItem(x, y, firstWall, null, new float [] {200, 5, 120}, 900);
+          }
           switch (x) {
             case 10 :
               // A wall from (0, 0) to (600, 0), 10 cm thick: its left side is at y = -5
@@ -303,6 +314,145 @@ public class HomeMCPPictureToolsTest {
   }
 
   /**
+   * The view of a picture becomes the one of the user when asked.
+   */
+  @Test
+  public void testApplyViewOfPicture() throws Exception {
+    float x = this.home.getObserverCamera().getX();
+    String text = text("get_3d_image", "{\"camera\":{\"x\":100,\"y\":300,\"height\":165,\"look_at_x\":500,\"look_at_y\":100,"
+        + "\"look_at_height\":150},\"fov\":80,\"width\":400,\"height\":300}");
+    assertFalse(text, text.contains("was moved"));
+    assertEquals(x, this.home.getObserverCamera().getX(), 0);
+    text = text("get_3d_image", "{\"camera\":{\"x\":100,\"y\":300,\"height\":165,\"look_at_x\":500,\"look_at_y\":100,"
+        + "\"look_at_height\":150},\"fov\":80,\"width\":400,\"height\":300,\"apply\":true}");
+    assertTrue(text, text.contains("The camera of the 3D view was moved to this view: virtual visitor at x 100, y 300, height 165 cm"));
+    assertSame(this.home.getObserverCamera(), this.home.getCamera());
+    assertEquals(100f, this.home.getObserverCamera().getX(), 0.01f);
+    assertEquals(165f, this.home.getObserverCamera().getZ(), 0.01f);
+    assertEquals(80, Math.toDegrees(this.home.getObserverCamera().getFieldOfView()), 0.01);
+    assertEquals(Math.toDegrees(Math.atan2(15, Math.hypot(400, 200))), Math.toDegrees(this.home.getObserverCamera().getPitch()), 0.01);
+  }
+
+  /**
+   * Commands that only read the home don't answer that it was edited, a list tells the height
+   * of walls and what stands at a point, and the camera of a picture takes a height from the ground.
+   */
+  @Test
+  public void testReadOnlyCallsAndLists() throws Exception {
+    String text = text("apply_commands", "{\"commands\":[{\"action\":\"describe_item\",\"id\":\"W1\"}]}");
+    assertFalse(text, text.contains("Home edited"));
+    assertTrue(text, text.contains("(no item of it was changed)"));
+    text = text("apply_commands", "{\"commands\":[{\"action\":\"modify_wall\",\"id\":\"W1\",\"height\":260}]}");
+    assertTrue(text, text.contains("Home edited: "));
+    assertFalse(text, text.contains("no item of it was changed"));
+
+    // The fields of walls and rooms
+    text = text("get_home", "{\"where\":{\"type\":\"walls\"},\"fields\":[\"height\",\"thickness\",\"start\",\"end\",\"left_color\",\"joined\"]}");
+    assertTrue(text, text.contains("- W1 height 260 thickness "));
+    assertTrue(text, text.contains(" start ("));
+    assertTrue(text, text.contains(" left "));
+    assertTrue(text, text.contains(" joined at start to "));
+    text = text("get_home", "{\"where\":{\"type\":\"rooms\"},\"fields\":[\"name\",\"ceiling_height\",\"floor_visible\",\"elevation\",\"color\"]}");
+    assertTrue(text, text.contains("- R1 \"Living\" ceiling at "));
+    assertTrue(text, text.contains(" floor shown"));
+    assertTrue(text, text.contains(" floor none ceiling none"));
+
+    // What a box contains, what it touches, and what stands at a point
+    float [][] points = this.home.getRooms().get(0).getPoints();
+    float x = this.home.getRooms().get(0).getXCenter();
+    float y = this.home.getRooms().get(0).getYCenter();
+    String box = "[" + (x - 5) + "," + (y - 5) + "," + (x + 5) + "," + (y + 5) + "]";
+    text = text("get_home", "{\"where\":{\"type\":\"rooms\",\"bbox\":" + box + "}}");
+    assertTrue(text, text.startsWith("0 items"));
+    text = text("get_home", "{\"where\":{\"type\":\"rooms\",\"bbox\":" + box + ",\"bbox_mode\":\"intersects\"}}");
+    assertTrue(text, text.startsWith("1 item"));
+    assertTrue(text, text.contains("- R1 "));
+    text = text("get_home", "{\"where\":{\"type\":\"rooms\",\"at\":[" + x + "," + y + "]}}");
+    assertTrue(text, text.startsWith("1 item"));
+    text = text("get_home", "{\"where\":{\"type\":\"rooms\",\"at\":[" + (points [0][0] - 500) + "," + y + "]}}");
+    assertTrue(text, text.startsWith("0 items"));
+    text = text("get_home", "{\"where\":{\"type\":\"walls\",\"at\":[" + this.wall.getXStart() + "," + this.wall.getYStart() + "]}}");
+    assertTrue(text, text.contains("- W1 "));
+
+    // A height from the ground with a point to look at, and a key of a camera that isn't one
+    text = text("get_3d_image", "{\"camera\":{\"x\":100,\"y\":300,\"z\":210,\"look_at_x\":500,\"look_at_y\":100,"
+        + "\"look_at_z\":210,\"zoom\":2},\"width\":400,\"height\":300}");
+    assertTrue(text, text.contains("virtual visitor at x 100, y 300, height 210 cm"));
+    assertTrue(text, text.contains("pitch 0 degrees"));
+    assertTrue(text, text.contains("Ignored in \"camera\": [zoom]"));
+
+    // The edges of a roof are told with their numbers, and its description isn't cut
+    assertFalse(isError("apply_commands", "{\"commands\":["
+        + "{\"action\":\"add_roof\",\"points\":[[-30,-30],[630,-30],[630,430],[-30,430]],\"type\":\"gable\",\"pitch\":30}]}"));
+    text = text("apply_commands", "{\"commands\":[{\"action\":\"describe_item\",\"id\":\"F3\"}]}");
+    assertTrue(text, text.contains("edges of the roof: edge 1 from (-30, -30) to (630, -30), 660 cm; edge 2 from (630, -30) to (630, 430), 460 cm"));
+    assertTrue(text, text.contains("[-30,430]]"));
+  }
+
+  /**
+   * The visual sweep of check_home draws each room from inside and reports what shows where it shouldn't.
+   */
+  @Test
+  public void testVisualSweep() throws Exception {
+    assertFalse(isError("apply_commands", "{\"commands\":["
+        + "{\"action\":\"add_roof\",\"points\":[[-30,-30],[630,-30],[630,430],[-30,430]],\"type\":\"gable\",\"pitch\":30}]}"));
+    int before = this.requests.size();
+    String text = text("check_home", "{\"visual\":true,\"quality\":\"fast\"}");
+    // Six pictures of the room, five of the home from above and four from its sides
+    assertEquals(text, 15, this.requests.size() - before);
+    assertEquals(48, this.requests.get(before).getIdentifiedPixels().size());
+    assertEquals(320, this.requests.get(before).getWidth());
+    // The pictures from outside are looked at closely
+    assertEquals(64 * 48, this.requests.get(before + 6).getIdentifiedPixels().size());
+    assertTrue(text, text.contains("Visual sweep: 1 room seen from inside (around, up and down) and the home from above and from its sides, in 15 views"));
+    // The stand-in renderer draws nothing at 6 columns of pixels of 8, and the roof at one of them
+    assertTrue(text, text.contains("R1 \"Living\""));
+    assertTrue(text, text.contains("looking up: the sky or the background shows in 75 % of the view"));
+    // What shows in several views of a room is told once, with the count of the other views
+    assertTrue(text, text.contains("the roof F3 \"Roof\" shows, which the ceiling of the room should hide in 13 % of the view, "
+        + "as at x 300, y 0, elevation 300 cm (and in 5 other views)"));
+    assertEquals(text, text.indexOf("the roof F3"), text.lastIndexOf("the roof F3"));
+    // The sky seen around isn't reported: it shows through doors and windows
+    assertFalse(text, text.contains("looking down the plan: the sky"));
+
+    // A side of a wall that faces the room, seen from outside
+    this.wallSideFromOutside = true;
+    text = text("check_home", "{\"visual\":true,\"quality\":\"fast\"}");
+    assertTrue(text, text.contains("The home seen from above: the side of W1 that faces R1 \"Living\" shows: a side indoors seen from outside"));
+    assertTrue(text, text.contains("(and in 8 other views)"));
+    this.wallSideFromOutside = false;
+
+    // Only the rooms asked, without the pictures from above, within a count of pictures
+    before = this.requests.size();
+    text = text("check_home", "{\"visual\":true,\"rooms\":[\"R1\"],\"exterior\":false}");
+    assertEquals(text, 6, this.requests.size() - before);
+    text = text("check_home", "{\"visual\":true,\"budget\":3}");
+    assertTrue(text, text.contains("1 room wasn't seen: the sweep stopped at 3 views"));
+    // By default four times more pixels of each view are looked at; the highest quality sees a room from five places
+    before = this.requests.size();
+    text = text("check_home", "{\"visual\":true}");
+    assertEquals(15, this.requests.size() - before);
+    assertEquals(192, this.requests.get(before).getIdentifiedPixels().size());
+    assertEquals(96 * 72, this.requests.get(before + 6).getIdentifiedPixels().size());
+    assertTrue(text, text.contains("(quality normal)"));
+    before = this.requests.size();
+    text = text("check_home", "{\"visual\":true,\"quality\":\"high\",\"exterior\":false}");
+    assertEquals(text, 30, this.requests.size() - before);
+    assertEquals(768, this.requests.get(before).getIdentifiedPixels().size());
+    assertTrue(text, text.contains("(quality high)"));
+    assertTrue(text("check_home", "{\"visual\":true,\"quality\":\"best\"}").contains("\"quality\" is fast, normal or high"));
+    // Without the pixels identified, the sweep says so
+    this.identifying = false;
+    text = text("check_home", "{\"visual\":true}");
+    assertTrue(text, text.contains("It needs the OpenGL renderer"));
+    this.identifying = true;
+    // And nothing more is drawn without "visual"
+    before = this.requests.size();
+    text("check_home", "{}");
+    assertEquals(before, this.requests.size());
+  }
+
+  /**
    * The answer tells which item is drawn at a pixel, with its part.
    */
   @Test
@@ -316,9 +466,14 @@ public class HomeMCPPictureToolsTest {
     String text = text(result);
     // The pixels are the ones asked, in the picture asked
     HomeMCPHandler.Image3DRequest request = this.requests.get(this.requests.size() - 1);
-    assertEquals(7, request.getIdentifiedPixels().size());
+    // With the five pixels that tell whether the camera stands in an item
+    assertEquals(12, request.getIdentifiedPixels().size());
     assertEquals(20, request.getIdentifiedPixels().get(1) [0]);
+    assertEquals(200, request.getIdentifiedPixels().get(7) [0]);
+    assertEquals(150, request.getIdentifiedPixels().get(7) [1]);
     assertFalse(request.isLabels());
+    assertFalse(text, text.contains("The camera is in"));
+    assertFalse(text, text.contains("[200,150]"));
     assertTrue(text, text.contains("[10,5]: W1 wall, its left side (color #D5AC6B), at x 200, y -5, elevation 120 cm, 3.45 m from the camera"));
     assertTrue(text, text.contains("[20,5]: W1 wall, its top"));
     assertTrue(text, text.contains("[30,5]: R1 room \"Living\", its floor"));
@@ -327,6 +482,16 @@ public class HomeMCPPictureToolsTest {
     // The edge of the outline of the roof the closest to the point (300, 0) is its first one, 30 cm away
     assertTrue(text, text.contains("[60,5]: F3 \"Roof\" (roof), material \"color_8C4A3C\", 30 cm from its edge 1"));
     assertTrue(text, text.contains("[70,5]: nothing of the home"));
+
+    // A camera in a piece is told, whether pixels are identified or not
+    this.cameraInSofa = true;
+    text = text("get_3d_image", "{\"view\":\"south_east\",\"width\":400,\"height\":300,\"identify\":[[10,5]]}");
+    assertTrue(text, text.contains("The camera is in F1 \"Sofa\" or against it"));
+    assertTrue(text, text.contains("[10,5]: W1 wall"));
+    text = text("get_3d_image", "{\"view\":\"south_east\"}");
+    assertTrue(text, text.contains("The camera is in F1 \"Sofa\" or against it"));
+    assertFalse(text, text.contains("At the pixels of"));
+    this.cameraInSofa = false;
 
     // The other side of the wall has no color; one pixel may be given without the brackets of a list
     this.wall.setLeftSideColor(null);

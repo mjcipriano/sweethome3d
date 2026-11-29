@@ -368,7 +368,8 @@ public class Room3D extends Object3DBranch {
             roomVisibleArea.subtract(new Area(getShape(otherRoom.getPoints())));
           }
         }
-        removeStaircasesFromArea(visibleStaircases, roomVisibleArea);
+        removeStaircasesFromArea(visibleStaircases, roomVisibleArea, roomPart, roomLevel,
+            roomLevel != null && roomLevel.getElevation() == firstLevelElevation);
         roomPoints = new ArrayList<float[][]>();
         roomHoles = new ArrayList<float[][]>();
         roomPointsWithoutHoles = getAreaPoints(roomVisibleArea, roomPoints, roomHoles, 1, roomPart == CEILING_PART);
@@ -708,12 +709,149 @@ public class Room3D extends Object3DBranch {
     return geometryInfo.getIndexedGeometryArray();
   }
 
-  private void removeStaircasesFromArea(List<HomePieceOfFurniture> visibleStaircases, Area area) {
+  private void removeStaircasesFromArea(List<HomePieceOfFurniture> visibleStaircases, Area area,
+                                        int roomPart, Level roomLevel, boolean firstLevel) {
     // Remove from room area all the staircases that intersect it
-    ModelManager modelManager = ModelManager.getInstance();
     for (HomePieceOfFurniture staircase : visibleStaircases) {
-      area.subtract(modelManager.getAreaOnFloor(staircase));
+      Area cutOutArea = getCutOutArea(staircase, roomPart == FLOOR_PART, roomLevel, firstLevel);
+      if (cutOutArea != null) {
+        area.subtract(cutOutArea);
+      }
     }
+  }
+
+  /**
+   * The property of a piece that cuts several openings, each with its own outline and heights: volumes separated
+   * by <code>|</code>, each as <code>bottom;top;parts;path</code>. The bottom and the top are heights above the
+   * bottom of the piece, empty for its bottom and its top; the parts are <code>floors</code>, <code>ceilings</code>
+   * or empty for both; the path is in the square of the width and the depth of the piece, as its cut out shape.
+   */
+  public static final String CUT_OUT_VOLUMES_PROPERTY = "com.eteks.sweethome3d.cutVolumes";
+
+  /**
+   * Returns the volumes that a piece cuts, each as {bottom elevation, top elevation, parts or <code>null</code>
+   * for both, path}: the ones of its property {@link #CUT_OUT_VOLUMES_PROPERTY}, otherwise the only one
+   * that its cut out shape and its other properties describe. An empty list if it cuts nothing.
+   */
+  public static List<Object []> getCutOutVolumes(HomePieceOfFurniture piece) {
+    List<Object []> volumes = new ArrayList<Object []>();
+    String shape = piece.getStaircaseCutOutShape();
+    if (shape == null || "false".equalsIgnoreCase(shape)) {
+      return volumes;
+    }
+    float bottom = piece.getGroundElevation();
+    String description = piece.getProperty(CUT_OUT_VOLUMES_PROPERTY);
+    if (description != null) {
+      for (String volume : description.split("\\|")) {
+        String [] fields = volume.split(";", 4);
+        if (fields.length == 4 && fields [3].trim().length() > 0) {
+          try {
+            volumes.add(new Object [] {
+                Float.valueOf(fields [0].trim().length() > 0 ? bottom + Float.parseFloat(fields [0].trim()) : bottom),
+                Float.valueOf(bottom + (fields [1].trim().length() > 0 ? Float.parseFloat(fields [1].trim()) : piece.getHeight())),
+                fields [2].trim().length() > 0 ? fields [2].trim() : null, fields [3].trim()});
+          } catch (NumberFormatException ex) {
+            // A volume that can't be read cuts nothing
+          }
+        }
+      }
+      if (!volumes.isEmpty()) {
+        return volumes;
+      }
+    }
+    float [] elevations = getCutOutElevations(piece);
+    String parts = piece.getProperty(CUT_OUT_PARTS_PROPERTY);
+    volumes.add(new Object [] {Float.valueOf(elevations [0]), Float.valueOf(elevations [1]),
+        parts != null && parts.trim().length() > 0 ? parts.trim() : null, shape});
+    return volumes;
+  }
+
+  /**
+   * Returns the area that a piece cuts in the floor or in the ceiling of the rooms of a level,
+   * or <code>null</code> if it cuts nothing there.
+   */
+  public static Area getCutOutArea(HomePieceOfFurniture piece, boolean floor, Level roomLevel, boolean firstLevel) {
+    if (roomLevel == null) {
+      return null;
+    }
+    float under = floor ? roomLevel.getElevation() : roomLevel.getElevation() + roomLevel.getHeight();
+    float reach = floor ? roomLevel.getElevation() - (firstLevel ? 0 : roomLevel.getFloorThickness()) : under;
+    Area area = null;
+    for (Object [] volume : getCutOutVolumes(piece)) {
+      String parts = (String)volume [2];
+      if (((Float)volume [0]).floatValue() < under && ((Float)volume [1]).floatValue() >= reach
+          && (parts == null || parts.toLowerCase(java.util.Locale.ENGLISH).indexOf(floor ? "floor" : "ceiling") >= 0)) {
+        try {
+          Area volumeArea = ModelManager.getInstance().getAreaOnFloor(piece, (String)volume [3]);
+          if (area == null) {
+            area = volumeArea;
+          } else {
+            area.add(volumeArea);
+          }
+        } catch (RuntimeException ex) {
+          // A path that can't be read cuts nothing
+        }
+      }
+    }
+    return area;
+  }
+
+  /**
+   * The property of a piece that keeps the height above its bottom where the opening it cuts in
+   * floors and ceilings starts, when it isn't its bottom.
+   */
+  public static final String CUT_OUT_BOTTOM_PROPERTY = "com.eteks.sweethome3d.cutOutBottom";
+  /**
+   * The property of a piece that keeps the height above its bottom where the opening it cuts in
+   * floors and ceilings stops, when it isn't its top.
+   */
+  public static final String CUT_OUT_TOP_PROPERTY = "com.eteks.sweethome3d.cutOutTop";
+  /**
+   * The property of a piece that tells what its opening cuts, when it isn't both:
+   * <code>floors</code> or <code>ceilings</code>.
+   */
+  public static final String CUT_OUT_PARTS_PROPERTY = "com.eteks.sweethome3d.cutOutParts";
+
+  /**
+   * Returns <code>true</code> if a property of a piece changes what it cuts in floors and ceilings.
+   */
+  public static boolean isCutOutProperty(String propertyName) {
+    return CUT_OUT_BOTTOM_PROPERTY.equals(propertyName) || CUT_OUT_TOP_PROPERTY.equals(propertyName)
+        || CUT_OUT_PARTS_PROPERTY.equals(propertyName) || CUT_OUT_VOLUMES_PROPERTY.equals(propertyName);
+  }
+
+  /**
+   * Returns the elevations between which a piece cuts the floors and the ceilings it passes: the ones of
+   * its bottom and of its top, unless its properties tell other ones.
+   */
+  public static float [] getCutOutElevations(HomePieceOfFurniture piece) {
+    float bottom = piece.getGroundElevation();
+    float [] elevations = {bottom, bottom + piece.getHeight()};
+    String [] properties = {CUT_OUT_BOTTOM_PROPERTY, CUT_OUT_TOP_PROPERTY};
+    for (int i = 0; i < properties.length; i++) {
+      String value = piece.getProperty(properties [i]);
+      if (value != null) {
+        try {
+          float offset = Float.parseFloat(value.trim());
+          if (!Float.isNaN(offset) && !Float.isInfinite(offset)) {
+            elevations [i] = bottom + offset;
+          }
+        } catch (NumberFormatException ex) {
+          // The bottom or the top of the piece
+        }
+      }
+    }
+    return elevations;
+  }
+
+  /**
+   * Returns <code>true</code> if a piece cuts the floors (or the ceilings) it passes.
+   * @param floors <code>true</code> for floors, <code>false</code> for ceilings
+   */
+  public static boolean isCutOutPart(HomePieceOfFurniture piece, boolean floors) {
+    String parts = piece.getProperty(CUT_OUT_PARTS_PROPERTY);
+    return parts == null || parts.trim().length() == 0
+        || parts.toLowerCase(java.util.Locale.ENGLISH).indexOf(floors ? "floor" : "ceiling") >= 0;
   }
 
   /**
@@ -730,14 +868,11 @@ public class Room3D extends Object3DBranch {
         if (piece instanceof HomeFurnitureGroup) {
           visibleStaircases.addAll(getVisibleStaircases(((HomeFurnitureGroup)piece).getFurniture(), roomPart, roomLevel, firstLevel));
         } else if (piece.getStaircaseCutOutShape() != null
-            && !"false".equalsIgnoreCase(piece.getStaircaseCutOutShape())
-            && ((roomPart == FLOOR_PART
-                    && piece.getGroundElevation() < roomLevel.getElevation()
-                    && piece.getGroundElevation() + piece.getHeight() >= roomLevel.getElevation() - (firstLevel ? 0 : roomLevel.getFloorThickness())
-                || roomPart == CEILING_PART
-                    && piece.getGroundElevation() < roomLevel.getElevation() + roomLevel.getHeight()
-                    && piece.getGroundElevation() + piece.getHeight() >= roomLevel.getElevation() + roomLevel.getHeight()))) {
-          visibleStaircases.add(piece);
+            && !"false".equalsIgnoreCase(piece.getStaircaseCutOutShape())) {
+          // Between the bottom and the top of the piece, or the heights its openings were given
+          if (getCutOutArea(piece, roomPart == FLOOR_PART, roomLevel, firstLevel) != null) {
+            visibleStaircases.add(piece);
+          }
         }
       }
     }

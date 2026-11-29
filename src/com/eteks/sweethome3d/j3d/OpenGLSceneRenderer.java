@@ -842,7 +842,7 @@ public class OpenGLSceneRenderer {
       for (Item item : entry.items) {
         if (item.pickable && item.owner != null
             && item.mesh.mode == GL.GL_TRIANGLES) {
-          double distance = getIntersectionDistance(item, ray, closestDistance);
+          double distance = getIntersectionDistance(item, ray, closestDistance, false);
           if (distance < closestDistance) {
             closestDistance = distance;
             closestObject = item.owner;
@@ -899,52 +899,190 @@ public class OpenGLSceneRenderer {
   }
 
   /**
+   * Places the camera of the last image elsewhere without drawing the scene again:
+   * {@link #pickShape(int, int) pickShape} then tells what an image of the given size would show at its
+   * pixels from there. The shapes are the ones of the last frame prepared.
+   */
+  public void prepareImageView(Transform3D cameraTransform, double fieldOfView,
+                               double frontClipDistance, double backClipDistance, int width, int height) {
+    // Only the camera changes: the shapes are the ones of the last frame prepared
+    Frame frame = new Frame();
+    Transform3D view = new Transform3D(cameraTransform);
+    view.invert();
+    view.get(frame.viewMatrix);
+    double aspect = height > 0 ? (double)width / height : 1;
+    double halfWidth = Math.tan(fieldOfView / 2) * frontClipDistance;
+    double halfHeight = halfWidth / aspect;
+    double [] projectionMatrix = new double [16];
+    setFrustum(projectionMatrix, -halfWidth, halfWidth, -halfHeight, halfHeight, frontClipDistance, backClipDistance);
+    this.lastImageView = new ViewState(frame.viewMatrix, projectionMatrix, width, height);
+  }
+
+  /**
    * Returns the shape made of triangles which is the closest to the camera at the pixel (x, y)
    * of the last image, whether it can be picked with the mouse or not, or <code>null</code>
    * if there's none. A shape seen through, like the glass of a window, is the one returned.
+   * The faces that aren't drawn from the side of the camera, as the back of a ceiling drawn from
+   * under it only, are passed through as in the image.
    */
   public PickedShape pickShape(int x, int y) {
-    double [] ray = getPixelRay(this.lastImageView, x, y);
-    if (ray == null) {
-      return null;
-    }
-    Item closestItem = null;
-    double closestDistance = Double.POSITIVE_INFINITY;
+    return pickShapes(java.util.Collections.singletonList(new int [] {x, y})).get(0);
+  }
+
+  // The shapes of the last pixels identified sorted in a tree, kept while they don't change
+  private Item []     pickedItems;
+  private double [][] pickedCenters;
+  private PickTree    pickedItemsTree;
+
+  /**
+   * Returns for each of the given pixels (x, y) of the last image what {@link #pickShape(int, int) pickShape}
+   * returns for it, <code>null</code> included. The shapes of the scene are sorted once for all the
+   * pixels, so each one is compared with the few shapes along its ray: identifying thousands of
+   * pixels of a large home takes a moment rather than minutes.
+   */
+  public List<PickedShape> pickShapes(List<int []> pixels) {
+    List<PickedShape> shapes = new ArrayList<PickedShape>(pixels.size());
+    ViewState view = this.lastImageView;
+    // The shapes made of triangles, with their sphere in the scene
+    List<Item> items = new ArrayList<Item>();
     for (ObjectEntry entry : this.objects.values()) {
       for (Item item : entry.items) {
         if (item.mesh.mode == GL.GL_TRIANGLES) {
-          double distance = getIntersectionDistance(item, ray, closestDistance);
-          if (distance < closestDistance) {
-            closestDistance = distance;
-            closestItem = item;
+          if (item.radius < 0) {
+            if (!item.mesh.boundsKnown) {
+              item.mesh.getPositions();
+            }
+            if (item.mesh.boundsKnown) {
+              updateBounds(item);
+            }
+          }
+          if (item.radius >= 0 && item.center != null) {
+            items.add(item);
           }
         }
       }
     }
-    if (closestItem == null) {
-      return null;
+    Item [] itemsArray = items.toArray(new Item [items.size()]);
+    PickTree tree = this.pickedItemsTree;
+    boolean sameItems = tree != null && this.pickedItems != null && this.pickedItems.length == itemsArray.length;
+    for (int i = 0; sameItems && i < itemsArray.length; i++) {
+      // A shape that moved got a new center
+      sameItems = this.pickedItems [i] == itemsArray [i] && this.pickedCenters [i] == itemsArray [i].center;
     }
-    return new PickedShape(closestItem.owner, closestItem.shape,
-        new double [] {ray [0] + ray [3] * closestDistance, ray [1] + ray [4] * closestDistance,
-                       ray [2] + ray [5] * closestDistance}, closestDistance);
+    if (!sameItems) {
+      float [] boxes = new float [itemsArray.length * 6];
+      for (int i = 0; i < itemsArray.length; i++) {
+        Item item = itemsArray [i];
+        for (int axis = 0; axis < 3; axis++) {
+          boxes [i * 6 + axis] = (float)(item.center [axis] - item.radius);
+          boxes [i * 6 + 3 + axis] = (float)(item.center [axis] + item.radius);
+        }
+      }
+      tree = itemsArray.length > 0 ? new PickTree(boxes) : null;
+      this.pickedItems = itemsArray;
+      this.pickedCenters = new double [itemsArray.length][];
+      for (int i = 0; i < itemsArray.length; i++) {
+        this.pickedCenters [i] = itemsArray [i].center;
+      }
+      this.pickedItemsTree = tree;
+    }
+    int [] stack = new int [64];
+    for (int [] pixel : pixels) {
+      double [] ray = view != null ? getPixelRay(view, pixel [0], pixel [1]) : null;
+      if (ray == null || tree == null) {
+        shapes.add(null);
+        continue;
+      }
+      Item closestItem = null;
+      double closestDistance = Double.POSITIVE_INFINITY;
+      int stackSize = 0;
+      stack [stackSize++] = 0;
+      while (stackSize > 0) {
+        int node = stack [--stackSize];
+        double enterNode = 0;
+        double exitNode = closestDistance;
+        boolean missed = false;
+        for (int axis = 0; axis < 3 && !missed; axis++) {
+          double lower = tree.bounds [node * 6 + axis] - 1E-3;
+          double upper = tree.bounds [node * 6 + 3 + axis] + 1E-3;
+          double slope = ray [3 + axis];
+          if (slope > -1E-12 && slope < 1E-12) {
+            missed = ray [axis] < lower || ray [axis] > upper;
+          } else {
+            double t1 = (lower - ray [axis]) / slope;
+            double t2 = (upper - ray [axis]) / slope;
+            enterNode = Math.max(enterNode, Math.min(t1, t2));
+            exitNode = Math.min(exitNode, Math.max(t1, t2));
+            missed = enterNode > exitNode;
+          }
+        }
+        if (missed) {
+          continue;
+        }
+        int child = tree.children [node];
+        if (child < 0) {
+          for (int k = tree.starts [node], end = k + tree.counts [node]; k < end; k++) {
+            Item item = itemsArray [tree.triangles [k]];
+            double distance = getIntersectionDistance(item, ray, closestDistance, true);
+            if (distance < closestDistance) {
+              closestDistance = distance;
+              closestItem = item;
+            }
+          }
+        } else if (stackSize + 2 <= stack.length) {
+          stack [stackSize++] = child;
+          stack [stackSize++] = child + 1;
+        }
+      }
+      shapes.add(closestItem == null ? null
+          : new PickedShape(closestItem.owner, closestItem.shape,
+              new double [] {ray [0] + ray [3] * closestDistance, ray [1] + ray [4] * closestDistance,
+                             ray [2] + ray [5] * closestDistance}, closestDistance));
+    }
+    return shapes;
   }
 
   /**
    * Returns the distance from the origin of <code>ray</code> to the closest
    * triangle of a shape it goes through, or infinity.
+   * @param drawnFacesOnly <code>true</code> to ignore the triangles that face culling doesn't draw
+   *          from the side the ray comes from
    */
-  private double getIntersectionDistance(Item item, double [] ray, double maxDistance) {
-    // Express the ray in the coordinates of the shape
-    Matrix4d matrix = new Matrix4d();
+  private double getIntersectionDistance(Item item, double [] ray, double maxDistance, boolean drawnFacesOnly) {
+    // The sphere around the shape in the scene first: most shapes are far from the ray
+    if (item.radius < 0 && item.mesh.boundsKnown) {
+      updateBounds(item);
+    }
+    if (item.radius >= 0 && item.center != null) {
+      double cx = item.center [0] - ray [0];
+      double cy = item.center [1] - ray [1];
+      double cz = item.center [2] - ray [2];
+      double along = cx * ray [3] + cy * ray [4] + cz * ray [5];
+      if (along + item.radius < 0 || along - item.radius > maxDistance
+          || cx * cx + cy * cy + cz * cz - along * along > item.radius * item.radius * 1.0001 + 1E-6) {
+        return Double.POSITIVE_INFINITY;
+      }
+    }
+    // Express the ray in the coordinates of the shape, with the inverse of its matrix kept from a ray to the next
     float [] m = item.matrix;
-    matrix.setRow(0, m [0], m [4], m [8], m [12]);
-    matrix.setRow(1, m [1], m [5], m [9], m [13]);
-    matrix.setRow(2, m [2], m [6], m [10], m [14]);
-    matrix.setRow(3, 0, 0, 0, 1);
-    Matrix4d inverse = new Matrix4d();
-    try {
-      inverse.invert(matrix);
-    } catch (RuntimeException ex) {
+    if (item.pickMatrix == null || !java.util.Arrays.equals(item.pickMatrix, m)) {
+      Matrix4d shapeMatrix = new Matrix4d();
+      shapeMatrix.setRow(0, m [0], m [4], m [8], m [12]);
+      shapeMatrix.setRow(1, m [1], m [5], m [9], m [13]);
+      shapeMatrix.setRow(2, m [2], m [6], m [10], m [14]);
+      shapeMatrix.setRow(3, 0, 0, 0, 1);
+      Matrix4d shapeInverse = new Matrix4d();
+      try {
+        shapeInverse.invert(shapeMatrix);
+      } catch (RuntimeException ex) {
+        shapeInverse = null;
+      }
+      item.pickMatrix = m.clone();
+      item.pickInverse = shapeInverse;
+      item.pickMirrored = shapeMatrix.determinant() < 0;
+    }
+    Matrix4d inverse = item.pickInverse;
+    if (inverse == null) {
       return Double.POSITIVE_INFINITY;
     }
     Point3d origin = new Point3d(ray [0], ray [1], ray [2]);
@@ -1006,43 +1144,221 @@ public class OpenGLSceneRenderer {
       }
     }
     double closest = maxDistance;
+    // The sign of the determinant of the triangles drawn: counter clockwise ones are front faces,
+    // and a mirrored shape shows its other side
+    double drawnSign = 0;
+    if (drawnFacesOnly && item.state != null && item.state.cullFace != PolygonAttributes.CULL_NONE) {
+      drawnSign = (item.state.cullFace == PolygonAttributes.CULL_BACK ? 1 : -1) * (item.pickMirrored ? -1 : 1);
+    }
     double ox = origin.x, oy = origin.y, oz = origin.z;
     double rx = direction.x, ry = direction.y, rz = direction.z;
-    for (int i = 0; i + 8 < positions.length; i += 9) {
-      double e1x = positions [i + 3] - positions [i];
-      double e1y = positions [i + 4] - positions [i + 1];
-      double e1z = positions [i + 5] - positions [i + 2];
-      double e2x = positions [i + 6] - positions [i];
-      double e2y = positions [i + 7] - positions [i + 1];
-      double e2z = positions [i + 8] - positions [i + 2];
-      double px = ry * e2z - rz * e2y;
-      double py = rz * e2x - rx * e2z;
-      double pz = rx * e2y - ry * e2x;
-      double determinant = e1x * px + e1y * py + e1z * pz;
-      if (determinant > -1E-12 && determinant < 1E-12) {
-        continue;
+    PickTree tree = mesh.getPickTree(positions);
+    if (tree == null) {
+      // A few triangles: all of them
+      for (int i = 0; i + 8 < positions.length; i += 9) {
+        closest = getTriangleDistance(positions, i, ox, oy, oz, rx, ry, rz, drawnSign, closest);
       }
-      double inverseDeterminant = 1 / determinant;
-      double tx = ox - positions [i];
-      double ty = oy - positions [i + 1];
-      double tz = oz - positions [i + 2];
-      double u = (tx * px + ty * py + tz * pz) * inverseDeterminant;
-      if (u < 0 || u > 1) {
-        continue;
-      }
-      double qx = ty * e1z - tz * e1y;
-      double qy = tz * e1x - tx * e1z;
-      double qz = tx * e1y - ty * e1x;
-      double v = (rx * qx + ry * qy + rz * qz) * inverseDeterminant;
-      if (v < 0 || u + v > 1) {
-        continue;
-      }
-      double distance = (e2x * qx + e2y * qy + e2z * qz) * inverseDeterminant;
-      if (distance > 0 && distance < closest) {
-        closest = distance;
+    } else {
+      // The boxes of the tree that the ray enters before the closest triangle found, then their triangles
+      int [] stack = new int [64];
+      int stackSize = 0;
+      stack [stackSize++] = 0;
+      double [] rayOrigin = {ox, oy, oz};
+      double [] rayDirection = {rx, ry, rz};
+      while (stackSize > 0) {
+        int node = stack [--stackSize];
+        double enterNode = 0;
+        double exitNode = closest;
+        boolean missed = false;
+        for (int axis = 0; axis < 3 && !missed; axis++) {
+          double lower = tree.bounds [node * 6 + axis] - 1E-4;
+          double upper = tree.bounds [node * 6 + 3 + axis] + 1E-4;
+          double slope = rayDirection [axis];
+          if (slope > -1E-12 && slope < 1E-12) {
+            missed = rayOrigin [axis] < lower || rayOrigin [axis] > upper;
+          } else {
+            double t1 = (lower - rayOrigin [axis]) / slope;
+            double t2 = (upper - rayOrigin [axis]) / slope;
+            enterNode = Math.max(enterNode, Math.min(t1, t2));
+            exitNode = Math.min(exitNode, Math.max(t1, t2));
+            missed = enterNode > exitNode;
+          }
+        }
+        if (missed) {
+          continue;
+        }
+        int child = tree.children [node];
+        if (child < 0) {
+          for (int k = tree.starts [node], end = k + tree.counts [node]; k < end; k++) {
+            closest = getTriangleDistance(positions, tree.triangles [k] * 9, ox, oy, oz, rx, ry, rz, drawnSign, closest);
+          }
+        } else if (stackSize + 2 <= stack.length) {
+          stack [stackSize++] = child;
+          stack [stackSize++] = child + 1;
+        }
       }
     }
     return closest < maxDistance ? closest : Double.POSITIVE_INFINITY;
+  }
+
+  /**
+   * Returns the distance along a ray to the triangle of a mesh that starts at the index <code>i</code> of its
+   * positions if the ray goes through it closer than <code>closest</code>, otherwise <code>closest</code>.
+   * @param drawnSign the sign of the determinant of the triangles that are drawn, or 0 for all of them
+   */
+  private static double getTriangleDistance(float [] positions, int i, double ox, double oy, double oz,
+                                            double rx, double ry, double rz, double drawnSign, double closest) {
+    double e1x = positions [i + 3] - positions [i];
+    double e1y = positions [i + 4] - positions [i + 1];
+    double e1z = positions [i + 5] - positions [i + 2];
+    double e2x = positions [i + 6] - positions [i];
+    double e2y = positions [i + 7] - positions [i + 1];
+    double e2z = positions [i + 8] - positions [i + 2];
+    double px = ry * e2z - rz * e2y;
+    double py = rz * e2x - rx * e2z;
+    double pz = rx * e2y - ry * e2x;
+    double determinant = e1x * px + e1y * py + e1z * pz;
+    if (determinant > -1E-12 && determinant < 1E-12 || determinant * drawnSign < 0) {
+      return closest;
+    }
+    double inverseDeterminant = 1 / determinant;
+    double tx = ox - positions [i];
+    double ty = oy - positions [i + 1];
+    double tz = oz - positions [i + 2];
+    double u = (tx * px + ty * py + tz * pz) * inverseDeterminant;
+    if (u < 0 || u > 1) {
+      return closest;
+    }
+    double qx = ty * e1z - tz * e1y;
+    double qy = tz * e1x - tx * e1z;
+    double qz = tx * e1y - ty * e1x;
+    double v = (rx * qx + ry * qy + rz * qz) * inverseDeterminant;
+    if (v < 0 || u + v > 1) {
+      return closest;
+    }
+    double distance = (e2x * qx + e2y * qy + e2z * qz) * inverseDeterminant;
+    return distance > 0 && distance < closest ? distance : closest;
+  }
+
+  /**
+   * The triangles of a mesh sorted in a tree of boxes, so a ray is tried against the few triangles
+   * of the boxes it goes through rather than against all of them.
+   */
+  static final class PickTree {
+    /** The least count of triangles of a mesh that gets a tree. */
+    static final int MIN_TRIANGLES = 48;
+    private static final int LEAF_TRIANGLES = 12;
+
+    /** The triangles of the mesh, or the elements of the tree, in the order of the leaves. */
+    final int []   triangles;
+    /** The lower then the upper corner of the box of each node. */
+    float []       bounds;
+    /** The first of the two children of each node, which follow each other, or -1 for a leaf. */
+    int []         children;
+    int []         starts;
+    int []         counts;
+    private int    nodeCount;
+
+    /**
+     * Creates the tree of the triangles of a mesh.
+     */
+    static PickTree createTriangleTree(float [] positions) {
+      int count = positions.length / 9;
+      float [] boxes = new float [count * 6];
+      for (int i = 0; i < count; i++) {
+        for (int axis = 0; axis < 3; axis++) {
+          float a = positions [i * 9 + axis];
+          float b = positions [i * 9 + 3 + axis];
+          float c = positions [i * 9 + 6 + axis];
+          boxes [i * 6 + axis] = Math.min(a, Math.min(b, c));
+          boxes [i * 6 + 3 + axis] = Math.max(a, Math.max(b, c));
+        }
+      }
+      return new PickTree(boxes);
+    }
+
+    /**
+     * Creates the tree of elements given by their boxes: the lower then the upper corner of each one.
+     */
+    PickTree(float [] boxes) {
+      int count = boxes.length / 6;
+      this.triangles = new int [count];
+      float [] centers = new float [count * 3];
+      for (int i = 0; i < count; i++) {
+        this.triangles [i] = i;
+        for (int axis = 0; axis < 3; axis++) {
+          centers [i * 3 + axis] = (boxes [i * 6 + axis] + boxes [i * 6 + 3 + axis]) / 2;
+        }
+      }
+      int capacity = Math.max(1, 2 * (count / (LEAF_TRIANGLES / 2) + 1));
+      this.bounds = new float [capacity * 6];
+      this.children = new int [capacity];
+      this.starts = new int [capacity];
+      this.counts = new int [capacity];
+      this.nodeCount = 1;
+      // Built without recursion: the nodes to split wait in a stack
+      int [] pending = new int [128];
+      int pendingSize = 0;
+      this.starts [0] = 0;
+      this.counts [0] = count;
+      pending [pendingSize++] = 0;
+      while (pendingSize > 0) {
+        int node = pending [--pendingSize];
+        int start = this.starts [node];
+        int nodeTriangles = this.counts [node];
+        float [] lower = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE};
+        float [] upper = {-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+        float [] lowerCenter = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE};
+        float [] upperCenter = {-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+        for (int k = start; k < start + nodeTriangles; k++) {
+          int triangle = this.triangles [k];
+          for (int axis = 0; axis < 3; axis++) {
+            lower [axis] = Math.min(lower [axis], boxes [triangle * 6 + axis]);
+            upper [axis] = Math.max(upper [axis], boxes [triangle * 6 + 3 + axis]);
+            lowerCenter [axis] = Math.min(lowerCenter [axis], centers [triangle * 3 + axis]);
+            upperCenter [axis] = Math.max(upperCenter [axis], centers [triangle * 3 + axis]);
+          }
+        }
+        for (int axis = 0; axis < 3; axis++) {
+          this.bounds [node * 6 + axis] = lower [axis];
+          this.bounds [node * 6 + 3 + axis] = upper [axis];
+        }
+        this.children [node] = -1;
+        int axis = upperCenter [0] - lowerCenter [0] >= upperCenter [1] - lowerCenter [1]
+            ? (upperCenter [0] - lowerCenter [0] >= upperCenter [2] - lowerCenter [2] ? 0 : 2)
+            : (upperCenter [1] - lowerCenter [1] >= upperCenter [2] - lowerCenter [2] ? 1 : 2);
+        if (nodeTriangles <= LEAF_TRIANGLES || !(upperCenter [axis] > lowerCenter [axis])
+            || this.nodeCount + 2 > this.children.length || pendingSize + 2 > pending.length) {
+          continue;
+        }
+        // The triangles whose center is under the middle of the box of the centers go first
+        float middle = (lowerCenter [axis] + upperCenter [axis]) / 2;
+        int left = start;
+        int right = start + nodeTriangles - 1;
+        while (left <= right) {
+          if (centers [this.triangles [left] * 3 + axis] < middle) {
+            left++;
+          } else {
+            int swapped = this.triangles [left];
+            this.triangles [left] = this.triangles [right];
+            this.triangles [right--] = swapped;
+          }
+        }
+        int leftCount = left - start;
+        if (leftCount == 0 || leftCount == nodeTriangles) {
+          continue;
+        }
+        int child = this.nodeCount;
+        this.nodeCount += 2;
+        this.children [node] = child;
+        this.starts [child] = start;
+        this.counts [child] = leftCount;
+        this.starts [child + 1] = left;
+        this.counts [child + 1] = nodeTriangles - leftCount;
+        pending [pendingSize++] = child;
+        pending [pendingSize++] = child + 1;
+      }
+    }
   }
 
   // ------------------------------------------------------------------
@@ -3310,6 +3626,10 @@ public class OpenGLSceneRenderer {
     private double [] center;
     private double    radius = -1;
     private double    viewDepth;
+    // The matrix the last ray was cast with, and its inverse
+    private float []  pickMatrix;
+    private Matrix4d  pickInverse;
+    private boolean   pickMirrored;
     private Object    pointLightsSource;
     private int []    pointLights;
 
@@ -3605,6 +3925,30 @@ public class OpenGLSceneRenderer {
     private float []   lower = {0, 0, 0};
     private float []   upper = {0, 0, 0};
     private SoftReference<float []> positions;
+    private SoftReference<PickTree> pickTree;
+    private int                     pickTreeSize = -1;
+
+    /**
+     * Returns the tree of the triangles of this mesh, or <code>null</code> if it has too few of them.
+     */
+    PickTree getPickTree(float [] positions) {
+      if (positions.length < PickTree.MIN_TRIANGLES * 9) {
+        return null;
+      }
+      synchronized (this.creationLock) {
+        PickTree tree = this.pickTree != null && this.pickTreeSize == positions.length ? this.pickTree.get() : null;
+        if (tree == null) {
+          try {
+            tree = PickTree.createTriangleTree(positions);
+          } catch (OutOfMemoryError ex) {
+            return null;
+          }
+          this.pickTree = new SoftReference<PickTree>(tree);
+          this.pickTreeSize = positions.length;
+        }
+        return tree;
+      }
+    }
 
     public Mesh(GeometryArray geometry, int order) {
       this.geometry = geometry;

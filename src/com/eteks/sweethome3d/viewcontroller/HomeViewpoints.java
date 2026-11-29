@@ -155,6 +155,14 @@ public class HomeViewpoints {
         camera.getFieldOfView(), camera == home.getTopCamera());
   }
 
+  /**
+   * Returns a description of the given camera.
+   */
+  public static String describe(Camera camera, boolean aerial) {
+    return describePose(camera.getX(), camera.getY(), camera.getZ(), camera.getYaw(), camera.getPitch(),
+        camera.getFieldOfView(), aerial);
+  }
+
   private static String describePose(float x, float y, float z, float yaw, float pitch,
                                      float fieldOfView, boolean aerial) {
     // An angle between 0 and 360 degrees

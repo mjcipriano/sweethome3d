@@ -146,7 +146,10 @@ are still applied.
 | `add_room` | A room from `points` `[[x,y],...]`, without walls. Options: `floor_color`, `"ceiling_visible":false`, `floor_offset` with `slab_thickness` (see [Slabs](#slabs-and-ground)) |
 | `add_wall` | One wall: `x1`,`y1`,`x2`,`y2`, `thickness`, `height` |
 | `modify_room` | Changes rooms: `name`, `points` (one room at a time), `ceiling_visible`, `floor_visible`, `area_visible`, `floor_offset`, `ceiling` and `flat_ceiling_at` (see [ceilings under a roof](#ceilings-under-a-roof)). The room may also be given by `"room":"<name>"` |
-| `modify_wall` | Changes walls: `height`, `height_at_end` (a sloped top; 0 levels it), `thickness`, `arc_extent` in degrees (0 straightens it), `top_color`, `x1`...`y2`, `baseboard`, `left_color` / `right_color` / `color`, `left_texture` / `right_texture` / `texture`. When one of its keys can't be applied, nothing is changed; a key it doesn't have is reported with the key or the command to use |
+| `modify_wall` | Changes walls: `height`, `height_at_end` (a sloped top; 0 levels it), `thickness`, `arc_extent` in degrees (0 straightens it), `top_color`, `x1`, `y1`, `x2`, `y2` (move its ends; an end moved away from the wall it was joined to isn't joined to it anymore, and the answer says so), `baseboard`, `left_color` / `right_color` / `color`, `left_texture` / `right_texture` / `texture`. When one of its keys can't be applied, nothing is changed; a key it doesn't have is reported with the key or the command to use |
+| `split_wall` | Cuts a wall in parts: `id`, then `at` (a point `[x,y]` or a list of points, each taken at the point of the wall the closest to it) or `at_distance` (cm from its start, a number or a list). Each part keeps the thickness, the colors, the textures, the finishes, the baseboards and the properties of the wall; a sloped top and the arc of a round wall are shared between the parts. The first part keeps the id and the wall joined at the start, the last one the wall joined at the end, and the parts are joined to each other. A door or a window over a cut stops the command, unless `"force":true`. One undo step |
+| `remove_wall_part` | Opens a wall between two points: `id`, `from` and `to` (points), or `from_distance` and `to_distance` (cm from its start). The parts left keep everything of the wall and their joins. A door or a window in the part removed stops the command, unless `"force":true`. `"under":"F28"` in place of the points opens the wall over the width of that door, window or piece, which may be on another level (a foundation wall that runs across a garage door); `margin` widens the opening on both sides. `"height":N` opens the wall up to N cm only and keeps what is above as a header, a piece as `add_header` builds, with the thickness and the color of the wall |
+| `join_walls` | Joins an end of a wall to another wall: `wall`, `end` (`start` or `end`), `to`, `to_end`. Without `to_end`, the end of `to` less than 20 cm away is taken, or `to` itself where the wall ends against its side. The end moves to the end of the other wall, unless `"move":false` |
 
 ```json
 {"action":"add_rectangular_room","name":"Kitchen","next_to":"Living room","side":"east","width":380,"depth":420}
@@ -169,6 +172,7 @@ removes it.
 | --- | --- |
 | `modify_room` | Also `"ceiling_height":N` (cm above the floor of the room; `"level"` puts it back at the top of the level), `"ceiling_level":"<level>"`, `ceiling_thickness`; `"ceiling":true` or `false` shows or hides the ceiling, as `ceiling_visible`; and `wall_color` or `wall_texture`, which paints every wall side that faces the room, the ones that had a finish too (`"only":"unpainted"` leaves those) |
 | `modify_level` | `height` with `"keep_wall_heights":false` gives the new height to the walls that were as tall as the level; the answer lists them |
+| `add_ceiling` | A ceiling that isn't the one of a room, over a place no room covers: `points`, `level`, `height` above the floor of the level (by default its top) or `match` (a room whose ceiling gives the height, the color, the texture and the thickness), `color`, `thickness`, `name`. It is saved as a room without floor, marked `com.eteks.sweethome3d.ceilingOnly`, listed apart from the rooms and left out of areas, `room_schedule` and `get_report` `"follow":["R13","R17"]` (or `true` with `match`) keeps its height equal to the one of the ceiling of the first of these rooms when a command changes it |
 | `open_to_above` | A two-story room in one step: `room`, `to_level`, `ceiling` (`level`, `follow_roof`, `none`), and `overlook` with `along` (`north`...), `railing` (a style of `add_railing` or a catalog name), `height`, `upper_wall` (`remove`, `low`). The levels without rooms (the one of a roof, of helpers) are ignored, the ceiling is the one of the rooms of `to_level` when they have a `ceiling_height`, and no wall is added along a side that walls of any level already close. The answer lists what is still inside the opened space |
 | `paint_rooms` | Gives each wall side the color or the texture of the room it faces: `rooms`, `level`, `"only":"unpainted\|all"`, `color` or `texture` for the rooms that have none |
 | `modify_wall` | Also `left_finish` / `right_finish`: up to 4 finishes from the floor up, each with `to` (a height, or `"roof"` to stop under a lower roof of any kind, named by `"roof":"F12"` if needed) and `color` or `texture`; `openings` replaces the openings of the wall |
@@ -195,12 +199,13 @@ on wall finishes, openings, headers and railings in the same guide.
 | Command | What it does |
 | --- | --- |
 | `add_level` | Adds a level above the others and selects it: `name`, `elevation`, `height` |
-| `select_level` | New items go to the selected level: `name` (a name or an id) |
+| `select_level` | New items go to the selected level: `name` (a name or an id; `level` is read too). A wrong key or name is answered with the key expected and the levels of the home |
 | `modify_level` | `new_name`, `elevation`, `height`, `floor_thickness`, `viewable`, `elevation_index` |
 | `delete_level` | Deletes an empty level, given by `name`, `id` or `ids` (several levels). One that isn't empty is refused with the list of what is on it, unless `"move_contents_to":"<level>"` or `"delete_contents":true` |
 | `merge_levels` | Moves everything `from` a level `into` another one and deletes it. Furniture keeps its height above the ground |
 | `move_to_level` | Moves furniture, walls or rooms to `level` |
 | `add_stairs` | Stairs from the selected level to the next one, which they cut open: `x`, `y`, `angle`, `width`, `shape` (`straight`, `L`, `U`, `spiral`), `turn` (`left`, `right`), `railing` (`true`, `"left"`, `"right"`). Options: `length`, `tread`, `rise`, `color` |
+| `set_cutout` | Sets the opening that stairs, or any piece, cut in the floors and the ceilings they pass, which is their whole footprint otherwise: `id`, then `rect` (`{"left":N,"right":N,"front":N,"back":N}`, distances in cm from the center of the piece as the plan shows it, each one the half of the piece by default and free to go beyond it), or `points` (an outline `[[right,front],...]` in cm from the center), or `plan_points` (an outline in the coordinates of the plan). `margins` grow or shrink each side of a rectangle or of the footprint, `offset` (`{"right":N,"front":N}`) moves the outline. `"mode":"footprint"` puts the whole footprint back, `"mode":"none"` stops the piece from cutting. The outline turns, moves, mirrors and stretches with the piece, and is saved as the cut-out shape every version of Sweet Home 3D reads. The answer and `describe_item` give the outline in the plan and the floors it opens `bottom` and `top`, in cm above the bottom of the piece, limit the heights between which it cuts (its bottom and its top otherwise; `null` puts them back): a top under the ceiling of a room open on two stories leaves that ceiling whole. `"cuts":["floors"]` or `["ceilings"]` cuts only those `"mode":"headroom"` computes the opening of stairs made by `add_stairs` from their steps: the part of the flights and landings where the underside of the floor above is less than `headroom` cm (203.2 by default, 6 ft 8 in) over a step; it is kept as an outline. `check_home` reports `stair_headroom` when steps have less than that under a floor left closed `"volumes":[{...},{...}]` gives the piece up to 8 openings, each with its own `rect`, `points` or `plan_points`, `bottom`, `top` and `cuts`: the floor opened over the upper flight only, and a wider well in the ceiling above. They are kept in the property `com.eteks.sweethome3d.cutVolumes`; a version that doesn't know it cuts all the outlines over the height of the piece `"cuts":["floors","ceilings","roofs"]` also cuts the outline as a hole in the roofs built by `add_roof` over it; that hole stays where it is when the piece moves |
 
 A level is designated by its id, or by its name when no other level has it: a
 name shared by several levels is refused, with their ids. Add the upper level
@@ -227,8 +232,9 @@ A piece can take several shapes, one at a time: see
 
 | Command | What it does |
 | --- | --- |
-| `add_state` | Gives a piece another state without changing what it shows: `id`, `name`, then `model` (a model file with the size options of `import_furniture`), or `hinges` and `rails` (a pose of its model), or nothing (a copy of the shape shown). `anchor` (`back`, `front`, `left`, `right`, `center`), `size`, `current_name`, `"switch":true` |
-| `set_state` | Puts pieces in one of their states, in one undo step: `ids`, `state` |
+| `add_state` | Gives a piece another state without changing what it shows: `id`, `name`, then `model` (a model file with the size options of `import_furniture`), or `hinges` and `rails` (a pose of its model), or nothing (a copy of the shape shown). `anchor` (`back`, `front`, `left`, `right`, `center`, with `top`, `middle` or `bottom` after a comma for the height: `back,top`), `size`, `current_name`, `"switch":true`. Where the state puts the piece: `offset` (`{"right":N,"front":N,"up":N}` in cm from the place of reference of the piece, or `left`, `back`, `down`), `angle` (degrees added), `pitch` and `roll` (degrees of tilt added); or a fixed place with `"position":"absolute"` and `x`, `y`, `angle`, `elevation`; `elevation` alone or `"absolute":["elevation"]` fixes only the height. `"from_current":true` keeps what the piece shows and where it is as the new state |
+| `modify_state` | Changes where a state puts the piece: `id`, `state`, and the keys `offset`, `angle`, `pitch`, `roll`, `elevation`, `x`, `y`, `position`, `absolute`, `anchor` of `add_state`. A piece in this state moves with it. `"reference":true` makes the place of this state the place of reference, without moving anything |
+| `set_state` | Puts pieces in one of their states, in one undo step: `ids`, `state`. The answer gives the size, the corners and, for a piece its states move, the elevation and the angle |
 | `rename_state` | `id`, `state`, `new_name` |
 | `remove_state` | `id`, `state` |
 | `set_joints` | Turns hinges and slides rails one by one: `ids`, `hinges` (`{"1":90,"seat1_back":25}`, degrees), `rails` (cm), `joint_names` (`{"seat1_back":"hinge_2"}`) |
@@ -320,6 +326,7 @@ its end.
 | `fit_walls_to_roof` | Gives the walls under a roof the height of its underside |
 | `headroom` | The height of the ceiling of the rooms under a roof |
 | `auto_roof` | A simple roof over the walls of the selected level, on a level named `Roof` above them (the older command) |
+| `convert_roof` | Makes a roof built by `auto_roof` a roof as `add_roof` builds them, with the same top |
 
 ```json
 {"action":"add_roof","level":"First floor",
@@ -342,6 +349,7 @@ its end.
 | `gutters`, `downspouts` | Gutters along the eaves, with their downspouts |
 | `gable_walls` | The walls the roof draws under its gables, on by default |
 | `thickness` | Thickness of the roof |
+| `holes` | Outlines cut through the roof, each as `[[x,y],[x,y],[x,y],...]`: the shaft of a skylight, the chase of a chimney. `modify_roof` replaces them, and `"holes":[]` removes them |
 
 How the shape is computed: the polygon is covered by convex parts - itself if
 it is convex, the largest rectangles in it if its corners are square. Over
@@ -455,6 +463,24 @@ beside it. `"force":true` fits it anyway. The answers of `modify_roof`,
 `add_dormer`, `modify_dormer` and `remove_dormer` name the walls left above
 the roof by the same rule.
 
+`fit_walls_to_roof` works on a roof built by `auto_roof` too. Such a roof is
+full from its base to its top, so the walls go up to 1 cm under that top. Its
+shape is read from its model, at the size, the place and the angle the piece
+has now.
+
+```json
+{"action":"convert_roof","roof":"F12"}
+{"action":"convert_roof","roof":"F12","thickness":20,"color":"#6B4A3A","gable_walls":false}
+```
+
+`convert_roof` makes a roof built by `auto_roof` a roof as `add_roof` builds
+them, which `modify_roof`, `add_dormer` and `set_gutters` change. Its top
+doesn't move. It gets the corners of the old roof as its points, without
+overhang nor gutters, and one edge per side: an eave with its pitch where the
+old roof sloped up, a gable elsewhere. It is `thickness` cm thick (15 by
+default) and open under its slopes, where the old one was full. It can be
+undone.
+
 ### Ceilings under a roof
 
 ```json
@@ -467,13 +493,25 @@ the roof by the same rule.
 under a roof built by `add_roof` a ceiling under its slopes, dormers
 included, in place of the flat one. `"flat_ceiling_at":N` levels it at N cm
 above the floor where the roof is higher: a cathedral ceiling with a flat
-middle. `"ceiling":"flat"` gives back the flat ceiling of the level. The
+middle. Where a wall of the room stops 60 cm or less under that ceiling, as a
+wall that slopes away under the roof of a dormer, the ceiling gets panels
+that close it down to the wall, so no slit shows the roof or the sky; run the
+command again after such a wall changes. `"ceiling":"flat"` gives back the flat ceiling of the level. The
 ceiling is a piece of the home named after the room; it is built again when
 the roof, its dormers or the room change, and isn't drawn in the plan.
 
-`headroom` reports, for the rooms given by `ids` or for every room under a
-roof, the lowest and the highest height of the ceiling and the floor area
-at least 213 cm (7 ft) high. `describe_item` on a room gives the same.
+`headroom` reports, for the rooms given by `ids` or for every room, the
+lowest and the highest height of the ceiling and the floor area at least
+213 cm (7 ft) high. `describe_item` on a room gives the same. A room that
+shows a ceiling of its own also gets what is over it: the least distance from
+that ceiling to the underside of a roof built by `add_roof`, with the place,
+and to the underside of the floor of a room above. A ceiling above the
+underside of a roof is one the roof comes through:
+
+```
+- R5 "Hallway": 250 cm high; its ceiling at 250 cm is 4.2 cm under the underside of the roof F12 where they are the closest, at (312, 905)
+- R4 "Bedroom": headroom from 202 to 240 cm, ...; its ceiling at 240 cm is 37 cm ABOVE the underside of the roof F3 where they are the closest, at (5, 595): the roof comes through that ceiling
+```
 
 In the plan, slabs and pieces made of parts are drawn seen from the top,
 whatever the preference for furniture icons. A roof is a thin dashed outline at its own level and at the
@@ -1959,7 +1997,7 @@ Limits to know:
 
 | Command | What it does |
 | --- | --- |
-| `set_camera` | Moves the camera of the user: a place (`x`, `y`, `height`, `look_at_x`, `look_at_y`, `mode` `visitor` or `aerial`), a `view` (`top`, `south`, `north_east`... of the home or of `ids`, or `inside` a room), or a stored `point_of_view` |
+| `set_camera` | Moves the camera of the user, with the keys of the `camera` of `get_3d_image` (which may be given as `"camera":{...}` too): a place `x`, `y`, `height` above the floor of a level or `z` above elevation 0; a point to look at `look_at_x`, `look_at_y`, which sets the yaw, and `look_at_height`, which sets the pitch; or `yaw` and `pitch` in degrees (positive pitch looks down); `fov` from 20 to 120; `mode` `visitor` or `aerial`. Heights are measured from `level` (a name or an id), by default the level with a room at x, y - the selected level first, then the closest one under it; `"select_level":true` selects that level too. What isn't given keeps its value. Otherwise a `view` (`top`, `south`, `north_east`... of the home or of `ids`, or `inside` a room), or a stored `point_of_view`, which comes back as it was stored. The answer gives the camera after the move (x, y, height, yaw, pitch, field of view, level), and reports a key that isn't one of these |
 | `store_point_of_view` | Keeps the camera under a `name` in **3D view > Go to point of view**. With `"camera":{"x","y","height","look_at_x","look_at_y","look_at_height"}` or a `view`, it stores that point of view without moving the camera of the user |
 
 The place of the virtual visitor is also where the VR walk-through and the
@@ -1970,7 +2008,7 @@ game mode start. Camera moves aren't undoable.
 | Command | What it does |
 | --- | --- |
 | `check_home` | Reports plan defects with ids: walls that don't meet, duplicates, rooms without door, doors out of walls, doors and windows above the underside of the roof, walls beyond a setback or a property line, furniture under the floor or out of rooms, heavy models |
-| `fix_home` | Repairs the defects marked fixable; `"types":["wall_gap"]` limits it |
+| `fix_home` | Repairs the defects marked fixable; `"types":["wall_gap"]` limits it (`"fix":"ceiling_gap"` is read too) |
 | `home_report` | Floor areas, wall lengths and surfaces, furniture counts and prices; roofs, slabs and the ground are listed apart |
 | `set_unit_prices` | `paint`, `flooring`, `ceiling`, `baseboard`, `currency`: the report then ends with a budget |
 | `export_elevation` | Writes a SVG elevation drawing: `side`, `path`, `section`. Roofs, slabs, pieces made of parts and the ground are drawn with their real shape, catalog furniture as boxes |
@@ -1997,7 +2035,26 @@ gutters inside a room (`roof_in_room`), walls drawn over each other
 (`overlapping_wall`), a door or a window that isn't lined up with its wall
 (`door_misaligned`), walls above the roof (`wall_above_roof`), a two-story
 room that walls don't close up to its ceiling (`open_two_story_room`), a
-ceiling above the roof (`ceiling_above_roof`, `roof_at_ceiling`) and the
+ceiling above the roof (`ceiling_above_roof`, `roof_at_ceiling`), a gap
+between ceilings that shows the roof (`ceiling_gap`, closed by `fix_home`
+with a ceiling as `add_ceiling` adds), a wall that stops a little under
+the ceilings beside it (`wall_below_ceiling`, raised by `fix_home`), a tall
+room partly under the floor of a room above (`floor_underside_visible`), a
+tree whose crown comes into a room (`plant_in_room`), the free end of a wall
+that stops short of the wall it runs to (`wall_end_unjoined`, lengthened by
+`fix_home`), an end joined to a wall that isn't there (`stale_join`), a wall
+top in the floor of a room above (`wall_top_in_floor`), a hidden floor over
+the rooms below (`floor_hidden_over_room`), a piece that hangs through a
+ceiling (`furniture_through_ceiling`) or comes through the floor of a deck
+(`under_floor_outdoors`), a railing over no floor (`railing_unsupported`), a
+door above the floors at its sides (`door_above_floor`), a room that stops
+short of a slanted wall (`room_wall_gap`), steps without headroom under a
+floor (`stair_headroom`), an opening that cuts nothing (`cutout_empty`),
+downspouts that stand off the walls (`downspout_off_wall`, built again by
+`fix_home`), a dormer whose floor stops short (`dormer_open_below`), a finish
+that crosses the line of a lower roof (`finish_band_crosses_roof`), a ceiling
+under a roof that leaves slits over low walls (`ceiling_wall_slit`, built
+again by `fix_home`) and the
 finishes of wall sides (`wall_outside_finish_indoors`,
 `wall_inside_finish_outdoors`, `wall_side_unpainted`). A porch, a deck or a
 yard counts as the outside; `modify_room` with `"outdoor":true` or `false`

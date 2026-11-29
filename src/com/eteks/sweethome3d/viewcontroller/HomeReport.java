@@ -66,7 +66,7 @@ public class HomeReport {
       double floor = 0;
       StringBuilder rooms = new StringBuilder();
       for (Room room : home.getRooms()) {
-        if (room.getLevel() == level) {
+        if (room.getLevel() == level && !HomeCeilingGaps.isCeilingOnly(room)) {
           double area = room.getArea() / 10000.;
           floor += area;
           rooms.append("    - ").append(room.getName() != null && room.getName().length() > 0 ? room.getName() : "room")

@@ -32,16 +32,16 @@ import java.util.Map;
  */
 public final class AssistantHelp {
   private static final String [][] GROUPS = {
-      {"Rooms and walls", "add_rectangular_room add_room_shape add_room add_wall modify_room modify_wall open_to_above"},
+      {"Rooms and walls", "add_rectangular_room add_room_shape add_room add_wall modify_room modify_wall split_wall remove_wall_part join_walls open_to_above add_ceiling"},
       {"Wall finishes, openings, headers and railings", "paint_rooms add_opening add_header add_soffit add_railing modify_railing"},
-      {"Levels and stairs", "add_level select_level modify_level delete_level merge_levels move_to_level add_stairs"},
+      {"Levels and stairs", "add_level select_level modify_level delete_level merge_levels move_to_level add_stairs set_cutout"},
       {"Furniture, doors and windows", "search_catalog add_furniture add_door_or_window modify_furniture replace_furniture duplicate "
           + "create_furniture modify_furniture_parts add_picture import_furniture add_to_catalog export_furniture_library "
           + "import_furniture_library furnish_room suggest_layout"},
       {"Changing items", "move rotate resize set_elevation set_visible rename delete select set_plan_visibility describe_item "
           + "reduce_detail restore_detail group align distribute mirror lock add_tags hide_layer"},
       {"Colors, textures and materials", "set_color set_texture apply_style import_texture list_materials set_material"},
-      {"Roofs", "add_roof add_dormer modify_dormer remove_dormer modify_roof set_gutters fit_walls_to_roof headroom auto_roof"},
+      {"Roofs", "add_roof add_dormer modify_dormer remove_dormer modify_roof set_gutters fit_walls_to_roof headroom auto_roof convert_roof"},
       {"Grading and terrain measures", "add_terrain_patch shift_terrain reseat_all modify_terrain_area terrain_areas add_pad flatten_area smooth_area add_berm grade_path extend_terrain "
           + "cut_fill_report contours spot_elevations slope_map site_report export_site trees_from_lidar"},
       {"Ground and site", "add_slab set_terrain set_site_defaults add_polyline add_property_line add_setback modify_polyline set_compass "
@@ -57,7 +57,7 @@ public final class AssistantHelp {
       {"3D models of the web", "find_model import_model set_model_token model_credits"},
       {"Trees and plants", "add_tree add_shrub add_trees import_trees update_trees relabel_trees grow_trees set_season set_plant_style forest_fill"},
       {"Labels, dimensions and plan", "add_label add_dimension auto_dimensions set_background_image"},
-      {"States of furniture and joints of models", "add_state set_state rename_state remove_state set_joints"},
+      {"States of furniture and joints of models", "add_state modify_state set_state rename_state remove_state set_joints"},
       {"Lights, sun, doors and camera", "set_light set_sun set_environment open_door set_camera store_point_of_view"},
       {"Checks, reports and schedules", "check_home fix_home home_report set_unit_prices export_elevation measure door_schedule "
           + "window_schedule room_schedule schedule export_schedule add_symbol add_symbols symbol_schedule list_symbols "

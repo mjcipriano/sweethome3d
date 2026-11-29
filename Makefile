@@ -13,7 +13,10 @@ RUN_LC_ALL ?= en_US.UTF-8
 USER_LANG ?= en
 USER_COUNTRY ?= US
 USER_VARIANT ?=
-JAVA_TEST_OPTS ?= $(JAVA_OPTS) \
+# The test suites run in one JVM that keeps about 1 GB alive by the end of the GUI suite:
+# the last -Xmx wins over the one of JAVA_OPTS
+TEST_HEAP ?= -Xmx2048m
+JAVA_TEST_OPTS ?= $(JAVA_OPTS) $(TEST_HEAP) \
   -Dcom.eteks.sweethome3d.assistantModelCache=false \
   --add-opens=java.base/java.util=ALL-UNNAMED \
   --add-exports=java.desktop/sun.awt=ALL-UNNAMED

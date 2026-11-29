@@ -139,7 +139,8 @@ public class AssistantRoofClipTest {
           for (int i = 1; i < fields.length; i++) {
             String index = fields [i].indexOf('/') >= 0 ? fields [i].substring(0, fields [i].indexOf('/')) : fields [i];
             float [] vertex = vertices.get(Integer.parseInt(index) - 1);
-            for (String key : new String [] {material, "all"}) {
+            // What is under 1 m, as the foot of a downspout, is kept apart too
+            for (String key : vertex [1] < 100 ? new String [] {material, "all", "low:" + material} : new String [] {material, "all"}) {
               float [] materialBounds = bounds.get(key);
               if (materialBounds == null) {
                 materialBounds = new float [] {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE,
@@ -329,6 +330,20 @@ public class AssistantRoofClipTest {
     assertEquals(-42, gutter [2], 0.01f);
     assertTrue(gutter [5] < 0);
     assertEquals(0, gutter [1], 0.01f);
+    // The downspout comes down against the north wall, past the corner of the roof, not in the air under its overhang
+    float [] foot = getModelBounds(roof).get("low:" + GUTTER_COLOR);
+    assertTrue("Against the wall: " + foot [2] + " to " + foot [5], foot [2] >= -14 && foot [5] <= 0);
+    assertTrue("Along the wall: " + foot [0] + " to " + foot [3], foot [0] >= 0 && foot [3] <= 1000);
+    // A roof built before that is reported, and built again by fix_home
+    assertEquals("2", roof.getProperty("assistantRoofBuild"));
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[downspout_off_wall]"));
+    roof.setProperty("assistantRoofBuild", null);
+    String check = run("{\"action\":\"check_home\"}");
+    assertTrue(check, check.contains("warning [downspout_off_wall] F1 \"Roof\" has downspouts placed at the start of each gutter"));
+    assertTrue(check, check.contains("with its overhang of 30 cm"));
+    String fix = run("{\"action\":\"fix_home\",\"types\":[\"downspout_off_wall\"]}");
+    assertEquals(fix, "2", roof.getProperty("assistantRoofBuild"));
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[downspout_off_wall]"));
 
     // Along every edge but the east one
     summary = run("{\"action\":\"set_gutters\",\"roof\":\"F1\",\"gutters\":true,\"downspouts\":false,"

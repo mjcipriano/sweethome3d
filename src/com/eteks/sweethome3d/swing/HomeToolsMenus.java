@@ -709,6 +709,230 @@ public class HomeToolsMenus {
       });
     deleteItem.setEnabled(current != null);
     menu.add(deleteItem);
+    JMenuItem placeItem = item(current != null ? "Place of the state \"" + current + "\"..." : "Place of the state...", new Runnable() {
+        public void run() {
+          HomeFurnitureStates.State stored = HomeFurnitureStates.getStoredState(piece, current);
+          if (stored == null) {
+            return;
+          }
+          float [] move = stored.move != null ? stored.move : new float [3];
+          JTextField rightField = new JTextField(formatNumber(move [0]), 6);
+          JTextField frontField = new JTextField(formatNumber(move [1]), 6);
+          JTextField upField = new JTextField(formatNumber(move [2]), 6);
+          JTextField angleField = new JTextField(formatNumber(stored.turn), 6);
+          JTextField pitchField = new JTextField(formatNumber(stored.pitch), 6);
+          JTextField rollField = new JTextField(formatNumber(stored.roll), 6);
+          boolean tiltable = piece.isHorizontallyRotatable();
+          pitchField.setEnabled(tiltable);
+          rollField.setEnabled(tiltable);
+          JPanel form = form(
+              new JLabel("<html>Where the piece is in the state \"" + current + "\", from its<br>place of reference "
+                  + "(its place in its first state):</html>"), new JLabel(),
+              "To its right (cm, negative to its left)", rightField,
+              "To its front (cm, negative to its back)", frontField,
+              "Up (cm, negative down)", upField,
+              "Turned by (degrees)", angleField,
+              "Pitch added (degrees)", pitchField,
+              "Roll added (degrees)", rollField,
+              new JLabel(stored.fixedPlace || stored.fixedElevation
+                  ? "<html>This state has a fixed place or elevation,<br>which this replaces.</html>" : ""), new JLabel());
+          while (confirm("State of furniture", form)) {
+            Map<String, Object> placeCommand = createStatePlaceCommand(getIds(pieces).get(0), current,
+                number(rightField, -100000, 100000), number(frontField, -100000, 100000), number(upField, -100000, 100000),
+                number(angleField, -3600, 3600), tiltable ? number(pitchField, -360, 360) : Double.valueOf(0),
+                tiltable ? number(rollField, -360, 360) : Double.valueOf(0), tiltable);
+            if (placeCommand == null) {
+              JOptionPane.showMessageDialog(SwingUtilities.getRootPane(parent), "Give a number in each field.");
+              continue;
+            }
+            String summary = runCommands(placeCommand);
+            if (summary.contains("Couldn't") || summary.contains("Ignored")) {
+              showMessage("State of furniture", summary);
+            }
+            break;
+          }
+        }
+      });
+    placeItem.setEnabled(current != null);
+    menu.add(placeItem);
+  }
+
+  private static String formatNumber(float value) {
+    return value == Math.round(value) ? String.valueOf(Math.round(value)) : String.valueOf(Math.round(value * 100) / 100f);
+  }
+
+  /**
+   * Returns the command that gives its place to a state of a piece, from its place of reference,
+   * or <code>null</code> if a number is missing.
+   */
+  static Map<String, Object> createStatePlaceCommand(String id, String state, Double right, Double front, Double up,
+                                                     Double angle, Double pitch, Double roll, boolean tiltable) {
+    if (right == null || front == null || up == null || angle == null || pitch == null || roll == null) {
+      return null;
+    }
+    Map<String, Object> offset = new LinkedHashMap<String, Object>();
+    offset.put("right", right);
+    offset.put("front", front);
+    offset.put("up", up);
+    Map<String, Object> placeCommand = command("modify_state", "id", id, "state", state, "position", "relative",
+        "offset", offset, "angle", angle);
+    if (tiltable) {
+      placeCommand.put("pitch", pitch);
+      placeCommand.put("roll", roll);
+    }
+    return placeCommand;
+  }
+
+  // ---- Openings of stairs ----
+
+  /**
+   * Returns the item that sets the opening that the selected staircase cuts in the floors above it.
+   */
+  public JMenuItem createCutOutItem() {
+    return item("Opening of stairs...", new Runnable() {
+        public void run() {
+          List<HomePieceOfFurniture> pieces = getSelected(HomePieceOfFurniture.class);
+          if (pieces.size() != 1 || pieces.get(0).isDoorOrWindow()
+              || pieces.get(0) instanceof com.eteks.sweethome3d.model.HomeFurnitureGroup) {
+            showMessage("Opening of stairs", "Select the staircase, or the piece that cuts the floors above it.");
+            return;
+          }
+          HomePieceOfFurniture piece = pieces.get(0);
+          // An outline drawn in the plan with the tools of rooms or of polylines, and selected with the piece
+          float [][] drawnOutline = null;
+          List<Room> selectedRooms = getSelected(Room.class);
+          List<Polyline> selectedPolylines = getSelected(Polyline.class);
+          if (selectedRooms.size() + selectedPolylines.size() == 1) {
+            drawnOutline = selectedRooms.size() == 1 ? selectedRooms.get(0).getPoints() : selectedPolylines.get(0).getPoints();
+            if (drawnOutline.length < 3) {
+              drawnOutline = null;
+            }
+          }
+          final float [][] planOutline = drawnOutline;
+          String [] choices = planOutline != null
+              ? new String [] {"Its whole footprint", "Over the steps that need headroom (stairs made by Add stairs)",
+                  "A rectangle from its center", "No opening",
+                  "The outline of the " + (selectedRooms.size() == 1 ? "room" : "line") + " selected with it"}
+              : new String [] {"Its whole footprint", "Over the steps that need headroom (stairs made by Add stairs)",
+                  "A rectangle from its center", "No opening"};
+          JComboBox shapeComboBox = new JComboBox(choices);
+          shapeComboBox.setSelectedIndex(planOutline != null ? 4 : piece.getStaircaseCutOutShape() == null ? 3 : 0);
+          JTextField leftField = new JTextField(formatNumber(piece.getWidth() / 2), 6);
+          JTextField rightField = new JTextField(formatNumber(piece.getWidth() / 2), 6);
+          JTextField frontField = new JTextField(formatNumber(piece.getDepth() / 2), 6);
+          JTextField backField = new JTextField(formatNumber(piece.getDepth() / 2), 6);
+          JTextField headroomField = new JTextField("203.2", 6);
+          JTextField bottomField = new JTextField(piece.getProperty(com.eteks.sweethome3d.j3d.Room3D.CUT_OUT_BOTTOM_PROPERTY) != null
+              ? piece.getProperty(com.eteks.sweethome3d.j3d.Room3D.CUT_OUT_BOTTOM_PROPERTY) : "", 6);
+          JTextField topField = new JTextField(piece.getProperty(com.eteks.sweethome3d.j3d.Room3D.CUT_OUT_TOP_PROPERTY) != null
+              ? piece.getProperty(com.eteks.sweethome3d.j3d.Room3D.CUT_OUT_TOP_PROPERTY) : "", 6);
+          String parts = piece.getProperty(com.eteks.sweethome3d.j3d.Room3D.CUT_OUT_PARTS_PROPERTY);
+          JCheckBox floorsCheckBox = new JCheckBox("Floors", parts == null || parts.indexOf("floor") >= 0);
+          JCheckBox ceilingsCheckBox = new JCheckBox("Ceilings", parts == null || parts.indexOf("ceiling") >= 0);
+          JPanel form = form(new JLabel("<html>Opening cut in the floors and the ceilings.<br>To draw it by hand, draw a room or a "
+                  + "closed line<br>in the plan and select it with the piece first.</html>"), shapeComboBox,
+              "Rectangle: to the left of the center (cm)", leftField,
+              "Rectangle: to its right (cm)", rightField,
+              "Rectangle: to its front (cm)", frontField,
+              "Rectangle: to its back (cm)", backField,
+              "Headroom over the steps (cm)", headroomField,
+              "Cuts from (cm above the bottom of the piece; empty = its bottom)", bottomField,
+              "Cuts up to (cm above its bottom; empty = its top)", topField,
+              floorsCheckBox, ceilingsCheckBox);
+          while (confirm("Opening of stairs", form)) {
+            String [] message = new String [1];
+            Map<String, Object> cutOutCommand = createCutOutCommand(getIds(pieces).get(0), shapeComboBox.getSelectedIndex(),
+                new String [] {leftField.getText(), rightField.getText(), frontField.getText(), backField.getText()},
+                headroomField.getText(), bottomField.getText(), topField.getText(),
+                floorsCheckBox.isSelected(), ceilingsCheckBox.isSelected(), message);
+            if (cutOutCommand != null && shapeComboBox.getSelectedIndex() == 4 && planOutline != null) {
+              cutOutCommand.remove("mode");
+              List<Object> planPoints = new ArrayList<Object>();
+              for (float [] point : planOutline) {
+                planPoints.add(Arrays.asList(new Object [] {Double.valueOf(point [0]), Double.valueOf(point [1])}));
+              }
+              cutOutCommand.put("plan_points", planPoints);
+            }
+            if (cutOutCommand == null) {
+              JOptionPane.showMessageDialog(SwingUtilities.getRootPane(parent), message [0]);
+              continue;
+            }
+            showMessage("Opening of stairs", runCommands(cutOutCommand));
+            break;
+          }
+        }
+      });
+  }
+
+  private static Double parseNumber(String text) {
+    try {
+      return Double.valueOf(text.trim().replace(',', '.'));
+    } catch (NumberFormatException ex) {
+      return null;
+    }
+  }
+
+  /**
+   * Returns the command that sets the opening of a piece, or <code>null</code> with the reason in <code>message [0]</code>.
+   * @param shape 0 for the footprint, 1 for the headroom over the steps, 2 for a rectangle, 3 for no opening
+   * @param sides the distances from the center to the left, the right, the front and the back of a rectangle
+   */
+  static Map<String, Object> createCutOutCommand(String id, int shape, String [] sides, String headroom, String bottom, String top,
+                                                 boolean floors, boolean ceilings, String [] message) {
+    Map<String, Object> cutOutCommand = command("set_cutout", "id", id);
+    if (shape == 3) {
+      cutOutCommand.put("mode", "none");
+      return cutOutCommand;
+    } else if (shape == 1) {
+      Double value = parseNumber(headroom);
+      if (value == null || value < 100 || value > 400) {
+        message [0] = "The headroom is a height from 100 to 400 cm.";
+        return null;
+      }
+      cutOutCommand.put("mode", "headroom");
+      cutOutCommand.put("headroom", value);
+    } else if (shape == 2) {
+      Map<String, Object> rect = new LinkedHashMap<String, Object>();
+      String [] names = {"left", "right", "front", "back"};
+      for (int i = 0; i < names.length; i++) {
+        Double value = parseNumber(sides [i]);
+        if (value == null || Math.abs(value) > 100000) {
+          message [0] = "Give the four distances of the rectangle in cm.";
+          return null;
+        }
+        rect.put(names [i], value);
+      }
+      cutOutCommand.put("rect", rect);
+    } else {
+      cutOutCommand.put("mode", "footprint");
+    }
+    String [] keys = {"bottom", "top"};
+    String [] texts = {bottom, top};
+    for (int i = 0; i < keys.length; i++) {
+      if (texts [i] == null || texts [i].trim().length() == 0) {
+        cutOutCommand.put(keys [i], null);
+      } else {
+        Double value = parseNumber(texts [i]);
+        if (value == null || Math.abs(value) > 5000) {
+          message [0] = "The heights between which the opening cuts are in cm above the bottom of the piece, or empty.";
+          return null;
+        }
+        cutOutCommand.put(keys [i], value);
+      }
+    }
+    if (!floors && !ceilings) {
+      message [0] = "Check floors, ceilings or both: \"No opening\" stops the piece from cutting anything.";
+      return null;
+    }
+    List<Object> cuts = new ArrayList<Object>();
+    if (floors) {
+      cuts.add("floors");
+    }
+    if (ceilings) {
+      cuts.add("ceilings");
+    }
+    cutOutCommand.put("cuts", cuts);
+    return cutOutCommand;
   }
 
   /**

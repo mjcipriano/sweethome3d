@@ -577,7 +577,10 @@ public class HomeDiagnosticsDefectsTest {
     Wall crossing = addWall(250, -200, 250, 200, 10, 250);
     report = this.executor.checkHome(options);
     assertTrue(report, report.contains("Items that cross another item ("));
-    assertTrue(report, report.contains(HomeItemIds.getId(sofa) + " \"Sofa\" is in the wall "));
+    // A piece with a part on each side of a wall is suspect, as walls that cross
+    assertTrue(report, report.contains("suspect: " + HomeItemIds.getId(sofa) + " \"Sofa\" passes through the wall "));
+    assertTrue(report, report.contains("suspect: " + HomeItemIds.getId(crossing) + " crosses "));
+    assertTrue(report, report.contains(" suspect (a piece through a wall"));
     assertTrue(report, report.contains(" \"Sofa\" stands in " + HomeItemIds.getId(sofa) + " \"Sofa\""));
     assertTrue(report, report.contains(HomeItemIds.getId(crossing) + " crosses "));
     assertTrue(report, report.contains("away from their ends"));
@@ -585,6 +588,17 @@ public class HomeDiagnosticsDefectsTest {
     report = this.executor.checkHome(Collections.<String, Object>emptyMap());
     assertTrue(report, report.contains("items cross another item: {\"crossings\":true} lists them level by level."));
     assertFalse(report, report.contains("Items that cross another item ("));
+    // With the suspect ones, which the pieces that stand in each other aren't
+    assertTrue(report, report.contains("Suspect among them:\n- "));
+    assertTrue(report, report.contains("- " + HomeItemIds.getId(sofa) + " \"Sofa\" passes through the wall "));
+    assertFalse(report, report.contains("stands in"));
+    // A shelf set in a wall from one side isn't suspect
+    sofa.setDepth(16);
+    sofa.setY(-2);
+    this.home.deleteWall(crossing);
+    report = this.executor.checkHome(options);
+    assertTrue(report, report.contains(HomeItemIds.getId(sofa) + " \"Sofa\" is in the wall "));
+    assertFalse(report, report.contains("suspect: " + HomeItemIds.getId(sofa)));
     // And through the command
     String summary = run("{\"action\":\"check_home\",\"crossings\":true}");
     assertTrue(summary, summary.contains("Items that cross another item ("));

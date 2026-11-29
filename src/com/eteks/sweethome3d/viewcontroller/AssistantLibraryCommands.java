@@ -527,6 +527,17 @@ class AssistantLibraryCommands {
         }
         if (piece.getStaircaseCutOutShape() != null) {
           catalog.setProperty("staircaseCutOutShape#" + index, piece.getStaircaseCutOutShape());
+          if (piece instanceof HomePieceOfFurniture) {
+            // The heights between which it cuts, what it cuts and its volumes, read by the versions that know them
+            for (String cutOutProperty : new String [] {AssistantCutOutCommands.CUT_OUT_BOTTOM_PROPERTY,
+                     AssistantCutOutCommands.CUT_OUT_TOP_PROPERTY, AssistantCutOutCommands.CUT_OUT_PARTS_PROPERTY,
+                     AssistantCutOutCommands.CUT_OUT_VOLUMES_PROPERTY}) {
+              String cutOutValue = ((HomePieceOfFurniture)piece).getProperty(cutOutProperty);
+              if (cutOutValue != null) {
+                catalog.setProperty(cutOutProperty + "#" + index, cutOutValue);
+              }
+            }
+          }
         }
         float [][] rotation = piece.getModelRotation();
         if (rotation != null && rotation.length == 3) {

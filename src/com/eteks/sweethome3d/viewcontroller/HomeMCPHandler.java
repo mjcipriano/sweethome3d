@@ -115,6 +115,18 @@ public class HomeMCPHandler {
     Image3D get3DImage(Image3DRequest request);
 
     /**
+     * Returns what pictures of the home seen from several places, with every level, would show at
+     * the pixels given for each place, in the same order. The scene is built once for all the places
+     * and only its first picture is drawn, so hundreds of views of a large home take seconds.
+     * @return <code>null</code> if this provider can't: each picture is asked with
+     *         {@link #get3DImage(Image3DRequest) get3DImage} then
+     */
+    default List<List<IdentifiedItem>> identifyViews(List<HomeViewpoints.Pose> poses, Level level,
+                                                     int width, int height, List<List<int []>> pixels) {
+      return null;
+    }
+
+    /**
      * Returns a PNG image of the icon of the piece of the furniture catalog, or of the texture,
      * with the given name, or <code>null</code> if it doesn't exist.
      */
@@ -1354,13 +1366,15 @@ public class HomeMCPHandler {
         "A short list of the items matching every criterion given, as in apply_commands: "
         + "{\"level\":\"<name or L#>\",\"tag\":\"<tag>\",\"name\":\"<text, or Pine|Oak>\","
         + "\"type\":\"furniture|doors_and_windows|lights|stairs|groups|all_furniture|walls|rooms|polylines\","
-        + "\"bbox\":[x1,y1,x2,y2]} (bbox in cm: what is inside that box). Also \"name_regex\":\"^Pine \\\\d+$\" (a regular expression, "
+        + "\"bbox\":[x1,y1,x2,y2]} (bbox in cm: what is inside that box, or what it touches with \"bbox_mode\":\"intersects\"; "
+        + "\"at\":[x,y] gives what stands at a point). Also \"name_regex\":\"^Pine \\\\d+$\" (a regular expression, "
         + "whatever the case) and \"created_by\":\"agent|user\" (what commands created, or what was drawn by hand). "
         + "One line per item, up to 500; \"offset\" and \"limit\" read a longer list in pages");
     homeProperties.put("where", whereProperty);
     Map<String, Object> fieldsProperty = property("array",
         "With or without where: one short line per item with only these fields, among name, position, size, level, "
-        + "elevation, angle, tags, type, area, points, color (default: name, position, size, level). The id is always given");
+        + "elevation, angle, tags, type, area, points, color (default: name, position, size, level); "
+        + AssistantCommandExecutor.WALL_AND_ROOM_FIELDS + ". The id is always given");
     fieldsProperty.put("items", property("string", "A field"));
     homeProperties.put("fields", fieldsProperty);
     homeProperties.put("offset", property("number", "With where or fields: skips this number of items, to read a long list in pages"));
@@ -1414,6 +1428,24 @@ public class HomeMCPHandler {
     checkProperties.put("states", enumProperty(
         "\"all\" also checks the states of furniture other than the ones shown (see add_state): a state that would cross a wall "
         + "or another piece is listed, as a recliner whose footrest would hit a table", "all"));
+    checkProperties.put("visual", property("boolean",
+        "true also looks at the home in pictures, as a visitor would: each room indoors is drawn from inside, around, up and down, "
+        + "and the home from above and from its sides, and a grid of pixels of each picture is identified. Reported: the sky seen looking up from a "
+        + "room that has a ceiling, a roof or the ground seen from such a room, the underside of the floor of a room above, a room "
+        + "below seen through the floor, the branches of a plant outside in a room, a room seen from above the home, the side of a "
+        + "wall that faces a room seen from outside. "
+        + "Nothing is drawn: the views are only looked at, in a few seconds for a large home"));
+    checkProperties.put("quality", enumProperty("With visual: how closely the views are looked at. fast identifies 48 pixels of "
+        + "each view of a room and 3072 of each view from outside; normal (default) 192 and 6912; high 768 and 19200, from "
+        + "five places of each room rather than one, which takes longer and finds thinner slots", "fast", "normal", "high"));
+    Map<String, Object> sweepRoomsProperty = property("array", "With visual: only these rooms, by id");
+    sweepRoomsProperty.put("items", property("string", "The id of a room"));
+    checkProperties.put("rooms", sweepRoomsProperty);
+    Map<String, Object> sweepLevelsProperty = property("array", "With visual: only the rooms of these levels, by name or id");
+    sweepLevelsProperty.put("items", property("string", "The name or the id of a level"));
+    checkProperties.put("levels", sweepLevelsProperty);
+    checkProperties.put("exterior", property("boolean", "With visual: false leaves out the views of the home from above and from its sides"));
+    checkProperties.put("budget", property("number", "With visual: the largest count of views (1500 by default, 6000 at most; 6 for each place of a room)"));
     tools.add(tool("check_home", "Check home",
         "Looks for defects in the plan: walls that end close to each other without being joined, "
         + "duplicated or empty items, doors and windows that aren't in a wall, furniture under the "
@@ -1454,8 +1486,10 @@ public class HomeMCPHandler {
     imageProperties.put("max_size", property("number", "Largest side of the image in pixels (default 1000, at most 2000)"));
     Map<String, Object> layersProperty = property("array", "Drawn over this picture only: slope (the ground colored by its slope), "
         + "contours (contour lines every contour_interval cm), trees (the crowns of the generated trees with their species), "
-        + "fences (the fences colored by style). Lot lines, setbacks, photos and the basemap are a part of the plan itself");
-    layersProperty.put("items", property("string", "slope, contours, trees or fences"));
+        + "fences (the fences colored by style), ceilings (the rooms of the level colored and labeled by the height of their "
+        + "ceiling, and the gaps between ceilings in red), openings (the outline of what stairs and other pieces cut in the floors, "
+        + "with the id of the piece). Lot lines, setbacks, photos and the basemap are a part of the plan itself");
+    layersProperty.put("items", property("string", "slope, contours, trees, fences, ceilings or openings"));
     imageProperties.put("layers", layersProperty);
     imageProperties.put("contour_interval", property("number", "With the layer contours: the height between two lines in cm"));
     imageProperties.put("legend", property("boolean", "true draws what the colors of the layers mean"));
@@ -1499,7 +1533,8 @@ public class HomeMCPHandler {
         "Instead of view: the name of a point of view stored in the home (see get_3d_info)"));
     image3DProperties.put("camera", property("object",
         "Instead of view: a camera for this picture only, in centimeters: {\"x\":N,\"y\":N,\"height\":N,"
-        + "\"look_at_x\":N,\"look_at_y\":N,\"look_at_height\":N}; heights are above the floor of the level. "
+        + "\"look_at_x\":N,\"look_at_y\":N,\"look_at_height\":N}; heights are above the floor of the level, "
+        + "and \"z\" or \"look_at_z\" give them from the elevation 0 instead. "
         + "Or its place and its angles: {\"x\":N,\"y\":N,\"z\":N,\"yaw\":N,\"pitch\":N,\"fov\":N} in degrees, yaw 0 looking down "
         + "the plan and 180 up the plan, pitch positive looking down, z from the elevation 0"));
     Map<String, Object> tagsProperty = property("array", "Leaves out of this picture the furniture with one of these tags, "
@@ -1562,6 +1597,9 @@ public class HomeMCPHandler {
     image3DProperties.put("store_as", property("string",
         "Name under which the view of this picture is kept in the points of view of the home, to draw the same view "
         + "again after changes with point_of_view (before / after pictures). Needs the permission to change things"));
+    image3DProperties.put("apply", property("boolean",
+        "true to move the camera of the 3D view of the user to the view of this picture too, once it is drawn "
+        + "(the set_camera command takes the same \"camera\" otherwise). Needs the permission to change things"));
     image3DProperties.put("compare_with", property("string",
         "Absolute path of a photo (PNG or JPEG): the picture returned shows the home at the left and the photo at the right, "
         + "to check roof lines and heights against it"));
@@ -1636,7 +1674,7 @@ public class HomeMCPHandler {
     sunImageProperties.put("false_colors", falseColorsProperty);
     for (Map.Entry<String, Object> imageProperty : image3DProperties.entrySet()) {
       String propertyName = imageProperty.getKey();
-      if (!"store_as".equals(propertyName) && !propertyName.startsWith("compare_")) {
+      if (!"store_as".equals(propertyName) && !"apply".equals(propertyName) && !propertyName.startsWith("compare_")) {
         sunImageProperties.put(propertyName, imageProperty.getValue());
       }
     }
@@ -2023,7 +2061,13 @@ public class HomeMCPHandler {
       return toolResult("Textures: " + this.commandExecutor.searchTextures((String)query, MAX_SEARCH_RESULTS), false);
     } else if ("check_home".equals(name)) {
       this.commandExecutor.snapshotDescribedItems();
-      return toolResult(this.commandExecutor.checkHome(arguments), false);
+      String check = this.commandExecutor.checkHome(arguments);
+      if (Boolean.TRUE.equals(arguments.get("visual"))) {
+        // What shows in pictures of the home, that its plan doesn't tell
+        HomeItemIds.ensureIds(this.home);
+        check += "\n" + HomeVisualSweep.sweep(this.home, this.detached ? null : this.imageProvider, arguments);
+      }
+      return toolResult(check, false);
     } else if ("get_report".equals(name)) {
       return toolResult(this.commandExecutor.reportHome(), false);
     } else if ("get_notes".equals(name)) {
@@ -2339,7 +2383,8 @@ public class HomeMCPHandler {
         overlayText = " The layers can't be drawn here.";
       } else {
         List<String> legend = new ArrayList<String>();
-        byte [] painted = painter.paint(image, getPlanOverlay(arguments, layers, area, size, legend));
+        byte [] painted = painter.paint(image, getPlanOverlay(arguments, layers, area, size, legend,
+            level != null ? level : this.home.getSelectedLevel()));
         if (painted != null) {
           image = painted;
           overlayText = " Drawn over it, in this picture only: " + (legend.isEmpty() ? "the marks asked" : legend) + ".";
@@ -2362,7 +2407,8 @@ public class HomeMCPHandler {
    * Returns the shapes of the layers asked for a picture of the plan, in pixels.
    * @param legend filled with what the layers show
    */
-  private List<Object []> getPlanOverlay(Map<String, Object> arguments, List<String> layers, float [] area, int [] size, List<String> legend) {
+  private List<Object []> getPlanOverlay(Map<String, Object> arguments, List<String> layers, float [] area, int [] size,
+                                         List<String> legend, Level drawnLevel) {
     List<Object []> shapes = new ArrayList<Object []>();
     final float scale = size [0] / area [2];
     final float left = area [0];
@@ -2498,6 +2544,106 @@ public class HomeMCPHandler {
       }
       legend.add("the fences by style");
     }
+    if (layers.contains("ceilings")) {
+      // The rooms of the level by the height of their ceiling, and the gaps between ceilings in red
+      int [] palette = {0x6FA8DC, 0x93C47D, 0xFFD966, 0xF6B26B, 0xC27BA0, 0x76A5AF, 0xB4A7D6, 0xE69138};
+      Map<String, Integer> heightColors = new LinkedHashMap<String, Integer>();
+      int open = 0;
+      for (Room room : this.home.getRooms()) {
+        if (room.getLevel() != drawnLevel || room.getPointCount() < 3) {
+          continue;
+        }
+        double elevation = HomeCeilingGaps.getOwnCeilingElevation(this.home, room);
+        float [][] points = room.getPoints();
+        float [] polygon = new float [points.length * 2];
+        for (int i = 0; i < points.length; i++) {
+          polygon [i * 2] = (points [i][0] - left) * scale;
+          polygon [i * 2 + 1] = (points [i][1] - top) * scale;
+        }
+        String label;
+        int color;
+        if (Double.isNaN(elevation)) {
+          // No ceiling of its own: the roof, a ceiling that follows it, or the sky
+          label = room.getProperty(AssistantShapeCommands.ROOM_CEILING_PROPERTY) != null ? "roof" : "open";
+          color = 0x909090;
+          open++;
+        } else {
+          label = AssistantStructureCommands.format((float)(Math.round((elevation - HomeDefects.getElevation(room.getLevel())) * 10) / 10.));
+          if (!heightColors.containsKey(label)) {
+            heightColors.put(label, Integer.valueOf(palette [heightColors.size() % palette.length]));
+          }
+          color = heightColors.get(label).intValue();
+        }
+        shapes.add(new Object [] {"polygon", polygon, Integer.valueOf(0x80000000 | color), Integer.valueOf(0xFF000000 | color),
+            Float.valueOf(1f), null});
+        shapes.add(new Object [] {"text", new float [] {(room.getXCenter() - left) * scale, (room.getYCenter() - top) * scale},
+            null, Integer.valueOf(0xFF202020), null, HomeCeilingGaps.isCeilingOnly(room) ? label + " (no room)" : label});
+      }
+      for (Map.Entry<String, Integer> entry : heightColors.entrySet()) {
+        legendEntries.add(new Object [] {Integer.valueOf(0xC0000000 | entry.getValue()), "ceiling at " + entry.getKey() + " cm"});
+      }
+      if (open > 0) {
+        legendEntries.add(new Object [] {Integer.valueOf(0xC0909090), "no ceiling of its own"});
+      }
+      int gapCount = 0;
+      for (HomeCeilingGaps.Gap gap : HomeCeilingGaps.find(this.home, this.home.getFurniture(),
+               new ArrayList<Wall>(this.home.getWalls()), this.home.getRooms())) {
+        if (gap.level != drawnLevel || gap.points == null || gap.points.length < 3) {
+          continue;
+        }
+        float [] polygon = new float [gap.points.length * 2];
+        for (int i = 0; i < gap.points.length; i++) {
+          polygon [i * 2] = (gap.points [i][0] - left) * scale;
+          polygon [i * 2 + 1] = (gap.points [i][1] - top) * scale;
+        }
+        shapes.add(new Object [] {"polygon", polygon, Integer.valueOf(0xC0E00000), Integer.valueOf(0xFFE00000), Float.valueOf(2f), null});
+        gapCount++;
+      }
+      if (gapCount > 0) {
+        legendEntries.add(new Object [] {Integer.valueOf(0xC0E00000), "gap between ceilings"});
+      }
+      legend.add("the ceilings of " + (drawnLevel != null ? "\"" + drawnLevel.getName() + "\"" : "the home")
+          + " by height above the floor (" + heightColors.size() + (heightColors.size() == 1 ? " height" : " heights")
+          + (open > 0 ? ", " + open + (open == 1 ? " room" : " rooms") + " without a ceiling of its own" : "") + "), "
+          + (gapCount == 0 ? "no gap between them" : gapCount + (gapCount == 1 ? " gap" : " gaps") + " between them in red"));
+    }
+    if (layers.contains("openings")) {
+      // The openings that stairs and other pieces cut in the floor of the level drawn, and in the floors above
+      int count = 0;
+      for (HomePieceOfFurniture piece : this.home.getFurniture()) {
+        float [][] outline = piece.isVisible() && piece.getStaircaseCutOutShape() != null
+            ? AssistantCutOutCommands.getPlanOutline(piece) : null;
+        if (outline == null || piece.getLevel() != null && !piece.getLevel().isViewable()) {
+          continue;
+        }
+        float [] elevations = AssistantCutOutCommands.getElevations(piece);
+        // Drawn at the level of the piece and at the levels whose floor it reaches
+        boolean drawn = piece.getLevel() == drawnLevel;
+        if (!drawn && drawnLevel != null) {
+          drawn = elevations [0] < drawnLevel.getElevation()
+              && elevations [1] >= drawnLevel.getElevation() - drawnLevel.getFloorThickness();
+        }
+        if (!drawn) {
+          continue;
+        }
+        float [] polygon = new float [outline.length * 2];
+        float centerX = 0;
+        float centerY = 0;
+        for (int i = 0; i < outline.length; i++) {
+          polygon [i * 2] = (outline [i][0] - left) * scale;
+          polygon [i * 2 + 1] = (outline [i][1] - top) * scale;
+          centerX += polygon [i * 2] / outline.length;
+          centerY += polygon [i * 2 + 1] / outline.length;
+        }
+        shapes.add(new Object [] {"polygon", polygon, Integer.valueOf(0x403D85C6), Integer.valueOf(0xFF3D85C6), Float.valueOf(2f), null});
+        shapes.add(new Object [] {"text", new float [] {centerX, centerY}, null, Integer.valueOf(0xFF1C4587), null,
+            "opening " + HomeItemIds.getId(piece)});
+        count++;
+      }
+      legendEntries.add(new Object [] {Integer.valueOf(0xC03D85C6), "opening cut in the floors"});
+      legend.add(count + (count == 1 ? " opening" : " openings") + " that stairs or other pieces cut in the floors"
+          + (drawnLevel != null ? " at \"" + drawnLevel.getName() + "\"" : ""));
+    }
     // Marks of this picture only
     if (arguments.get("annotate") instanceof List) {
       for (Object item : (List<?>)arguments.get("annotate")) {
@@ -2628,8 +2774,8 @@ public class HomeMCPHandler {
   private Map<String, Object> getVersionImage(String tool, Map<String, Object> arguments) {
     if (this.homeController == null || this.detached) {
       return toolResult("Versions aren't available here.", true);
-    } else if (arguments.get("store_as") != null) {
-      return toolResult("\"store_as\" stores a point of view in the home as it is now: call it without \"version\".", true);
+    } else if (arguments.get("store_as") != null || bool(arguments, "apply", false)) {
+      return toolResult("\"store_as\" and \"apply\" use the home as it is now: call them without \"version\".", true);
     }
     java.io.File version = HomeVersions.find(this.home, token(arguments, "version"));
     if (version == null) {
@@ -2824,6 +2970,39 @@ public class HomeMCPHandler {
    * the id and the name of the item, and its part.
    */
   @SuppressWarnings("unchecked")
+  /** Under this distance in cm, an item that fills a picture hides everything else from its camera. */
+  private static final float CAMERA_IN_ITEM_DISTANCE = 12;
+
+  /**
+   * Returns the warning that the camera of a picture stands in an item or against it, when the same
+   * item is drawn closer than {@value #CAMERA_IN_ITEM_DISTANCE} cm at four of the five given
+   * pixels at least, or an empty text.
+   */
+  static String describeItemAroundCamera(List<IdentifiedItem> probes) {
+    Map<Object, int []> counts = new LinkedHashMap<Object, int []>();
+    for (IdentifiedItem probe : probes) {
+      if (probe.getItem() != null && probe.getPoint() != null && probe.getDistance() < CAMERA_IN_ITEM_DISTANCE) {
+        int [] count = counts.get(probe.getItem());
+        if (count == null) {
+          counts.put(probe.getItem(), count = new int [1]);
+        }
+        count [0]++;
+      }
+    }
+    for (Map.Entry<Object, int []> entry : counts.entrySet()) {
+      if (entry.getValue() [0] >= 4) {
+        Object item = entry.getKey();
+        String id = HomeItemIds.getId(item);
+        String name = item instanceof HomePieceOfFurniture ? " \"" + ((HomePieceOfFurniture)item).getName() + "\""
+            : item instanceof Room && ((Room)item).getName() != null ? " \"" + ((Room)item).getName() + "\"" : "";
+        return " The camera is in " + (id != null ? id : item instanceof Wall ? "a wall" : item instanceof Room ? "a room surface" : "an item")
+            + name + " or against it: that item fills the picture from less than " + Math.round(CAMERA_IN_ITEM_DISTANCE)
+            + " cm. Move the camera away from it, or leave it out with \"hide_ids\".";
+      }
+    }
+    return "";
+  }
+
   public static String describeIdentifiedItem(Home drawnHome, IdentifiedItem identifiedItem) {
     Object item = identifiedItem.getItem();
     float [] point = identifiedItem.getPoint();
@@ -2971,6 +3150,7 @@ public class HomeMCPHandler {
     }
     Map<String, Object> imageArguments = new LinkedHashMap<String, Object>(arguments);
     imageArguments.remove("store_as");
+    imageArguments.remove("apply");
     imageArguments.remove("compare_with");
     // One picture of the hours of sun, or small pictures of instants
     imageArguments.put("width", Integer.valueOf((int)Math.max(160, sweep.hours
@@ -3445,6 +3625,23 @@ public class HomeMCPHandler {
     String viewDescription;
     String photoPath = null;
     List<HomePieceOfFurniture> occludingPieces = new ArrayList<HomePieceOfFurniture>();
+    String ignoredCameraKeys = "";
+    if (arguments.get("camera") instanceof Map) {
+      List<String> unknownKeys = new ArrayList<String>();
+      boolean angles = ((Map<String, Object>)arguments.get("camera")).get("yaw") != null;
+      for (Object key : ((Map<?, ?>)arguments.get("camera")).keySet()) {
+        if (!Arrays.asList("x", "y", "z", "height", "fov").contains(key)
+            && !(angles ? Arrays.asList("yaw", "pitch") : Arrays.asList("look_at_x", "look_at_y", "look_at_height", "look_at_z"))
+                    .contains(key)) {
+          unknownKeys.add(String.valueOf(key));
+        }
+      }
+      if (!unknownKeys.isEmpty()) {
+        ignoredCameraKeys = " Ignored in \"camera\": " + unknownKeys + (angles
+            ? " (with \"yaw\", its keys are x, y, z or height, yaw, pitch and fov)."
+            : " (its keys are x, y, height or z, look_at_x, look_at_y, look_at_height or look_at_z, and fov; or x, y, z, yaw, pitch, fov).");
+      }
+    }
     if (string(arguments, "photo") != null) {
       // From where a photo was taken, beside it
       Map<String, Object> photo = AssistantPhotoCommands.getPhoto(this.home, string(arguments, "photo"));
@@ -3508,9 +3705,18 @@ public class HomeMCPHandler {
             + "(and optionally height and look_at_height above the floor).", true);
       }
       float elevation = selectedLevel != null ? selectedLevel.getElevation() : 0;
-      pose = HomeViewpoints.lookAt((float)x, (float)y, (float)(elevation + Math.max(1, cameraHeight)),
-          (float)lookAtX, (float)lookAtY, (float)(elevation + lookAtHeight),
-          fieldOfView > 0 ? fieldOfView : (float)Math.toRadians(63), cameraHeight > 400);
+      // "z" and "look_at_z" are from the elevation 0, as with "yaw"
+      double z = number(camera, "z", Double.NaN);
+      double lookAtZ = number(camera, "look_at_z", Double.NaN);
+      if (!Double.isNaN(z) && (z < -1E5 || z > 1E5) || !Double.isNaN(lookAtZ) && Math.abs(lookAtZ) > 1E5) {
+        return toolResult("\"z\" and \"look_at_z\" are heights in centimeters from the elevation 0.", true);
+      }
+      double cameraZ = !Double.isNaN(z) ? z : elevation + Math.max(1, cameraHeight);
+      pose = HomeViewpoints.lookAt((float)x, (float)y, (float)cameraZ,
+          (float)lookAtX, (float)lookAtY, (float)(!Double.isNaN(lookAtZ) ? lookAtZ : elevation + lookAtHeight),
+          camera.get("fov") instanceof Number && number(camera, "fov", 63) >= 20 && number(camera, "fov", 63) <= 120
+              ? (float)Math.toRadians(number(camera, "fov", 63))
+              : fieldOfView > 0 ? fieldOfView : (float)Math.toRadians(63), cameraZ - elevation > 400);
       viewDescription = pose.describe();
     } else if (pointOfView != null) {
       Camera storedCamera = null;
@@ -3746,8 +3952,13 @@ public class HomeMCPHandler {
     if (imageRequest != null && drawnHome != null) {
       imageRequest.setDrawnHome(drawnHome);
     }
+    // Five more pixels tell whether the camera stands in an item or against it
+    List<int []> probedPixels = new ArrayList<int []>(identifiedPixels);
+    for (int [] probe : new int [][] {{2, 2}, {1, 1}, {3, 1}, {1, 3}, {3, 3}}) {
+      probedPixels.add(new int [] {width * probe [0] / 4, height * probe [1] / 4});
+    }
     if (imageRequest != null) {
-      imageRequest.setIdentifiedPixels(identifiedPixels.isEmpty() ? null : identifiedPixels);
+      imageRequest.setIdentifiedPixels(probedPixels);
       imageRequest.setLabels(labels);
     }
     Image3D image = sweep != null
@@ -3761,13 +3972,22 @@ public class HomeMCPHandler {
     if (image == null || image.getImage() == null) {
       return toolResult("The home can't be rendered in 3D here.", true);
     }
+    String cameraInItem = "";
+    if (imageRequest != null && image.getIdentifiedItems() != null && image.getIdentifiedItems().size() == probedPixels.size()) {
+      List<IdentifiedItem> items = image.getIdentifiedItems();
+      cameraInItem = describeItemAroundCamera(items.subList(identifiedPixels.size(), items.size()));
+      image.setIdentifiedItems(identifiedPixels.isEmpty() ? null
+          : new ArrayList<IdentifiedItem>(items.subList(0, identifiedPixels.size())));
+    }
     String description = (image.getDescription() != null ? image.getDescription() + ", " : "")
         + (sweep != null && !sweep.hours ? sweep.times.length + " pictures of " : "")
         + width + " x " + height + " pixels, in " + Math.round((System.currentTimeMillis() - start) / 100.) / 10. + " s. "
         + "Seen from: " + viewDescription + ". "
         + (allLevels ? "All levels." : "Levels above "
             + (selectedLevel != null ? "\"" + selectedLevel.getName() + "\"" : "the selected one") + " left out.")
-        + hiddenDescription;
+        + hiddenDescription
+        + ignoredCameraKeys
+        + cameraInItem;
     if (sweep != null) {
       description += "\n" + sweep.text;
     }
@@ -3844,6 +4064,20 @@ public class HomeMCPHandler {
         this.home.setStoredCameras(storedCameras);
         description += " Point of view " + (replaced ? "replaced" : "stored") + " as \"" + storeAs
             + "\": draw it again with \"point_of_view\":\"" + storeAs + "\".";
+      }
+    }
+    if (bool(arguments, "apply", false)) {
+      if (!isEditingAllowed()) {
+        description += " The camera of the 3D view wasn't moved: editing is disabled in Sweet Home 3D.";
+      } else if (pose == null) {
+        description += " The camera of the 3D view is at this view already.";
+      } else {
+        if (level != null && !pose.isAerial() && this.home.getSelectedLevel() != level) {
+          // Selected first, because a change of level may shift the visitor
+          this.home.setSelectedLevel(level);
+        }
+        pose.applyTo(this.home);
+        description += " The camera of the 3D view was moved to this view: " + HomeViewpoints.describeCamera(this.home) + ".";
       }
     }
     byte [] composedImage = null;
@@ -4869,8 +5103,10 @@ public class HomeMCPHandler {
     }
     this.commandExecutor.setStopOnError(Boolean.TRUE.equals(arguments.get("stop_on_error")));
     String summary;
+    boolean changed;
     try {
       summary = this.commandExecutor.execute(commands, maxCount);
+      changed = summary != null && this.commandExecutor.hasLastTurnChanged();
     } finally {
       this.commandExecutor.setStopOnError(false);
     }
@@ -4879,7 +5115,9 @@ public class HomeMCPHandler {
         ? summary
         : "No change was applied (unknown actions, or ids that don't match the last get_home).")
         // Ids start again in each home: the client sees which one its commands reached
-        + "\nHome edited: " + getHomeLabel() + ".",
+        + (changed
+            ? "\nHome edited: " + getHomeLabel() + "."
+            : "\nHome: " + getHomeLabel() + " (no item of it was changed)."),
         summary == null || !this.commandExecutor.getUnresolvedIds().isEmpty());
   }
 

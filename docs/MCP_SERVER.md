@@ -120,7 +120,7 @@ check its work with a picture.
 | `get_catalog_image` | The pictures of up to 8 catalog pieces or textures, to choose between search results |
 | `check_home` | Report of plan defects (unjoined walls, duplicates, rooms without door, doors out of walls or above the roof, walls beyond a setback...) and of [what shows in 3D](#checks-of-what-shows-in-3d) (roofs in rooms, walls over each other or above the roof, open two-story rooms, wall finishes) with ids, each an error, a warning or an info. Options `min_severity`, `ignore`, `ignore_tags`, `remember`, `forget` ([details](MCP_COMMANDS.md#checks-reports-and-exports)) |
 | `get_report` | Floor areas and perimeters by room, wall lengths and surfaces, furniture counts and prices |
-| `get_plan_image` | PNG picture of the 2D plan of a level, or of a part of it enlarged `layers` draws over one picture the ground colored by its `slope`, its `contours`, the crowns of the `trees` with their species and the `fences` colored by style; `legend`, `scale_bar` and `north_arrow` add them, and `annotate` draws marks that aren't kept in the home |
+| `get_plan_image` | PNG picture of the 2D plan of a level, or of a part of it enlarged `layers` draws over one picture the ground colored by its `slope`, its `contours`, the crowns of the `trees` with their species, the `fences` colored by style and the `ceilings` (the rooms of the level colored and labeled by the height of their ceiling, the ones without a ceiling of their own in grey, and the gaps between ceilings in red) and the `openings` (the outline of what stairs and other pieces cut in the floors of the level, with the id of the piece); `legend`, `scale_bar` and `north_arrow` add them, and `annotate` draws marks that aren't kept in the home |
 | `get_3d_image` | PNG picture of the home in 3D (see [Pictures](#pictures)) `exclude_tags`, `include_tags` and `hide_ids` leave items out of one picture (`"exclude_tags":["tree","shrub"]` shows a house past its trees), `"xray":true` draws the generated trees pale and seen through, `season` draws them in another season, `cutaway` leaves out what stands above a height, and `camera` also takes a place and angles `{"x","y","z","yaw","pitch","fov"}`. `"states":{"F12":"reclined"}` draws pieces in another of their [states](FURNITURE_STATES.md). With `view` and `target`, the trees and the furniture the camera stands in or that are on its line to the target are left out and listed; `"occluders":"keep"` draws them. None of them changes the home `date` and `time` light one picture by the sun of that moment, and `"photo":"PH1"` draws it from where a photo was taken, beside the photo |
 | `get_3d_info` | The camera, the stored points of view, the levels, the views and the renderers `get_3d_image` accepts |
 | `help` | Every command of `apply_commands` by area with a line on each; `"command":"add_fence"` gives the syntax of one command and the commands related to it, `"search":"gate"` finds a word |
@@ -195,7 +195,9 @@ Three safeguards keep the commands meant for a home out of another one:
   `open_home`, `new_home`, `switch_home`, `help` and the catalog tools are
   answered as usual.
 - The answer of `apply_commands` ends with the home it edited:
-  `Home edited: "C:\...\house.sh3d".`
+  `Home edited: "C:\...\house.sh3d".` When the commands only read the home
+  (`describe_item`, `headroom`, `check_home`...) or moved the camera, it ends
+  with `Home: "C:\...\house.sh3d" (no item of it was changed).` instead.
 - `apply_commands` takes an optional `"home"`: a part of the file name of the
   home the commands are meant for, or `"unsaved"` for a home never saved. When
   the home of the connection is another one, nothing is run.
@@ -279,8 +281,8 @@ furniture. Its filters return a part of a large home, with the same ids:
 | `level` | An id for one level, or a name for every level with it |
 | `type` | `rooms`, `walls`, `furniture` (with doors and windows) or `doors_and_windows`, several separated by commas |
 | `name` | Only the rooms and furniture whose name contains this text; `Pine\|Oak` for either |
-| `where` | The same criteria as the commands: `{"level","tag","name","type","bbox":[x1,y1,x2,y2]}`. The answer is a flat list of the items that match them all |
-| `fields` | With `where`, what to list of each item: `name`, `position`, `size`, `level`, `elevation`, `angle`, `tags`, `type`, `area`, `points`, `color`. The id is always given |
+| `where` | The same criteria as the commands: `{"level","tag","name","type","bbox":[x1,y1,x2,y2]}`. `bbox` keeps the items entirely inside the box; with `"bbox_mode":"intersects"` it keeps the ones the box touches, and `"at":[x,y]` keeps what stands at a point. The answer is a flat list of the items that match them all |
+| `fields` | With `where`, what to list of each item: `name`, `position`, `size`, `level`, `elevation`, `angle`, `tags`, `type`, `area`, `points`, `color`. For walls also `height` (with the height at the end of a sloped wall), `height_at_end`, `thickness`, `start`, `end`, `left_color`, `right_color`, `joined`; for rooms `floor_color`, `ceiling_color`, `ceiling_height`, `floor_visible`, `ceiling_visible`, and `elevation` (the one of their level). The id is always given |
 
 ```json
 {"where":{"bbox":[-600,800,1900,1500],"name":"Pine|Oak"},"fields":["name","position"]}
@@ -305,6 +307,25 @@ when you walk through the home in 3D. Each one names its items by id.
 | `wall_above_roof` | warning | A wall whose top passes the top of the roof it stands under by 2 to 120 cm, unless it's the wall of a taller part of the building | Yes: `fit_walls_to_roof` is run for exactly those walls |
 | `tiny_wall`, `duplicate_wall` | warning | A wall too short to be seen, or drawn over another one | Yes: it is deleted, and the walls it joined are joined to each other in the same step |
 | `open_two_story_room` | warning | A room higher than its level, on a side of its outline where the wall and the walls of the floors above stop under its ceiling. An overlook and the low walls inside the open space aren't reported | Yes: the wall is raised to the ceiling of the room |
+| `ceiling_gap` | warning | A place less than 2 m wide between ceilings, inside the home, that nothing closes: no ceiling at any height, no slab, no floor of a room above, no wall up to the ceilings, no room that hides its ceiling or follows the roof on purpose. The roof or the sky shows there: the top of stairs that no room covers, or a strip between a room upstairs and a taller room beside it. The answer gives its area, its outline, the roof seen, the ceilings around it with their heights, and what is under it. Gaps under 0.05 m2 or 3 cm wide aren't reported | Yes: a ceiling without room is added over it, at the height of the ceilings around it (the lowest if they differ) |
+| `wall_below_ceiling` | warning | A straight wall between two rooms of its level that stops 2 to 60 cm under their ceilings: the rooms are open to each other over it. Also the wall of one room whose top slopes down under its ceiling. Not reported: a wall more than 60 cm under the ceiling (a low wall), a partition inside one room, a wall of a room outdoors or of a room higher than its level (see `open_two_story_room`) | Yes: the wall is raised to the lower ceiling |
+| `floor_underside_visible` | warning | A part of a room higher than its level (0.05 m2 or more) lies under the floor of a room of a level above: the underside of that floor shows there in place of the ceiling of the tall room | No: take that part out of one of the two rooms |
+| `plant_in_room` | warning | The crown of a tree or a shrub that stands outdoors (about a third of its width around its trunk) comes 0.2 m2 or more into a room indoors, at the heights of that room | No: move it or make it narrower |
+| `wall_end_unjoined` | warning | The free end of a straight wall stops 0.5 to 12 cm short of the side of the wall it runs to: the face of its end and the gap show | Yes: the wall is lengthened into that wall |
+| `stale_join` | warning | An end of a wall is joined to a wall more than 1 cm from it, so the corner drawn between them is wrong. Two walls joined to each other are reported once | Yes: the join is dropped |
+| `wall_top_in_floor` | warning | The top of a level wall is between 0.5 cm under and 3 cm above the floor of a room of another level, over 300 cm2 or more where no wall of that level stands on it: it shows as a stripe across the floor | Yes: the wall is lowered 1 cm under the floor |
+| `floor_hidden_over_room` | info | A room hides its floor over 1 m2 or more of rooms of a level below whose ceiling is under it: those rooms show from it. Not over a room open on two stories | No: show the floor |
+| `furniture_through_ceiling` | warning | A piece of a level hangs 2 to 60 cm under the ceiling of a room of a level below, over 200 cm2 or more of it, as a chimney box. A piece tagged `roof` counts when 40 % of its box is over the room | No: raise it |
+| `under_floor_outdoors` | warning | A piece that isn't part of the structure stands under the floor of a deck or a porch and comes through it | No: put it on that floor |
+| `railing_unsupported` | warning | A third or more of a railing built by `add_railing` stands over no floor, wall top nor piece top at the height of its foot (stair railings aren't checked) | No: bring the floor up to it |
+| `door_above_floor` | warning | The bottom of a door is more than 5 cm above the floors, the slabs and the ground at both of its sides | No: lower it |
+| `room_wall_gap` | warning | A side of a room runs along walls over most of its length and stops 2.5 to 8 cm short of the face of one over a fifth of it or more, as along a slanted wall: no floor nor ceiling is drawn in the wedge. Thinner wedges aren't reported | No: move the points of the room |
+| `stair_headroom` | warning | Steps of stairs made by `add_stairs` have less than 203.2 cm (6 ft 8 in) under the floor of a room of the level above, over 500 cm2 or more that the opening of the stairs leaves closed | No: `set_cutout` with `"mode":"headroom"` |
+| `cutout_empty` | info | A piece 150 cm high or more with an opening (a staircase) stands under rooms, and its opening cuts no floor and no ceiling, as one whose `top` stops under the floor | No |
+| `downspout_off_wall` | warning | A roof built by `add_roof` with gutters, default downspouts and an overhang of 15 cm or more, whose model dates from a version that put the downspouts at the start of each gutter, under the corners of the overhang | Yes: the roof is built again, with its downspouts against the walls |
+| `dormer_open_below` | warning | A dormer of a roof built by `add_roof` opens on a room of the level of the roof, and 0.25 m2 or more between the walls of the dormer have neither the floor of a room nor a wall: the rooms below show from there | No: bring the room up to the walls of the dormer |
+| `finish_band_crosses_roof` | warning | A finish of a wall side that changes with the height (`left_finish`, `right_finish`) stops 3 to 80 cm above or under the line where a roof meets the wall 20 cm or more under its top: a band of the finish of the room shows above the roof, or the outside finish starts in the room | No: give that finish `"to":"roof"` |
+| `ceiling_wall_slit` | warning | The ceiling that a room got with `"ceiling":"follow_roof"` was built by a version that didn't close it down to the walls that stop 60 cm or less under it, and such walls leave 500 cm2 or more of slits | Yes: the ceiling is built again, closed down to these walls |
 | `ceiling_above_roof` | warning | The ceiling of a room, or a slab used as a ceiling, passes the roof that covers it: it shows from outside | No |
 | `roof_at_ceiling` | info | A roof within 3 cm of a ceiling over a quarter of it or more: they show through each other | No |
 | `wall_outside_finish_indoors` | warning | A side of a wall that faces a room indoors has an outside material | No |
@@ -420,6 +441,73 @@ level by level with `"crossings":true`:
 - the roofs in rooms, the walls and the ceilings above the roof and the
   doors through the roof reported above.
 
+Some crossings are meant, as a shelf set in a wall or a lamp on a table. The
+ones that are probably mistakes are marked `suspect:` and listed first, and
+named with the count when the list isn't asked: a piece with a part of it on
+each side of a wall, walls that cross away from their ends, a door turned
+across its wall.
+
+### The visual sweep
+
+Some defects only show in 3D: a slot between two ceilings, a floor that stops
+short, a chimney that hangs through a ceiling. `check_home` with
+`"visual":true` looks at the home as a visitor would, after the checks above:
+
+```json
+{"visual":true}
+{"visual":true,"quality":"high"}
+{"visual":true,"levels":["Level 1"],"exterior":false,"quality":"fast"}
+```
+
+Each room indoors is seen from a point inside it, at the height of the eyes:
+down, to the left, up and to the right of the plan, then looking up and
+looking down. The home is seen from above, from above its four corners and
+from its four sides. Nothing is drawn: for a grid of pixels of each view, the
+sweep asks the OpenGL renderer which item a picture would show there, as
+`identify` does. It reports:
+
+| Seen | From |
+| --- | --- |
+| The sky or the background | Looking up from a room that shows a ceiling |
+| A roof (built by `add_roof` or `auto_roof`, or tagged `roof`) higher than the ceiling | Any view of a room that shows a ceiling |
+| The underside of the floor of a room above, lower than the ceiling | Any view of a room that shows a ceiling |
+| A room of a level below, or the ground, under the floor of the room | Looking down. A room seen beyond the edge of the floor, as from a balcony, isn't reported |
+| The branches of a tree or a shrub that stands out of the room | Any view, when the point seen is in the room |
+| The floor or the ceiling of a room indoors | The views from above the home. The edge of a floor, around a bay or a balcony, isn't reported |
+| The side of a wall that faces a room indoors | The views from above and from the sides: the wall over a roof that stops under another one, a wall under a roof that doesn't cover it. A wall with finishes that change with the height isn't reported |
+
+`quality` chooses how closely the views are looked at, and how long it takes:
+
+| `quality` | Pixels of a view of a room | Pixels of a view from outside | Places of a room | A home of 180 walls and 1000 pieces |
+| --- | --- | --- | --- | --- |
+| `fast` | 48 | 3072 | 1 | 6 s |
+| `normal` (default) | 192 | 6912 | 1 | 7 s |
+| `high` | 768 | 19200 | 5: a point inside and the quarters of its box | 21 s |
+
+What shows in several views of a room is told once, from the view that shows
+the most of it, with the count of the other views:
+
+```
+Visual sweep: 27 rooms seen from inside (around, up and down) and the home from above and from its sides, in 597 views of which 768 pixels each were identified from inside, 19200 from outside (quality high).
+- R13 "Hallway" (Level 0), looking up: the underside of the floor of R17 "Upstairs hallway" shows in 6 % of the view, as at x 1152, y 709, elevation 373 cm (and in 2 other views)
+- R17 "Upstairs hallway" (Level 1), looking up: the roof F12 "Roof" shows, which the ceiling of the room should hide in 8 % of the view, as at x 1481, y 948, elevation 640 cm (and in 2 other views)
+```
+
+`rooms` (ids) and `levels` (names or ids) limit the rooms visited,
+`"exterior":false` leaves out the views from outside, and `budget` is the
+largest count of views (1500 by default, 6000 at most; the rooms left are
+counted). Rooms outdoors, attics that show neither floor nor ceiling, and
+rooms under 1 m2 aren't visited. A finding needs a few pixels of a view, so a
+slot a few centimeters wide may be missed at the lower qualities, and what a
+wall hides from the places a room is seen from isn't found:
+`get_3d_image` with `identify` tells what is at a pixel of a picture. The
+sweep needs the OpenGL renderer.
+
+Identifying pixels is fast because the shapes of the scene and the triangles
+of each shape are sorted in trees of boxes, once: a pixel is compared with the
+few shapes along its ray. The same serves `identify` and `labels` of
+`get_3d_image`.
+
 With `"states":"all"`, `check_home` also tries the [states](FURNITURE_STATES.md)
 of furniture other than the ones shown, and lists a state that would cross a
 wall or another piece of its level: a footrest that would hit a table. What a
@@ -472,7 +560,7 @@ of the user doesn't move.
 | `view` | `current` (default, the camera of the home), `top`, `south`, `north`, `east`, `west`, `south_east`, `south_west`, `north_east`, `north_west` (the target entirely in sight from that side, south being the bottom of the plan), `inside` (standing in a corner of a room, or in the room of a piece, or in front of a wall) |
 | `target` | With `view`: ids (`R1`, `F3`, `W2`, several separated by commas), `selection`, or `building` (the walls, without the garden). Default: the whole home |
 | `point_of_view` | The name of a point of view stored in the home |
-| `camera` | `{"x","y","height","look_at_x","look_at_y","look_at_height"}` in centimeters, heights above the floor of the level |
+| `camera` | `{"x","y","height","look_at_x","look_at_y","look_at_height"}` in centimeters, heights above the floor of the level; `z` and `look_at_z` give them from the elevation 0 instead. Or `{"x","y","z","yaw","pitch","fov"}`. A key that isn't one of these is reported in the answer |
 | `fov` | Field of view, 20 to 120 degrees (default 63, 85 inside) |
 | `levels` | `all` (default) or `selected`: the selected level and the ones under it, to look into a floor from above |
 | `level` | The name of the level to select for the picture |
@@ -483,9 +571,10 @@ of the user doesn't move.
 | `width`, `height` | 800 x 500 by default, at most 1600 x 1200 |
 | `save_to`, `replace` | Absolute path of a `.png` file written at up to 4096 x 4096 pixels; a copy 1000 pixels wide comes back |
 | `store_as` | Name under which the view of the picture is kept in the points of view of the home, to draw the same view again after changes with `point_of_view` |
+| `apply` | `true` to move the camera of the 3D view of the user to the view of the picture, once it is drawn (the `set_camera` command takes the same `camera` otherwise). With a `level`, a view of the virtual visitor selects that level too |
 | `compare_with`, `compare_mode`, `compare_opacity` | A photo to compare the picture with (below) |
 
-`save_to` and `store_as` need **Allow changes to this home**.
+`save_to`, `store_as` and `apply` need **Allow changes to this home**.
 
 Walls and ceilings hide what is indoors from the outside views. For a room or
 a piece indoors, use `inside`, or `top` with `"levels":"selected"`. A roof
@@ -644,6 +733,14 @@ part, and the point of the home it shows:
 [400,250]: W1 wall, its right side (color #3355AA), at x 590, y 8, elevation 57 cm, 6.28 m from the camera
 [400,30]: R1 room "Living", its ceiling, at x 312, y 193, elevation 250 cm, 2.99 m from the camera
 ```
+
+A face that is drawn from one side only and is seen from its other side, as
+a ceiling seen from the attic over it, isn't in the picture: the item named is
+the one behind it, which the picture shows.
+
+Every picture drawn by the OpenGL renderer also tells when its camera stands
+in an item or against it: `The camera is in F548 "Ceiling" or against it`,
+when that item fills the picture from less than 12 cm.
 
 | Item | Part told |
 | --- | --- |

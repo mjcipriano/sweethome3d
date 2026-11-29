@@ -251,6 +251,13 @@ public class AssistantWallReviewFixesTest {
     assertEquals(summary, 271.4f, bands.get(0).getTop(), 3f);
     assertEquals(summary, 378.6f, bands.get(0).getTopAtEnd(), 3f);
     assertTrue(reads [0] >= 1);
+    // A finish that follows the roof is right; one that stops at 300 cm crosses the line of the roof
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[finish_band_crosses_roof]"));
+    run("{\"action\":\"modify_wall\",\"id\":\"" + id + "\",\"" + side + "_finish\":[{\"to\":300,\"color\":\"#D5AC6B\"}]}");
+    String check = run("{\"action\":\"check_home\"}");
+    assertTrue(check, check.contains("warning [finish_band_crosses_roof] A finish of the " + side + " side of " + id + " stops at 300 cm"));
+    assertTrue(check, check.contains("the line where the roof " + HomeItemIds.getId(roof) + " \"Lean-to made by hand\" meets the wall"));
+    assertTrue(check, check.contains("\"to\":\"roof\""));
 
     // The roof named, of any kind: the shelf, which has no tag of roof
     summary = run("{\"action\":\"modify_wall\",\"id\":\"" + id + "\",\"" + side + "_finish\":[{\"to\":\"roof\",\"roof\":\""

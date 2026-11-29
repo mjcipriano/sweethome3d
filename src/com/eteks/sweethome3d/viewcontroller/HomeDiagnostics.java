@@ -95,7 +95,45 @@ public class HomeDiagnostics {
     /** A side of a wall that faces the outside has a finish of the rooms. */
     WALL_INSIDE_FINISH_OUTDOORS(false),
     /** A side of a wall that can be seen has no color and no texture. */
-    WALL_SIDE_UNPAINTED(false);
+    WALL_SIDE_UNPAINTED(false),
+    /** A gap between ceilings shows the roof or the sky from the rooms around it. */
+    CEILING_GAP(true),
+    /** A wall stops a little under the ceilings of the rooms beside it. */
+    WALL_BELOW_CEILING(true),
+    /** A part of a room higher than its level lies under the floor of a room above. */
+    FLOOR_UNDERSIDE_VISIBLE(false),
+    /** The crown of a plant outdoors comes into a room. */
+    PLANT_IN_ROOM(false),
+    /** The free end of a wall stops short of the wall it runs to. */
+    WALL_END_UNJOINED(true),
+    /** An end of a wall is joined to a wall that isn't there. */
+    STALE_JOIN(true),
+    /** The top of a wall is level with the floor of a room above. */
+    WALL_TOP_IN_FLOOR(true),
+    /** A room hides its floor over the rooms of the level below. */
+    FLOOR_HIDDEN_OVER_ROOM(false),
+    /** A piece of a level hangs under the ceiling of a room below. */
+    FURNITURE_THROUGH_CEILING(false),
+    /** A piece under the floor of a deck comes through it. */
+    UNDER_FLOOR_OUTDOORS(false),
+    /** A railing stands over no floor. */
+    RAILING_UNSUPPORTED(false),
+    /** A door is higher than the floors at both of its sides. */
+    DOOR_ABOVE_FLOOR(false),
+    /** A side of a room stops short of the face of the wall it runs along. */
+    ROOM_WALL_GAP(false),
+    /** Steps of stairs have too little height under a floor that their opening leaves closed. */
+    STAIR_HEADROOM(false),
+    /** The opening of a piece cuts no floor and no ceiling. */
+    CUTOUT_EMPTY(false),
+    /** The downspouts of a roof built by an earlier version stand off its walls. */
+    DOWNSPOUT_OFF_WALL(true),
+    /** The floor of the room a dormer opens on stops short of the walls of the dormer. */
+    DORMER_OPEN_BELOW(false),
+    /** A finish of a wall side stops above or under the line where a lower roof meets the wall. */
+    FINISH_BAND_CROSSES_ROOF(false),
+    /** The ceiling of a room under a roof leaves slits over the walls that stop under it. */
+    CEILING_WALL_SLIT(true);
 
     private final boolean fixable;
 
@@ -131,6 +169,8 @@ public class HomeDiagnostics {
         case FURNITURE_OUTSIDE_ROOMS :
         case UNNAMED_ROOM :
         case HEAVY_MODEL :
+        case FLOOR_HIDDEN_OVER_ROOM :
+        case CUTOUT_EMPTY :
           return 0;
         default :
           return 1;
@@ -154,6 +194,7 @@ public class HomeDiagnostics {
     private final Selectable otherItem;
     private final boolean    fixable;
     private final float      value;
+    private Object           data;
 
     Issue(Type type, String message, Selectable item, Selectable otherItem) {
       this(type, message, item, otherItem,
@@ -187,6 +228,18 @@ public class HomeDiagnostics {
      */
     float getValue() {
       return this.value;
+    }
+
+    /**
+     * Returns what the repair of this issue needs beside its items, or <code>null</code>.
+     */
+    Object getData() {
+      return this.data;
+    }
+
+    Issue setData(Object data) {
+      this.data = data;
+      return this;
     }
 
     public Type getType() {
@@ -250,6 +303,10 @@ public class HomeDiagnostics {
     HomeDefects.checkWallsAboveRoof(home, walls, issues, counts);
     HomeDefects.checkTwoStoryRooms(home, walls, rooms, issues, counts);
     HomeDefects.checkWallFinishes(home, walls, rooms, issues, counts);
+    HomeCeilingGaps.check(home, furniture, walls, rooms, issues, counts);
+    HomeVisibleDefects.check(home, furniture, walls, rooms, issues, counts);
+    HomeStructureDefects.check(home, furniture, walls, rooms, issues, counts);
+    AssistantCutOutCommands.check(home, furniture, rooms, issues, counts);
     return issues;
   }
 

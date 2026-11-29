@@ -128,7 +128,7 @@ final class HomeDefects {
    * Returns the slabs of the home that may be the ceiling of a room: the ones built by
    * <code>add_slab</code> at 150 cm or more above the floor of their level.
    */
-  private static List<HomePieceOfFurniture> getCeilingSlabs(Home home) {
+  static List<HomePieceOfFurniture> getCeilingSlabs(Home home) {
     List<HomePieceOfFurniture> slabs = new ArrayList<HomePieceOfFurniture>();
     for (HomePieceOfFurniture piece : home.getFurniture()) {
       if (piece.isVisible() && "slab".equals(piece.getProperty(AssistantCommandExecutor.STRUCTURE_PROPERTY))
@@ -177,7 +177,7 @@ final class HomeDefects {
   /**
    * Returns a point inside a room, or <code>null</code>.
    */
-  private static float [] getInsidePoint(Room room) {
+  static float [] getInsidePoint(Room room) {
     float [][] points = room.getPoints();
     float x = 0;
     float y = 0;
@@ -232,7 +232,7 @@ final class HomeDefects {
     return new Rectangle2D.Float(minX, minY, maxX - minX, maxY - minY);
   }
 
-  private static Area getArea(float [][] points) {
+  static Area getArea(float [][] points) {
     Path2D.Float path = new Path2D.Float();
     for (int i = 0; i < points.length; i++) {
       if (i == 0) {
@@ -248,7 +248,7 @@ final class HomeDefects {
   /**
    * Returns the area of a shape made of straight lines.
    */
-  private static double getSurface(Area area) {
+  static double getSurface(Area area) {
     double surface = 0;
     float [] coordinates = new float [6];
     float startX = 0;
@@ -276,11 +276,11 @@ final class HomeDefects {
     return Math.abs(surface) / 2;
   }
 
-  private static String name(String prefix, String name) {
+  static String name(String prefix, String name) {
     return name != null && name.trim().length() > 0 ? prefix + " \"" + name.trim() + "\"" : prefix;
   }
 
-  private static String id(Object item, String type, int index) {
+  static String id(Object item, String type, int index) {
     String id = HomeItemIds.getId(item);
     return id != null ? id : type + (index + 1);
   }
@@ -304,7 +304,7 @@ final class HomeDefects {
   /**
    * A roof with what its description tells of its edges.
    */
-  private static final class RoofData {
+  static final class RoofData {
     final HomeRoofs.Roof roof;
     final Area           footprint;
     final Area           gutters;
@@ -319,7 +319,7 @@ final class HomeDefects {
       double [][] points = null;
       boolean gutters = false;
       try {
-        Object spec = JSONParser.parse(roof.piece.getProperty(AssistantShapeCommands.ROOF_SPEC_PROPERTY));
+        Object spec = HomeRoofs.getSpec(roof.piece);
         if (spec instanceof Map) {
           gutters = Boolean.TRUE.equals(((Map<?, ?>)spec).get("gutters"));
           Object value = ((Map<?, ?>)spec).get("points");
@@ -440,7 +440,7 @@ final class HomeDefects {
     }
   }
 
-  private static List<RoofData> getRoofs(Home home) {
+  static List<RoofData> getRoofs(Home home) {
     List<RoofData> roofs = new ArrayList<RoofData>();
     for (HomeRoofs.Roof roof : HomeRoofs.get(home)) {
       try {
@@ -730,6 +730,14 @@ final class HomeDefects {
    */
   static void checkWallsAboveRoof(Home home, List<Wall> walls, List<Issue> issues, int [] counts) {
     List<RoofData> roofs = getRoofs(home);
+    // The roofs built by auto_roof too
+    for (HomeRoofs.Roof roof : HomeRoofs.getAutoRoofs(home)) {
+      try {
+        roofs.add(new RoofData(roof));
+      } catch (RuntimeException ex) {
+        // A roof that can't be measured
+      }
+    }
     if (roofs.isEmpty()) {
       return;
     }
@@ -2040,7 +2048,7 @@ final class HomeDefects {
         Wall other = walls.get(j);
         if (other.getLevel() == wall.getLevel() && isStraight(wall) && isStraight(other)
             && wallBounds.get(i).intersects(wallBounds.get(j)) && isCrossing(wall, other)) {
-          add(crossings, wall.getLevel(), id(wall, "W", i) + " crosses " + id(other, "W", j) + " away from their ends");
+          add(crossings, wall.getLevel(), SUSPECT + id(wall, "W", i) + " crosses " + id(other, "W", j) + " away from their ends");
         }
       }
     }
@@ -2077,7 +2085,7 @@ final class HomeDefects {
             double wallAngle = Math.atan2(wall.getYEnd() - wall.getYStart(), wall.getXEnd() - wall.getXStart());
             double difference = Math.toDegrees(Math.abs(Math.IEEEremainder(piece.getAngle() - wallAngle, Math.PI)));
             if (difference > DOOR_ANGLE_TOLERANCE) {
-              add(crossings, piece.getLevel(), label + " crosses its wall " + id(wall, "W", j) + " at "
+              add(crossings, piece.getLevel(), SUSPECT + label + " crosses its wall " + id(wall, "W", j) + " at "
                   + format(Math.round(difference * 10) / 10.) + " degrees");
             }
           }
@@ -2094,8 +2102,20 @@ final class HomeDefects {
         if (!common.isEmpty()) {
           double commonSurface = getSurface(common);
           if (commonSurface > Math.max(100, (piece.isDoorOrWindow() ? 0.3 : 0.08) * surface)) {
-            add(crossings, piece.getLevel(), label + " is in the wall " + id(wall, "W", j) + " over "
-                + format(Math.round(commonSurface)) + " cm2 of the plan");
+            // A piece that shows on both sides of a wall passes through it: a shelf set in a wall doesn't
+            int sides = 0;
+            if (!piece.isDoorOrWindow()) {
+              Area beyond = new Area(furnitureAreas.get(i));
+              beyond.subtract(wallAreas.get(j));
+              for (float [][] outline : HomeCeilingGaps.getOutlines(beyond)) {
+                if (getSurface(getArea(outline)) > Math.max(100, 0.05 * surface)) {
+                  sides++;
+                }
+              }
+            }
+            add(crossings, piece.getLevel(), sides >= 2
+                ? SUSPECT + label + " passes through the wall " + id(wall, "W", j) + ", with a part of it on each side"
+                : label + " is in the wall " + id(wall, "W", j) + " over " + format(Math.round(commonSurface)) + " cm2 of the plan");
           }
         }
       }
@@ -2153,7 +2173,29 @@ final class HomeDefects {
     if (count == 0) {
       return "";
     }
+    int suspectCount = 0;
+    for (List<String> lines : crossings.values()) {
+      // The suspect ones first
+      List<String> sorted = new ArrayList<String>();
+      for (String line : lines) {
+        if (line.startsWith(SUSPECT)) {
+          sorted.add(line);
+          suspectCount++;
+        }
+      }
+      for (String line : lines) {
+        if (!line.startsWith(SUSPECT)) {
+          sorted.add(line);
+        }
+      }
+      lines.clear();
+      lines.addAll(sorted);
+    }
     StringBuilder text = new StringBuilder("Items that cross another item (").append(count).append("):");
+    if (suspectCount > 0) {
+      text.append(' ').append(suspectCount).append(" suspect (a piece through a wall, walls that cross, a door across its wall), ")
+          .append("the others as a piece set in a wall or in another piece");
+    }
     int written = 0;
     for (Map.Entry<String, List<String>> entry : crossings.entrySet()) {
       if (entry.getValue().isEmpty()) {
@@ -2170,6 +2212,22 @@ final class HomeDefects {
       text.append("\n... and ").append(written - maxCount).append(" more");
     }
     return text.toString();
+  }
+
+  /** What starts the line of a crossing that is probably a mistake. */
+  static final String SUSPECT = "suspect: ";
+
+  /**
+   * Returns the crossings of a list that are probably mistakes, <code>maxCount</code> at most.
+   */
+  static List<String> getSuspectCrossings(String crossings, int maxCount) {
+    List<String> lines = new ArrayList<String>();
+    for (String line : crossings.split("\n")) {
+      if (line.startsWith("- " + SUSPECT) && lines.size() < maxCount) {
+        lines.add(line.substring(2 + SUSPECT.length()));
+      }
+    }
+    return lines;
   }
 
   /**

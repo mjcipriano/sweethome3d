@@ -1171,6 +1171,66 @@ class AssistantWallFinishCommands {
     return placed;
   }
 
+  /**
+   * Returns the issues of the finishes of walls that change with the height: a finish that stops 3 to 80 cm
+   * above or under the line where a lower roof meets its wall, so a band of the finish of the room
+   * shows above the roof, or the finish of the outside starts under the ceiling of the room.
+   */
+  List<HomeDiagnostics.Issue> check() {
+    List<HomeDiagnostics.Issue> issues = new ArrayList<HomeDiagnostics.Issue>();
+    RoofSurfaces roofs = null;
+    List<Wall> walls = new ArrayList<Wall>(this.home.getWalls());
+    for (int index = 0; index < walls.size() && issues.size() < 15; index++) {
+      Wall wall = walls.get(index);
+      if (wall.getLevel() != null && !wall.getLevel().isViewable() || !HomeDefects.isStraight(wall) || wall.getLength() < 20) {
+        continue;
+      }
+      float wallHeight = Math.min(HomeDefects.getWallHeight(this.home, wall, 0), HomeDefects.getWallHeight(this.home, wall, 1));
+      for (int side = 0; side < 2; side++) {
+        boolean leftSide = side == 0;
+        List<WallFinishBands.Band> bands = WallFinishBands.getBands(wall, leftSide);
+        if (bands.isEmpty()) {
+          continue;
+        }
+        if (roofs == null) {
+          roofs = new RoofSurfaces();
+        }
+        float [] line;
+        String [] roofNote = new String [1];
+        try {
+          line = getRoofLine(wall, leftSide, roofs, null, roofNote);
+        } catch (IOException ex) {
+          // No roof in front of that side
+          continue;
+        } catch (RuntimeException ex) {
+          continue;
+        }
+        // A roof that meets the wall under its top: the one of a lower part of the building
+        if (line == null || Math.max(line [0], line [1]) > wallHeight - 20) {
+          continue;
+        }
+        for (WallFinishBands.Band band : bands) {
+          float startGap = band.getTop() - line [0];
+          float endGap = band.getTopAtEnd() - line [1];
+          float gap = Math.abs(startGap) > Math.abs(endGap) ? startGap : endGap;
+          if (Math.abs(gap) >= 3 && Math.abs(gap) <= 80 && band.getTop() < wallHeight - 1) {
+            String id = HomeDefects.id(wall, "W", index);
+            issues.add(new HomeDiagnostics.Issue(HomeDiagnostics.Type.FINISH_BAND_CROSSES_ROOF, "A finish of the "
+                + (leftSide ? "left" : "right") + " side of " + id + " stops at " + format(band.getTop())
+                + (band.getTopAtEnd() != band.getTop() ? " to " + format(band.getTopAtEnd()) : "") + " cm, up to "
+                + format(Math.abs(gap)) + " cm " + (gap > 0 ? "above" : "under") + " the line where the roof " + roofNote [0]
+                + " meets the wall (" + format(line [0]) + " cm at its start, " + format(line [1]) + " cm at its end): "
+                + (gap > 0 ? "a band of that finish shows above the roof" : "the finish above it starts under the roof, in the room")
+                + ". Give that finish \"to\":\"roof\" in modify_wall with \"" + (leftSide ? "left" : "right") + "_finish\"",
+                wall, null));
+            break;
+          }
+        }
+      }
+    }
+    return issues;
+  }
+
   private String describeRoof(HomePieceOfFurniture piece) {
     return this.executor.getId(piece) + (piece.getName() != null ? " \"" + piece.getName() + "\"" : "");
   }

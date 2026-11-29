@@ -27,6 +27,7 @@ import com.eteks.sweethome3d.model.HomePieceOfFurniture;
 import com.eteks.sweethome3d.model.HomeTexture;
 import com.eteks.sweethome3d.model.Label;
 import com.eteks.sweethome3d.model.Level;
+import com.eteks.sweethome3d.model.ObserverCamera;
 import com.eteks.sweethome3d.model.Room;
 import com.eteks.sweethome3d.model.Selectable;
 import com.eteks.sweethome3d.model.TexturesCategory;
@@ -133,17 +134,10 @@ class AssistantBuildingCommands {
           }
         }
         parameters.remove("name");
+        parameters.remove("select_level");
         if (parameters.get("x") instanceof Number && parameters.get("view") == null && parameters.get("mode") == null) {
           // A place and a direction are the ones of the virtual visitor
           parameters.put("mode", "visitor");
-        }
-        if (parameters.get("look_at_height") instanceof Number && parameters.get("height") instanceof Number
-            && parameters.get("look_at_x") instanceof Number && parameters.get("look_at_y") instanceof Number
-            && parameters.get("x") instanceof Number && parameters.get("y") instanceof Number && parameters.get("pitch") == null) {
-          double distance = Math.hypot(((Number)parameters.get("look_at_x")).doubleValue() - ((Number)parameters.get("x")).doubleValue(),
-              ((Number)parameters.get("look_at_y")).doubleValue() - ((Number)parameters.get("y")).doubleValue());
-          parameters.put("pitch", Double.valueOf(Math.toDegrees(Math.atan2(((Number)parameters.get("height")).doubleValue()
-              - ((Number)parameters.get("look_at_height")).doubleValue(), distance))));
         }
         List<String> cameraNotes = new ArrayList<String>();
         setCamera(new AssistantCommand("set_camera", parameters), cameraNotes);
@@ -171,6 +165,8 @@ class AssistantBuildingCommands {
       notes.add(this.executor.checkHome(command.getParameters()));
     } else if ("fix_home".equals(action)) {
       fixHome(command, tally, notes);
+    } else if ("add_ceiling".equals(action)) {
+      addCeiling(command, tally, notes);
     } else {
       return false;
     }
@@ -625,9 +621,25 @@ class AssistantBuildingCommands {
   }
 
   private void selectLevel(AssistantCommand command, List<String> notes) {
-    Level level = findLevel(command.getString("name"), command.getDouble("index", Double.NaN));
+    String name = command.getString("name") != null ? command.getString("name")
+        : command.getString("level") != null ? command.getString("level") : command.getString("id");
+    Level level = findLevel(name, command.getDouble("index", Double.NaN));
     if (level == null) {
-      notes.add("Ignored select_level: no such level");
+      StringBuilder levels = new StringBuilder();
+      for (Level homeLevel : this.home.getLevels()) {
+        levels.append(levels.length() > 0 ? ", " : "").append(this.executor.getId(homeLevel))
+            .append(" \"").append(homeLevel.getName()).append('"');
+      }
+      if (name == null && !command.has("index")) {
+        List<String> keys = new ArrayList<String>(command.getParameters().keySet());
+        keys.remove("action");
+        notes.add("Ignored select_level: it needs \"name\" (or \"level\"), the name or the id L# of a level"
+            + (keys.isEmpty() ? "" : ", and " + keys + " isn't a key of this command")
+            + ". Levels: " + (levels.length() > 0 ? levels : "none"));
+      } else {
+        notes.add("Ignored select_level: no level " + (name != null ? "\"" + name.trim() + "\"" : "at this index")
+            + ". Levels: " + (levels.length() > 0 ? levels : "none"));
+      }
     } else {
       this.home.setSelectedLevel(level);
       notes.add("Selected level \"" + level.getName() + "\": new items go to this level");
@@ -1177,74 +1189,205 @@ class AssistantBuildingCommands {
    * Moves the virtual visitor. Cameras aren't part of the undoable history of a home.
    */
   private void setCamera(AssistantCommand command, List<String> notes) {
+    if (command.getParameters().get("camera") instanceof Map) {
+      // The camera of get_3d_image, with the same keys
+      Map<String, Object> parameters = new java.util.LinkedHashMap<String, Object>(command.getParameters());
+      for (Map.Entry<?, ?> entry : ((Map<?, ?>)parameters.remove("camera")).entrySet()) {
+        parameters.put(String.valueOf(entry.getKey()), entry.getValue());
+      }
+      command = new AssistantCommand("set_camera", parameters);
+    }
+    List<String> unknownKeys = new ArrayList<String>();
+    for (String key : command.getParameters().keySet()) {
+      if (!SET_CAMERA_KEYS.contains(key)) {
+        unknownKeys.add(key);
+      }
+    }
+    String ignoredKeys = unknownKeys.isEmpty() ? ""
+        : ". Ignored " + unknownKeys + ": the keys of set_camera are x, y, height (above the floor of the level) or z "
+          + "(above elevation 0), look_at_x, look_at_y, look_at_height, yaw, pitch, fov, level, select_level, mode, "
+          + "view with id or ids, and point_of_view";
     String pointOfView = command.getString("point_of_view");
     if (pointOfView != null) {
       // A point of view stored in the home
       for (Camera storedCamera : this.home.getStoredCameras()) {
         if (pointOfView.trim().equalsIgnoreCase(storedCamera.getName())) {
           this.homeController.getHomeController3D().goToCamera(storedCamera);
-          notes.add("Went to the point of view \"" + storedCamera.getName() + "\"");
+          Camera camera = this.home.getCamera();
+          String adjustment = "";
+          if (Math.abs(camera.getX() - storedCamera.getX()) > 0.05f || Math.abs(camera.getY() - storedCamera.getY()) > 0.05f
+              || Math.abs(camera.getZ() - storedCamera.getZ()) > 0.05f
+              || Math.abs(camera.getYaw() - storedCamera.getYaw()) > 0.001f
+              || Math.abs(camera.getPitch() - storedCamera.getPitch()) > 0.001f
+              || Math.abs(camera.getFieldOfView() - storedCamera.getFieldOfView()) > 0.001f) {
+            adjustment = ". It was stored as " + HomeViewpoints.describe(storedCamera, !(storedCamera instanceof ObserverCamera))
+                + ": the view adjusted it";
+          }
+          notes.add("Went to the point of view \"" + storedCamera.getName() + "\": " + HomeViewpoints.describeCamera(this.home)
+              + adjustment + ignoredKeys);
           return;
         }
       }
-      notes.add("Ignored set_camera: no stored point of view named \"" + pointOfView + "\"");
+      StringBuilder names = new StringBuilder();
+      for (Camera storedCamera : this.home.getStoredCameras()) {
+        names.append(names.length() > 0 ? ", " : "").append('"').append(storedCamera.getName()).append('"');
+      }
+      notes.add("Ignored set_camera: no stored point of view named \"" + pointOfView + "\". Stored: "
+          + (names.length() > 0 ? names : "none"));
       return;
     }
+    double fieldOfView = command.getDouble("fov", 0);
     String view = command.getString("view");
     if (view != null) {
       // A standard view of the home or of some items, or a view from the inside of a room
       try {
-        double fieldOfView = command.getDouble("fov", 0);
         Level displayedLevel = this.home.getEnvironment().isAllLevelsVisible()
             ? null : this.home.getSelectedLevel();
         HomeViewpoints.Pose pose = HomeViewpoints.getPose(this.home, view, this.executor.resolveTargets(command),
             displayedLevel, 1.5f, fieldOfView >= 10 && fieldOfView <= 150 ? (float)Math.toRadians(fieldOfView) : 0);
         pose.applyTo(this.home);
-        notes.add("Camera: " + pose.describe() + " (camera moves aren't undoable)");
+        notes.add("Camera: " + pose.describe() + " (camera moves aren't undoable)" + ignoredKeys);
       } catch (IllegalArgumentException ex) {
         notes.add("Ignored set_camera: " + ex.getMessage());
       }
       return;
     }
-    Camera camera = this.home.getObserverCamera();
+    String mode = command.getString("mode");
+    boolean aerial = "aerial".equalsIgnoreCase(mode) || "top".equalsIgnoreCase(mode);
+    if (mode != null && !aerial && !"visitor".equalsIgnoreCase(mode)) {
+      notes.add("Ignored set_camera: \"mode\" is visitor or aerial");
+      return;
+    }
+    Camera camera = aerial ? this.home.getTopCamera() : this.home.getObserverCamera();
     double x = command.getDouble("x", Double.NaN);
     double y = command.getDouble("y", Double.NaN);
     double height = command.getDouble("height", Double.NaN);
+    double z = command.getDouble("z", Double.NaN);
+    double lookAtX = command.getDouble("look_at_x", Double.NaN);
+    double lookAtY = command.getDouble("look_at_y", Double.NaN);
+    double lookAtHeight = command.getDouble("look_at_height", Double.NaN);
+    double yaw = command.getDouble("yaw", Double.NaN);
+    double pitch = command.getDouble("pitch", Double.NaN);
     if (!AssistantCommandExecutor.coordinateSane(x) || !AssistantCommandExecutor.coordinateSane(y)
-        || !AssistantCommandExecutor.sizeSane(height)) {
+        || !AssistantCommandExecutor.coordinateSane(lookAtX) || !AssistantCommandExecutor.coordinateSane(lookAtY)
+        || !AssistantCommandExecutor.coordinateSane(lookAtHeight) || !AssistantCommandExecutor.coordinateSane(z)
+        || !Double.isNaN(height) && (height < 0 || height > 1E5) || !Double.isNaN(z) && z < -1E5
+        || !Double.isNaN(yaw) && Math.abs(yaw) > 3600) {
       notes.add("Ignored set_camera with out-of-range values");
       return;
+    } else if (!Double.isNaN(pitch) && Math.abs(pitch) > 90) {
+      notes.add("Ignored set_camera: \"pitch\" goes from -90 to 90 degrees (positive looks down)");
+      return;
+    } else if (command.has("fov") && (fieldOfView < 20 || fieldOfView > 120)) {
+      notes.add("Ignored set_camera: \"fov\" goes from 20 to 120 degrees");
+      return;
+    } else if (Double.isNaN(lookAtX) != Double.isNaN(lookAtY)) {
+      notes.add("Ignored set_camera: the point to look at needs \"look_at_x\" and \"look_at_y\"");
+      return;
     }
+    // The level that the heights are measured from
+    Level level = null;
+    String levelText = "";
+    if (command.has("level")) {
+      level = findLevel(command.getString("level"), Double.NaN);
+      if (level == null) {
+        notes.add("Ignored set_camera: no level \"" + command.getString("level") + "\"");
+        return;
+      }
+    } else if (!Double.isNaN(height) || !Double.isNaN(lookAtHeight)) {
+      level = getLevelAt((float)(Double.isNaN(x) ? camera.getX() : x), (float)(Double.isNaN(y) ? camera.getY() : y));
+      if (level != null && level != this.home.getSelectedLevel()) {
+        levelText = ". Heights are measured from the floor of level \"" + level.getName() + "\", where a room is at this place "
+            + "(\"level\" chooses an other one)";
+      }
+    }
+    Object selectLevel = command.getParameters().get("select_level");
+    if (level != null && level != this.home.getSelectedLevel()
+        && (Boolean.TRUE.equals(selectLevel) || "true".equalsIgnoreCase(String.valueOf(selectLevel)))) {
+      // Selected before the camera moves, because a change of level may shift the visitor
+      this.home.setSelectedLevel(level);
+      levelText = ". Selected level \"" + level.getName() + "\"";
+    }
+    float elevation = level != null ? level.getElevation() : 0;
     if (!Double.isNaN(x)) {
       camera.setX((float)x);
     }
     if (!Double.isNaN(y)) {
       camera.setY((float)y);
     }
-    if (height > 0) {
-      Level level = this.home.getSelectedLevel();
-      camera.setZ((float)height + (level != null ? level.getElevation() : 0));
+    if (!Double.isNaN(z)) {
+      camera.setZ((float)Math.max(1, z));
+    } else if (!Double.isNaN(height)) {
+      camera.setZ(elevation + (float)Math.max(1, height));
     }
-    double lookAtX = command.getDouble("look_at_x", Double.NaN);
-    double lookAtY = command.getDouble("look_at_y", Double.NaN);
-    if (!Double.isNaN(lookAtX) && !Double.isNaN(lookAtY)
-        && (Math.abs(lookAtX - camera.getX()) > 0.01 || Math.abs(lookAtY - camera.getY()) > 0.01)) {
+    boolean lookAt = !Double.isNaN(lookAtX)
+        && (Math.abs(lookAtX - camera.getX()) > 0.01 || Math.abs(lookAtY - camera.getY()) > 0.01);
+    if (lookAt) {
       // With a yaw of 0 the visitor looks toward +y, and turns clockwise in the plan
       camera.setYaw((float)Math.atan2(-(lookAtX - camera.getX()), lookAtY - camera.getY()));
-    } else if (command.has("yaw")) {
-      camera.setYaw((float)Math.toRadians(command.getDouble("yaw", 0)));
+    } else if (!Double.isNaN(yaw)) {
+      camera.setYaw((float)Math.toRadians(yaw));
     }
-    if (command.has("pitch")) {
-      camera.setPitch((float)Math.toRadians(Math.max(-90, Math.min(90, command.getDouble("pitch", 0)))));
+    if (!Double.isNaN(pitch)) {
+      camera.setPitch((float)Math.toRadians(pitch));
+    } else if (!Double.isNaN(lookAtHeight) && !Double.isNaN(lookAtX)) {
+      // Looks down with a positive pitch
+      camera.setPitch((float)Math.atan2(camera.getZ() - (elevation + lookAtHeight),
+          Math.hypot(lookAtX - camera.getX(), lookAtY - camera.getY())));
     }
-    String mode = command.getString("mode");
-    if ("visitor".equalsIgnoreCase(mode)) {
-      this.home.setCamera(this.home.getObserverCamera());
-    } else if ("aerial".equalsIgnoreCase(mode) || "top".equalsIgnoreCase(mode)) {
-      this.home.setCamera(this.home.getTopCamera());
+    if (command.has("fov")) {
+      camera.setFieldOfView((float)Math.toRadians(fieldOfView));
     }
-    notes.add("Moved the virtual visitor to (" + Math.round(camera.getX()) + ", " + Math.round(camera.getY())
-        + ") cm (camera moves aren't undoable)");
+    if (mode != null && this.home.getCamera() != camera) {
+      this.home.setCamera(camera);
+    }
+    Level describedLevel = level != null ? level : this.home.getSelectedLevel();
+    notes.add("Camera: " + HomeViewpoints.describe(camera, aerial)
+        + (describedLevel != null
+            ? ", " + Math.round(camera.getZ() - describedLevel.getElevation()) + " cm above the floor of level \""
+              + describedLevel.getName() + "\""
+            : "")
+        + (this.home.getCamera() != camera
+            ? ". The 3D view shows the " + (aerial ? "virtual visitor: \"mode\":\"aerial\"" : "aerial view: \"mode\":\"visitor\"")
+              + " switches to this camera"
+            : "")
+        + levelText
+        + (!Double.isNaN(lookAtX) && Double.isNaN(lookAtHeight) && Double.isNaN(pitch)
+            ? ". The pitch was kept: \"look_at_height\" or \"pitch\" sets it" : "")
+        + " (camera moves aren't undoable)" + ignoredKeys);
+  }
+
+  private static final List<String> SET_CAMERA_KEYS = java.util.Arrays.asList("action", "x", "y", "z", "height",
+      "look_at_x", "look_at_y", "look_at_height", "yaw", "pitch", "fov", "level", "select_level", "mode", "view",
+      "point_of_view", "camera", "id", "ids", "target", "targets", "names", "where");
+
+  /**
+   * Returns the level with a room at the given point: the selected level if it has one,
+   * otherwise the closest level under it, otherwise the closest one above.
+   * @return <code>null</code> if no room of a level is at this point
+   */
+  private Level getLevelAt(float x, float y) {
+    Level selectedLevel = this.home.getSelectedLevel();
+    Level bestLevel = null;
+    for (Room room : this.home.getRooms()) {
+      Level level = room.getLevel();
+      if (level != null && room.containsPoint(x, y, 0)) {
+        if (level == selectedLevel) {
+          return level;
+        } else if (bestLevel == null || selectedLevel == null) {
+          bestLevel = bestLevel == null || level.getElevation() < bestLevel.getElevation() ? level : bestLevel;
+        } else {
+          boolean under = level.getElevation() < selectedLevel.getElevation();
+          boolean bestUnder = bestLevel.getElevation() < selectedLevel.getElevation();
+          if (under && !bestUnder
+              || under == bestUnder && Math.abs(level.getElevation() - selectedLevel.getElevation())
+                  < Math.abs(bestLevel.getElevation() - selectedLevel.getElevation())) {
+            bestLevel = level;
+          }
+        }
+      }
+    }
+    return bestLevel != null ? bestLevel : selectedLevel;
   }
 
   /**
@@ -1311,6 +1454,171 @@ class AssistantBuildingCommands {
     return true;
   }
 
+  // ---- Ceilings without room ----
+
+  /**
+   * Adds a ceiling that isn't the one of a room: a room that shows neither its floor nor its area,
+   * left out of the lists and of the areas of rooms.
+   * @param height the height of the ceiling above the floor of its level
+   * @param model  the room whose ceiling gives its color, its texture and its thickness, or <code>null</code>
+   */
+  Room createCeiling(float [][] points, Level level, double height, Room model, String name) {
+    Room ceiling = new Room(points);
+    ceiling.setName(name);
+    ceiling.setFloorVisible(false);
+    ceiling.setAreaVisible(false);
+    ceiling.setCeilingVisible(true);
+    ceiling.setProperty(HomeCeilingGaps.CEILING_ONLY_PROPERTY, "true");
+    if (model != null) {
+      ceiling.setCeilingColor(model.getCeilingColor());
+      ceiling.setCeilingTexture(model.getCeilingTexture());
+      ceiling.setCeilingShininess(model.getCeilingShininess());
+      ceiling.setCeilingFlat(model.isCeilingFlat());
+      ceiling.setProperty(AssistantCeilingCommands.CEILING_THICKNESS_PROPERTY,
+          model.getProperty(AssistantCeilingCommands.CEILING_THICKNESS_PROPERTY));
+    }
+    float levelHeight = HomeDefects.getLevelHeight(this.home, level);
+    if (Math.abs(height - levelHeight) > 0.05) {
+      ceiling.setProperty(AssistantCeilingCommands.CEILING_HEIGHT_PROPERTY, HomeDefects.format(Math.round(height * 100) / 100.));
+    }
+    this.executor.beginTurnUpdate();
+    // Added to its level, which is the selected one for a moment
+    Level selectedLevel = this.home.getSelectedLevel();
+    boolean otherLevel = level != null && level != selectedLevel;
+    if (otherLevel) {
+      this.home.setSelectedLevel(level);
+    }
+    try {
+      this.homeController.getPlanController().addRooms(Collections.singletonList(ceiling));
+    } finally {
+      if (otherLevel) {
+        this.home.setSelectedLevel(selectedLevel);
+      }
+    }
+    return ceiling;
+  }
+
+  private static final List<String> ADD_CEILING_KEYS = java.util.Arrays.asList("action", "points", "level", "height",
+      "match", "name", "color", "thickness", "follow");
+  /** The property of a ceiling without room that keeps the ids of the rooms whose ceiling height it follows. */
+  static final String CEILING_FOLLOW_PROPERTY = "com.eteks.sweethome3d.ceilingFollow";
+
+  /**
+   * Gives to the ceilings that follow rooms the height of the ceiling of the first of these rooms
+   * that shows one, when it changed.
+   */
+  void syncFollowingCeilings(int [] tally, List<String> notes) {
+    for (final Room ceiling : this.home.getRooms()) {
+      String follow = ceiling.getProperty(CEILING_FOLLOW_PROPERTY);
+      if (follow == null || !HomeCeilingGaps.isCeilingOnly(ceiling)) {
+        continue;
+      }
+      for (String id : follow.split("\\s*,\\s*")) {
+        Object item = HomeItemIds.find(this.home, id.trim());
+        double elevation = item instanceof Room && item != ceiling
+            ? HomeCeilingGaps.getOwnCeilingElevation(this.home, (Room)item) : Double.NaN;
+        if (Double.isNaN(elevation)) {
+          continue;
+        }
+        final double height = elevation - HomeDefects.getElevation(ceiling.getLevel());
+        double current = HomeCeilingGaps.getOwnCeilingElevation(this.home, ceiling) - HomeDefects.getElevation(ceiling.getLevel());
+        if (height >= 20 && height <= 3000 && Math.abs(height - current) > 0.05) {
+          this.executor.getCeilingCommands().setProperties(ceiling,
+              new String [] {AssistantCeilingCommands.CEILING_HEIGHT_PROPERTY},
+              new String [] {HomeDefects.format(Math.round(height * 100) / 100.)});
+          tally [4]++;
+          notes.add("The ceiling " + this.executor.getId(ceiling) + " \"" + ceiling.getName() + "\" followed the ceiling of "
+              + id.trim() + ": " + HomeDefects.format(Math.round(height * 10) / 10.) + " cm above the floor of its level now");
+        }
+        break;
+      }
+    }
+  }
+
+  private void addCeiling(AssistantCommand command, int [] tally, List<String> notes) {
+    List<float []> points = command.getPoints("points");
+    if (points.size() < 3) {
+      notes.add("Ignored add_ceiling: \"points\" gives its outline, 3 points at least");
+      return;
+    }
+    for (float [] point : points) {
+      if (!AssistantCommandExecutor.coordinateSane(point [0]) || !AssistantCommandExecutor.coordinateSane(point [1])) {
+        notes.add("Ignored add_ceiling with out-of-range points");
+        return;
+      }
+    }
+    Level level = this.home.getSelectedLevel();
+    if (command.has("level")) {
+      level = findLevel(command.getString("level"), Double.NaN);
+      if (level == null) {
+        notes.add("Ignored add_ceiling: no level \"" + command.getString("level") + "\"");
+        return;
+      }
+    }
+    Room model = null;
+    if (command.has("match")) {
+      Object item = HomeItemIds.find(this.home, command.getString("match"));
+      if (!(item instanceof Room)) {
+        notes.add("Ignored add_ceiling: \"match\" is the id of the room whose ceiling it continues");
+        return;
+      }
+      model = (Room)item;
+    }
+    float floor = HomeDefects.getElevation(level);
+    double height = command.getDouble("height", Double.NaN);
+    if (Double.isNaN(height)) {
+      // The height of the ceiling it continues, or the top of the level
+      double elevation = model != null ? HomeCeilingGaps.getOwnCeilingElevation(this.home, model) : Double.NaN;
+      height = Double.isNaN(elevation) ? HomeDefects.getLevelHeight(this.home, level) : elevation - floor;
+    }
+    if (!(height >= 20 && height <= 3000)) {
+      notes.add("Ignored add_ceiling: its \"height\" above the floor of its level is from 20 to 3000 cm ("
+          + HomeDefects.format(Math.round(height * 10) / 10.) + " here)");
+      return;
+    }
+    String name = command.getString("name");
+    Room ceiling = createCeiling(points.toArray(new float [points.size()][]), level, height, model,
+        name != null && name.trim().length() > 0 ? name.trim() : "Ceiling");
+    Integer color = AssistantCommandExecutor.parseColor(command.getString("color"));
+    if (color != null) {
+      ceiling.setCeilingColor(color);
+      ceiling.setCeilingTexture(null);
+    }
+    double thickness = command.getDouble("thickness", Double.NaN);
+    if (thickness >= 0 && thickness <= 100) {
+      ceiling.setProperty(AssistantCeilingCommands.CEILING_THICKNESS_PROPERTY, HomeDefects.format(thickness));
+      if (ceiling.getProperty(AssistantCeilingCommands.CEILING_HEIGHT_PROPERTY) == null) {
+        ceiling.setProperty(AssistantCeilingCommands.CEILING_HEIGHT_PROPERTY, HomeDefects.format(Math.round(height * 100) / 100.));
+      }
+    }
+    // The rooms whose ceiling it keeps the height of
+    List<String> followed = new ArrayList<String>();
+    if (Boolean.TRUE.equals(command.getParameters().get("follow")) && model != null) {
+      followed.add(this.executor.getId(model));
+    } else {
+      for (String id : command.getStringList("follow")) {
+        Object item = HomeItemIds.find(this.home, id.trim());
+        if (item instanceof Room) {
+          followed.add(this.executor.getId(item));
+        } else {
+          notes.add("add_ceiling: \"follow\" lists ids of rooms, and " + id + " isn't one");
+        }
+      }
+    }
+    if (!followed.isEmpty()) {
+      ceiling.setProperty(CEILING_FOLLOW_PROPERTY, followed.toString().replace("[", "").replace("]", "").replace(" ", ""));
+    }
+    tally [2]++;
+    notes.add("Added the ceiling " + this.executor.getId(ceiling) + " \"" + ceiling.getName() + "\": "
+        + HomeDefects.format(Math.round(ceiling.getArea() / 100.) / 100.) + " m2, " + HomeDefects.format(Math.round(height * 10) / 10.)
+        + " cm above the floor" + (level != null ? " of " + level.getName() : "") + ", "
+        + HomeDefects.format(Math.round((floor + height) * 10) / 10.) + " cm above the ground"
+        + (model != null ? ", with the look of the ceiling of " + this.executor.getId(model) : "")
+        + (!followed.isEmpty() ? ". It keeps the height of the ceiling of " + followed + " when that one changes" : "")
+        + ". It has no floor and isn't counted among the rooms; modify_room and delete change it as a room");
+    this.executor.warnUnknownKeys(command, ADD_CEILING_KEYS);
+  }
+
   // ---- Repair ----
 
   /**
@@ -1320,6 +1628,9 @@ class AssistantBuildingCommands {
     List<String> types = new ArrayList<String>();
     for (String type : command.getStringList("types")) {
       types.add(type.trim().toLowerCase(Locale.ENGLISH));
+    }
+    if (command.getString("fix") != null) {
+      types.add(command.getString("fix").trim().toLowerCase(Locale.ENGLISH));
     }
     final List<Issue> issues = new ArrayList<Issue>();
     for (Issue issue : check()) {
@@ -1339,6 +1650,8 @@ class AssistantBuildingCommands {
     final java.util.Map<Selectable, List<Wall>> roofWalls = new java.util.LinkedHashMap<Selectable, List<Wall>>();
     // The rooms that each roof comes into, where it's cut
     final java.util.Map<Selectable, List<Selectable>> roofRooms = new java.util.LinkedHashMap<Selectable, List<Selectable>>();
+    final List<Selectable> rebuiltRoofs = new ArrayList<Selectable>();
+    final List<Selectable> rebuiltCeilings = new ArrayList<Selectable>();
     for (Issue issue : issues) {
       switch (issue.getType()) {
         case OVERLAPPING_WALL :
@@ -1383,6 +1696,20 @@ class AssistantBuildingCommands {
             addOnce(modifiedItems, issue.getItem());
           }
           break;
+        case CEILING_GAP :
+          // Closed by a ceiling of its own
+          break;
+        case STALE_JOIN :
+          addOnce(modifiedItems, issue.getItem());
+          addOnce(modifiedItems, issue.getOtherItem());
+          break;
+        case DOWNSPOUT_OFF_WALL :
+          // Built again once the other repairs are done
+          addOnce(rebuiltRoofs, issue.getItem());
+          break;
+        case CEILING_WALL_SLIT :
+          addOnce(rebuiltCeilings, issue.getItem());
+          break;
         default :
           addOnce(modifiedItems, issue.getItem());
           break;
@@ -1411,13 +1738,42 @@ class AssistantBuildingCommands {
               } else if (issue.getType() == HomeDiagnostics.Type.DOOR_MISALIGNED) {
                 alignWithWall((HomePieceOfFurniture)issue.getItem(), (Wall)issue.getOtherItem());
                 fixed [0]++;
-              } else if (issue.getType() == HomeDiagnostics.Type.OPEN_TWO_STORY_ROOM) {
+              } else if (issue.getType() == HomeDiagnostics.Type.OPEN_TWO_STORY_ROOM
+                         || issue.getType() == HomeDiagnostics.Type.WALL_BELOW_CEILING) {
                 Wall wall = (Wall)issue.getItem();
                 // Up to the ceiling of the tallest room it closes
                 if (issue.getValue() > HomeDefects.getWallHeight(home, wall, 0)) {
                   wall.setHeight(Float.valueOf(issue.getValue()));
                 }
                 if (wall.getHeightAtEnd() != null && issue.getValue() > wall.getHeightAtEnd().floatValue()) {
+                  wall.setHeightAtEnd(Float.valueOf(issue.getValue()));
+                }
+                fixed [0]++;
+              } else if (issue.getType() == HomeDiagnostics.Type.WALL_END_UNJOINED && issue.getData() instanceof float []) {
+                Wall wall = (Wall)issue.getItem();
+                float [] end = (float [])issue.getData();
+                if (issue.getValue() == 0) {
+                  wall.setXStart(end [0]);
+                  wall.setYStart(end [1]);
+                } else {
+                  wall.setXEnd(end [0]);
+                  wall.setYEnd(end [1]);
+                }
+                fixed [0]++;
+              } else if (issue.getType() == HomeDiagnostics.Type.STALE_JOIN) {
+                Wall wall = (Wall)issue.getItem();
+                Wall joined = (Wall)issue.getOtherItem();
+                if (issue.getValue() == 0 && wall.getWallAtStart() == joined) {
+                  wall.setWallAtStart(null);
+                  fixed [0]++;
+                } else if (issue.getValue() == 1 && wall.getWallAtEnd() == joined) {
+                  wall.setWallAtEnd(null);
+                  fixed [0]++;
+                }
+              } else if (issue.getType() == HomeDiagnostics.Type.WALL_TOP_IN_FLOOR && issue.getValue() >= 1) {
+                Wall wall = (Wall)issue.getItem();
+                wall.setHeight(Float.valueOf(issue.getValue()));
+                if (wall.getHeightAtEnd() != null) {
                   wall.setHeightAtEnd(Float.valueOf(issue.getValue()));
                 }
                 fixed [0]++;
@@ -1491,6 +1847,33 @@ class AssistantBuildingCommands {
           });
       }
     }
+    // A ceiling over each gap between ceilings that the other repairs, as a wall raised, didn't close
+    boolean gapsFixed = false;
+    for (Issue issue : issues) {
+      gapsFixed |= issue.getType() == HomeDiagnostics.Type.CEILING_GAP;
+    }
+    if (gapsFixed) {
+      for (HomeCeilingGaps.Gap gap : HomeCeilingGaps.find(this.home, new ArrayList<HomePieceOfFurniture>(this.home.getFurniture()),
+               new ArrayList<Wall>(this.home.getWalls()), new ArrayList<Room>(this.home.getRooms()))) {
+        Room model = gap.rooms.isEmpty() ? null : gap.rooms.get(0);
+        for (Room room : gap.rooms) {
+          // The look of a ceiling of the level where the new one goes
+          if (room.getLevel() == gap.level && model != null && model.getLevel() != gap.level) {
+            model = room;
+          }
+        }
+        Room ceiling = createCeiling(gap.points, gap.level, gap.elevation - HomeDefects.getElevation(gap.level), model,
+            "Ceiling over " + (gap.stairsUnder.isEmpty() ? "gap" : "stairs"));
+        tally [2]++;
+        fixed [0]++;
+        notes.add("Closed the gap of " + HomeDefects.format(Math.round(gap.area / 100.) / 100.) + " m2 at x "
+            + Math.round(gap.bounds.getMinX()) + "-" + Math.round(gap.bounds.getMaxX()) + ", y "
+            + Math.round(gap.bounds.getMinY()) + "-" + Math.round(gap.bounds.getMaxY()) + " with the ceiling "
+            + this.executor.getId(ceiling) + " at " + HomeDefects.format(Math.round(gap.elevation * 10) / 10.) + " cm"
+            + (gap.sameHeights ? "" : ", the lowest of the ceilings around it")
+            + (gap.level != null ? " on " + gap.level.getName() : ""));
+      }
+    }
     // The walls that pass a roof get the height of its underside again
     for (java.util.Map.Entry<Selectable, List<Wall>> entry : roofWalls.entrySet()) {
       List<Object> ids = new ArrayList<Object>();
@@ -1516,6 +1899,50 @@ class AssistantBuildingCommands {
           fixed [0] += ids.size();
         }
         notes.addAll(fitNotes);
+      }
+    }
+    for (Selectable room : rebuiltCeilings) {
+      if (!deletedItems.contains(room) && this.home.getRooms().contains(room)) {
+        java.util.Map<String, Object> parameters = new java.util.LinkedHashMap<String, Object>();
+        parameters.put("action", "modify_room");
+        parameters.put("id", this.executor.getId(room));
+        parameters.put("ceiling", "follow_roof");
+        double flatHeight = HomeRoofs.getFlatCeilingHeight((Room)room);
+        if (!Double.isNaN(flatHeight)) {
+          parameters.put("flat_ceiling_at", Double.valueOf(flatHeight));
+        }
+        List<String> ceilingNotes = new ArrayList<String>();
+        int [] ceilingTally = new int [tally.length];
+        this.executor.applySubCommand(new AssistantCommand("modify_room", parameters), ceilingTally, ceilingNotes);
+        int changes = 0;
+        for (int i = 0; i < tally.length; i++) {
+          tally [i] += ceilingTally [i];
+          changes += ceilingTally [i];
+        }
+        if (changes > 0) {
+          fixed [0]++;
+        }
+        notes.addAll(ceilingNotes);
+      }
+    }
+    for (Selectable roof : rebuiltRoofs) {
+      if (!deletedItems.contains(roof) && this.home.getFurniture().contains(roof)) {
+        java.util.Map<String, Object> parameters = new java.util.LinkedHashMap<String, Object>();
+        parameters.put("action", "set_gutters");
+        parameters.put("roof", this.executor.getId(roof));
+        parameters.put("downspouts", Boolean.TRUE);
+        List<String> gutterNotes = new ArrayList<String>();
+        int [] gutterTally = new int [tally.length];
+        this.executor.applySubCommand(new AssistantCommand("set_gutters", parameters), gutterTally, gutterNotes);
+        int changes = 0;
+        for (int i = 0; i < tally.length; i++) {
+          tally [i] += gutterTally [i];
+          changes += gutterTally [i];
+        }
+        if (changes > 0) {
+          fixed [0]++;
+        }
+        notes.addAll(gutterNotes);
       }
     }
     // The roofs that come into a room are cut along the walls of that room, their shape kept

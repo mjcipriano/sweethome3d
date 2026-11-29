@@ -1358,6 +1358,7 @@ public class HomePane extends JRootPane implements HomeView {
     furnitureMenu.add(toolsMenus.createOpenDoorsItem(true));
     furnitureMenu.add(toolsMenus.createOpenDoorsItem(false));
     furnitureMenu.add(toolsMenus.createStateMenu());
+    furnitureMenu.add(toolsMenus.createCutOutItem());
     furnitureMenu.add(toolsMenus.createFurnishRoomItem());
     furnitureMenu.addSeparator();
     JMenu importMenu = new JMenu("Import");
@@ -5511,6 +5512,12 @@ public class HomePane extends JRootPane implements HomeView {
             return create3DImage(request);
           }
 
+          @Override
+          public List<List<HomeMCPHandler.IdentifiedItem>> identifyViews(List<com.eteks.sweethome3d.viewcontroller.HomeViewpoints.Pose> poses,
+                                                                         Level level, int width, int height, List<List<int []>> pixels) {
+            return identify3DViews(poses, level, width, height, pixels);
+          }
+
           public byte [] getCatalogImage(String name, boolean texture) {
             return createCatalogImage(name, texture);
           }
@@ -6775,6 +6782,76 @@ public class HomePane extends JRootPane implements HomeView {
    * renderer or by the photo renderer. Called in the event dispatch thread,
    * it keeps the application responsive while the image is computed.
    */
+  /**
+   * Returns what the OpenGL renderer draws at pixels of pictures of the home seen from several places,
+   * or <code>null</code> if it can't.
+   */
+  private List<List<HomeMCPHandler.IdentifiedItem>> identify3DViews(
+        final List<com.eteks.sweethome3d.viewcontroller.HomeViewpoints.Pose> poses, Level level,
+        final int width, final int height, final List<List<int []>> pixels) {
+    if (Boolean.getBoolean("com.eteks.sweethome3d.no3D")) {
+      return null;
+    }
+    final Home renderedHome;
+    try {
+      renderedHome = this.home.clone();
+      List<Level> levels = renderedHome.getLevels();
+      int levelIndex = level != null ? this.home.getLevels().indexOf(level) : -1;
+      if (levelIndex >= 0 && levelIndex < levels.size()) {
+        renderedHome.setSelectedLevel(levels.get(levelIndex));
+      }
+      renderedHome.getEnvironment().setAllLevelsVisible(true);
+      for (Level renderedLevel : levels) {
+        renderedLevel.setVisible(true);
+      }
+    } catch (RuntimeException ex) {
+      return null;
+    }
+    final List<List<HomeMCPHandler.IdentifiedItem>> result = new ArrayList<List<HomeMCPHandler.IdentifiedItem>>();
+    final boolean [] failed = {false};
+    final SecondaryLoop loop = Toolkit.getDefaultToolkit().getSystemEventQueue().createSecondaryLoop();
+    Thread renderer = new Thread("Sweet Home 3D MCP 3D views") {
+        @Override
+        public void run() {
+          try {
+            List<List<HomeComponent3D.DrawnItem>> views = HomeComponent3D.identifyOpenGLViews(
+                renderedHome, preferences, poses, width, height, pixels);
+            if (views == null || views.size() != poses.size()) {
+              failed [0] = true;
+            } else {
+              for (List<HomeComponent3D.DrawnItem> view : views) {
+                List<HomeMCPHandler.IdentifiedItem> items = new ArrayList<HomeMCPHandler.IdentifiedItem>();
+                for (HomeComponent3D.DrawnItem drawnItem : view) {
+                  items.add(createIdentifiedItem(renderedHome, drawnItem));
+                }
+                result.add(items);
+              }
+            }
+          } catch (Throwable ex) {
+            failed [0] = true;
+          } finally {
+            EventQueue.invokeLater(new Runnable() {
+                public void run() {
+                  loop.exit();
+                }
+              });
+          }
+        }
+      };
+    renderer.setDaemon(true);
+    renderer.start();
+    if (EventQueue.isDispatchThread()) {
+      loop.enter();
+    } else {
+      try {
+        renderer.join();
+      } catch (InterruptedException ex) {
+        Thread.currentThread().interrupt();
+      }
+    }
+    return failed [0] ? null : result;
+  }
+
   private HomeMCPHandler.Image3D create3DImage(final HomeMCPHandler.Image3DRequest request) {
     if (Boolean.getBoolean("com.eteks.sweethome3d.no3D")) {
       return null;
