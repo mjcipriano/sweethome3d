@@ -414,6 +414,7 @@ public class AssistantCommandExecutor {
     List<HomeDiagnostics.Issue> issues = HomeDiagnostics.check(this.home, this.home.getFurniture(),
         new ArrayList<Wall>(this.home.getWalls()), this.home.getRooms());
     issues.addAll(this.fenceCommands.check());
+    issues.addAll(this.wallFinishCommands.check());
     int minSeverity = HomeDiagnostics.parseSeverity(options.get("min_severity") != null
         ? options.get("min_severity").toString() : null);
     List<HomeDiagnostics.Issue> kept = HomeDiagnostics.filter(issues, ignoredIds, ignoredTags, 0);

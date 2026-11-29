@@ -129,7 +129,9 @@ public class HomeDiagnostics {
     /** The downspouts of a roof built by an earlier version stand off its walls. */
     DOWNSPOUT_OFF_WALL(true),
     /** The floor of the room a dormer opens on stops short of the walls of the dormer. */
-    DORMER_OPEN_BELOW(false);
+    DORMER_OPEN_BELOW(false),
+    /** A finish of a wall side stops above or under the line where a lower roof meets the wall. */
+    FINISH_BAND_CROSSES_ROOF(false);
 
     private final boolean fixable;
 
