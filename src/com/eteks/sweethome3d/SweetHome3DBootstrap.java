@@ -54,6 +54,13 @@ public class SweetHome3DBootstrap {
     // Apply platform graphics defaults before any AWT/Java 3D class is loaded
     GraphicsEnvironmentConfiguration.applyDefaults();
     Class<?> sweetHome3DBootstrapClass = SweetHome3DBootstrap.class;
+    // The version written in the JAR file of this class is the one of the application: the classes
+    // of the application are loaded apart from this file, and can't read it there
+    Package bootstrapPackage = sweetHome3DBootstrapClass.getPackage();
+    if (System.getProperty("com.eteks.sweethome3d.applicationVersion") == null
+        && bootstrapPackage != null && bootstrapPackage.getImplementationVersion() != null) {
+      System.setProperty("com.eteks.sweethome3d.applicationVersion", bootstrapPackage.getImplementationVersion());
+    }
     List<String> extensionJarsAndDlls = new ArrayList<String>(Arrays.asList(new String [] {
         "sunflow-0.07.3i.jar",
         "flatlaf-3.5.4.jar", // Modern Swing look and feel

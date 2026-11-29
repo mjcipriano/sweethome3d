@@ -40,6 +40,10 @@ UTF-8/ASCII.
 - `docs/MCP_SERVER.md`: the local MCP server (Tools > Claude MCP server...)
   that lets Claude and other MCP clients read and edit the open home, save
   versions and copies of it, export it, and see what the user changed by hand.
+  Its section "Updating and restarting from Claude" covers the supervisor
+  (`swing/AppSupervisor`, `AppReleases`, `AppSession`): the `app_` tools of
+  the bridge, versions installed side by side, signed releases, background
+  mode and session restore.
 - `docs/MCP_COMMANDS.md`: the reference of the edit commands. Update it with
   `HomeAssistantContext.getCommandReference()`.
 - `docs/HOUSE_MODELING_TUTORIAL.md`: a house built step by step through the

@@ -391,8 +391,7 @@ public class AppSupervisor {
         throw new SupervisorException("The version " + version + " isn't installed in " + getVersionsFolder() + ".");
       }
       if (launcher.getName().endsWith(".jar")) {
-        command.add(new File(new File(System.getProperty("java.home"), "bin"),
-            OperatingSystem.isWindows() ? "javaw.exe" : "java").getAbsolutePath());
+        command.add(getJava());
         command.addAll(getJavaOptions());
         command.add("-jar");
       }
@@ -412,6 +411,23 @@ public class AppSupervisor {
           + "(Tools > Claude MCP server... > Install for automatic updates...).");
     }
     return command;
+  }
+
+  /**
+   * Returns the Java program that runs a version made of a JAR file: the one that ran the
+   * application last, which may not be the one that runs this program, or the latter.
+   */
+  private String getJava() {
+    Map<String, Object> lastLaunch = AppSession.readLastLaunch(this.folder);
+    if (this.javaOptions == null && lastLaunch != null && lastLaunch.get("command") instanceof List
+        && !((List<?>)lastLaunch.get("command")).isEmpty()) {
+      File java = new File(String.valueOf(((List<?>)lastLaunch.get("command")).get(0)));
+      if (java.isFile() && java.getName().toLowerCase(Locale.ENGLISH).startsWith("java")) {
+        return java.getAbsolutePath();
+      }
+    }
+    return new File(new File(System.getProperty("java.home"), "bin"),
+        OperatingSystem.isWindows() ? "javaw.exe" : "java").getAbsolutePath();
   }
 
   /**
@@ -764,6 +780,18 @@ public class AppSupervisor {
    * Writes the file that tells a launched application the homes to open, and returns it.
    * @param permissions <code>true</code> to give each home the permissions it had
    */
+  private File sessionFile;
+
+  /**
+   * Deletes the file of the session of an application that didn't start: it gives permissions.
+   */
+  private void deleteSession() {
+    if (this.sessionFile != null) {
+      this.sessionFile.delete();
+      this.sessionFile = null;
+    }
+  }
+
   private File writeSession(List<Object> homes, boolean permissions) throws IOException {
     byte [] bytes = new byte [12];
     new SecureRandom().nextBytes(bytes);
@@ -789,6 +817,7 @@ public class AppSupervisor {
     session.put("homes", items);
     File file = new File(this.folder, name + ".json");
     AppSession.writeText(file, JSONParser.toJSON(session));
+    this.sessionFile = file;
     return file;
   }
 
@@ -961,6 +990,7 @@ public class AppSupervisor {
     Process process = start(version, homes, false);
     String state = waitUntilUp(process, version, homes, -1);
     if (state != null) {
+      deleteSession();
       log("launch", String.valueOf(version), "failed: " + state);
       throw new SupervisorException("Sweet Home 3D was started, but " + state + ".");
     }
@@ -1039,6 +1069,7 @@ public class AppSupervisor {
       // The version that ran comes back
       steps.append("started ").append(target != null ? target : "it").append(" but ").append(state).append(", ");
       stop(process);
+      deleteSession();
       String recovery;
       if (switched) {
         AppSession.writeText(new File(this.installRoot, CURRENT_FILE), current);
@@ -1047,6 +1078,9 @@ public class AppSupervisor {
         recovery = previousState == null
             ? "switched back to " + current + " and started it again with the same homes: nothing was lost"
             : "switched back to " + current + ", which didn't come up either (" + previousState + "): app_launch tries again";
+        if (previousState != null) {
+          deleteSession();
+        }
       } else {
         recovery = "the homes were saved before it quit: app_launch tries again";
       }

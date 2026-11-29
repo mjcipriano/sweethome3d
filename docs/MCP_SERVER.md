@@ -728,6 +728,127 @@ where a visitor can stand.
 `get_catalog_image` returns the icons (256 pixels at most) of up to 8 catalog
 pieces or textures named exactly.
 
+## Updating and restarting from Claude
+
+Claude can start Sweet Home 3D when it's closed, quit it, restart it and
+install a newer release, with nobody at the computer. Nothing of this is done
+unless you tick **Allow Claude to update and restart Sweet Home 3D** in
+**Tools > Claude MCP server...**. That box stays ticked until you untick it.
+
+| Tool | What it does |
+| --- | --- |
+| `app_status` | Tells whether Sweet Home 3D runs, whether its server answers, the open homes and the ones with unsaved changes, the versions installed, the latest release, what you allowed. Works without the box |
+| `app_launch` | Starts Sweet Home 3D in the background and opens `homes` (default: the homes open when it was last quit by these tools), with the server started. When it runs already, opens the homes |
+| `app_restart` | Saves the homes, quits, starts again with the same homes and permissions. `"version"` switches to another installed version |
+| `app_update` | Installs a newer release (`"version":"latest"` or a version) beside the current one and restarts in it. `"restart":false` only installs |
+| `app_rollback` | Restarts in the version installed before the last update |
+| `app_quit` | Saves the homes and quits |
+
+These tools are answered by the program Claude launches (`sweethome3d-mcp`),
+so they work when Sweet Home 3D is closed. Each answer lists the steps taken.
+
+### Unsaved changes are never lost
+
+`"unsaved"` tells what to do with the homes that have changes:
+
+| Value | What happens |
+| --- | --- |
+| `save_version` (default) | A named version is kept ("before update to 7.35.1"), then the home is saved in its file |
+| `save` | The home is saved in its file |
+| `refuse` | Nothing is done if any home has changes |
+
+A home is saved only if **Allow saving** is ticked for it. If one home can't
+be saved (a home never saved, a home without **Allow saving**, or `refuse`),
+nothing is saved and nothing is quit, and the answer says which home. The
+application is never stopped by force.
+
+### Install for automatic updates
+
+`app_launch`, `app_restart` and `app_quit` work with any installation, once
+the application was started by hand one time. `app_update` and `app_rollback`
+need the versions installed side by side:
+
+1. In **Tools > Claude MCP server...**, click **Install for automatic
+   updates...**.
+2. Tick **Allow Claude to update and restart Sweet Home 3D**.
+3. Restart Claude Desktop, or start a new Claude Code session.
+
+The first step copies the application into one folder
+(`%LOCALAPPDATA%\SweetHome3D-fork` on Windows, `~/.local/share/sweethome3d-fork`
+on Linux, `~/Library/Application Support/SweetHome3D-fork` on macOS):
+
+```
+versions/7.35.0/     each release as it's unpacked
+versions/7.35.1/
+current.txt          the version that is launched
+previous.txt         the version app_rollback goes back to
+supervisor/          the copy that runs the program Claude launches
+Sweet Home 3D.vbs    starts the current version (sweethome3d.sh elsewhere)
+```
+
+Claude is connected to the program of `supervisor`, never to a version. So no
+version folder is kept busy by Claude: an update needs no **Release program
+folder**, and doesn't disconnect Claude. The folder the application ran from
+before is left as it is; start Sweet Home 3D from the new folder from then on.
+
+### What an update does
+
+1. Reads the releases of this repository on GitHub, over HTTPS. Only a version
+   newer than the current one is installed; an older one is reached with
+   `app_rollback` only.
+2. Downloads `SHA256SUMS.txt` and its signature `SHA256SUMS.txt.sig`. The
+   signature must be made by a key whose public half is built into the
+   application. Then downloads the file for this computer and compares its
+   SHA-256 digest with the signed list. Anything else is refused, and the
+   current version keeps running untouched.
+3. Unpacks the release in `versions/<new>`, beside the old one. No file is
+   written out of that folder.
+4. Saves the homes as `"unsaved"` tells, and asks the application to quit.
+5. Switches `current.txt` and starts the new version in the background with the
+   same homes.
+6. Waits up to 90 s until the new version runs, its server answers with the
+   new version number, lists its tools, and has the homes open.
+7. If it doesn't, the previous version is started again with the same homes,
+   and the answer says why.
+8. Tells Claude that the tools changed, so the tools of the new version work
+   in the same conversation.
+9. Leaves a message shown in the next window: "Sweet Home 3D was updated from
+   7.35.0 to 7.35.1 by Claude at 19:42...".
+
+The two newest versions are kept. Every action is recorded in `updates.log`
+in the application folder, and `app_status` shows the last ones.
+
+### Permissions after a restart
+
+- After `app_restart`, `app_update` or `app_rollback`, each home gets back the
+  permissions it had (changes, saving, web services) and its server is started.
+  They are given once, through a file read and deleted by the application.
+- After `app_launch`, or a start by hand, the permissions are the ones of a
+  start by hand: **Allow saving** is off, unless you tick **Remember these
+  permissions for each home**.
+
+### Background mode
+
+Started by these tools, Sweet Home 3D runs with `--background`: it keeps
+running when its last window is closed, with an icon in the notification area
+where the system has one (**New home**, **Quit Sweet Home 3D**). Homes open in
+normal windows on your desktop.
+
+### Limits
+
+- A release is checked with a signature only if the release was signed: the
+  workflow that publishes releases signs `SHA256SUMS.txt` when the repository
+  has the secret `UPDATE_SIGNING_KEY`, and the application must be built with
+  the matching public key (`swing/resources/update-key-1.pem`). Without a key
+  in the build, `app_update` refuses every release.
+- At most 3 restarts in 10 minutes; then the tools refuse.
+- Updates are never made without a request.
+- The program in `supervisor` stays the one of the version that was installed
+  for updates. Click **Install for automatic updates...** again from a newer
+  version, with Claude closed, to renew it.
+- The smoke test after an update checks that the server answers, lists tools
+  and has the homes open. It doesn't compare `check_home` before and after.
+
 ## Security
 
 - The server listens on `127.0.0.1` only; other computers can't reach it.
@@ -763,7 +884,8 @@ pieces or textures named exactly.
   catalog of the user. Writing and importing need **Allow changes to this
   home**. Writing the file of the home, and replacing a `.sh3d` file that
   exists, need **Allow saving this home in its file, and replacing files**,
-  which is off each time the application starts. The tools can't read other
+  which is off each time the application starts unless you tick **Remember
+  these permissions for each home**. The tools can't read other
   files or reach the network. `start_visit` opens your web browser on the
   visit served by Sweet Home 3D on this computer. `sun_study` opens a window
 of the application and, with **Allow changes to this home**, changes two of
@@ -775,7 +897,9 @@ your preferences: the renderer of the 3D view and its shadows.
 | --- | --- |
 | Claude says the server must be started | Choose **Tools > Claude MCP server...** and **Start server**, or tick the box that starts it with each home |
 | Claude Desktop doesn't list Sweet Home 3D | Quit it completely, from its icon near the clock too, and reopen it. If it still doesn't, click **Connect Claude Desktop** again |
-| It worked, then stopped after an update | The registration holds the path of the application: connect again from the new version |
+| It worked, then stopped after an update | The registration holds the path of the application: connect again from the new version. Installed for automatic updates (see [Updating and restarting from Claude](#updating-and-restarting-from-claude)), the registration doesn't change with the versions |
+| `app_update` says "holds no key to check releases" | This build has no public key to verify releases: see the limits of [Updating and restarting from Claude](#updating-and-restarting-from-claude) |
+| An `app_` tool says "Not allowed" | Tick **Allow Claude to update and restart Sweet Home 3D** in **Tools > Claude MCP server...** |
 | The application folder can't be deleted or replaced | The bridge program launched by Claude (`sweethome3d-mcp`) runs from it: click **Release program folder** in **Tools > Claude MCP server...**, or quit Claude, then close Sweet Home 3D |
 | "No item has the id ..." | The item was deleted. Ask Claude to call `get_home` again |
 | "The tool ... has no argument ..." | Claude knows the tools of an older version of Sweet Home 3D. An argument the server doesn't know is refused with the list of the ones it has, instead of being dropped. Start a new conversation, or restart Claude, so it reads the tools again |
