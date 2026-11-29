@@ -798,10 +798,25 @@ public class HomeToolsMenus {
             return;
           }
           HomePieceOfFurniture piece = pieces.get(0);
-          String [] choices = {"Its whole footprint", "Over the steps that need headroom (stairs made by Add stairs)",
-              "A rectangle from its center", "No opening"};
+          // An outline drawn in the plan with the tools of rooms or of polylines, and selected with the piece
+          float [][] drawnOutline = null;
+          List<Room> selectedRooms = getSelected(Room.class);
+          List<Polyline> selectedPolylines = getSelected(Polyline.class);
+          if (selectedRooms.size() + selectedPolylines.size() == 1) {
+            drawnOutline = selectedRooms.size() == 1 ? selectedRooms.get(0).getPoints() : selectedPolylines.get(0).getPoints();
+            if (drawnOutline.length < 3) {
+              drawnOutline = null;
+            }
+          }
+          final float [][] planOutline = drawnOutline;
+          String [] choices = planOutline != null
+              ? new String [] {"Its whole footprint", "Over the steps that need headroom (stairs made by Add stairs)",
+                  "A rectangle from its center", "No opening",
+                  "The outline of the " + (selectedRooms.size() == 1 ? "room" : "line") + " selected with it"}
+              : new String [] {"Its whole footprint", "Over the steps that need headroom (stairs made by Add stairs)",
+                  "A rectangle from its center", "No opening"};
           JComboBox shapeComboBox = new JComboBox(choices);
-          shapeComboBox.setSelectedIndex(piece.getStaircaseCutOutShape() == null ? 3 : 0);
+          shapeComboBox.setSelectedIndex(planOutline != null ? 4 : piece.getStaircaseCutOutShape() == null ? 3 : 0);
           JTextField leftField = new JTextField(formatNumber(piece.getWidth() / 2), 6);
           JTextField rightField = new JTextField(formatNumber(piece.getWidth() / 2), 6);
           JTextField frontField = new JTextField(formatNumber(piece.getDepth() / 2), 6);
@@ -814,7 +829,8 @@ public class HomeToolsMenus {
           String parts = piece.getProperty(com.eteks.sweethome3d.j3d.Room3D.CUT_OUT_PARTS_PROPERTY);
           JCheckBox floorsCheckBox = new JCheckBox("Floors", parts == null || parts.indexOf("floor") >= 0);
           JCheckBox ceilingsCheckBox = new JCheckBox("Ceilings", parts == null || parts.indexOf("ceiling") >= 0);
-          JPanel form = form("Opening cut in the floors and the ceilings", shapeComboBox,
+          JPanel form = form(new JLabel("<html>Opening cut in the floors and the ceilings.<br>To draw it by hand, draw a room or a "
+                  + "closed line<br>in the plan and select it with the piece first.</html>"), shapeComboBox,
               "Rectangle: to the left of the center (cm)", leftField,
               "Rectangle: to its right (cm)", rightField,
               "Rectangle: to its front (cm)", frontField,
@@ -829,6 +845,14 @@ public class HomeToolsMenus {
                 new String [] {leftField.getText(), rightField.getText(), frontField.getText(), backField.getText()},
                 headroomField.getText(), bottomField.getText(), topField.getText(),
                 floorsCheckBox.isSelected(), ceilingsCheckBox.isSelected(), message);
+            if (cutOutCommand != null && shapeComboBox.getSelectedIndex() == 4 && planOutline != null) {
+              cutOutCommand.remove("mode");
+              List<Object> planPoints = new ArrayList<Object>();
+              for (float [] point : planOutline) {
+                planPoints.add(Arrays.asList(new Object [] {Double.valueOf(point [0]), Double.valueOf(point [1])}));
+              }
+              cutOutCommand.put("plan_points", planPoints);
+            }
             if (cutOutCommand == null) {
               JOptionPane.showMessageDialog(SwingUtilities.getRootPane(parent), message [0]);
               continue;

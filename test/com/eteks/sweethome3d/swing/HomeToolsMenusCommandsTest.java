@@ -216,6 +216,7 @@ public class HomeToolsMenusCommandsTest {
     final javax.swing.JFrame [] frame = new javax.swing.JFrame [1];
     final javax.swing.JMenu [] stateMenu = new javax.swing.JMenu [1];
     final javax.swing.JMenuItem [] cutOutItem = new javax.swing.JMenuItem [1];
+    final HomeToolsMenus [] toolsMenus = new HomeToolsMenus [1];
     final UserPreferences preferences = new DefaultUserPreferences();
     java.awt.EventQueue.invokeAndWait(new Runnable() {
         public void run() {
@@ -226,6 +227,7 @@ public class HomeToolsMenusCommandsTest {
           frame [0].setSize(900, 600);
           frame [0].setVisible(true);
           HomeToolsMenus menus = new HomeToolsMenus(view, home, preferences, controller);
+          toolsMenus [0] = menus;
           home.setSelectedItems(Arrays.asList(new com.eteks.sweethome3d.model.Selectable [] {piece}));
           stateMenu [0] = menus.createStateMenu();
           cutOutItem [0] = menus.createCutOutItem();
@@ -250,6 +252,24 @@ public class HomeToolsMenusCommandsTest {
       clickAndAccept(null, cutOutItem [0], 6, "200", titles);
       assertTrue(titles.toString(), titles.contains("Opening of stairs"));
       assertNull(this.piece.getStaircaseCutOutShape());
+
+      // An outline drawn in the plan as a room and selected with the piece is the opening proposed
+      final com.eteks.sweethome3d.model.Room outline = new com.eteks.sweethome3d.model.Room(
+          new float [][] {{480, 300}, {520, 300}, {520, 350}, {480, 350}});
+      java.awt.EventQueue.invokeAndWait(new Runnable() {
+          public void run() {
+            home.addRoom(outline);
+            home.setSelectedItems(Arrays.asList(new com.eteks.sweethome3d.model.Selectable [] {piece, outline}));
+          }
+        });
+      titles.clear();
+      clickAndAccept(null, toolsMenus [0].createCutOutItem(), -1, null, titles);
+      assertNotNull(this.piece.getStaircaseCutOutShape());
+      java.awt.geom.Rectangle2D bounds = com.eteks.sweethome3d.j3d.ModelManager.getInstance().getAreaOnFloor(this.piece).getBounds2D();
+      assertEquals(480, bounds.getMinX(), 0.05);
+      assertEquals(300, bounds.getMinY(), 0.05);
+      assertEquals(520, bounds.getMaxX(), 0.05);
+      assertEquals(350, bounds.getMaxY(), 0.05);
     } finally {
       java.awt.EventQueue.invokeAndWait(new Runnable() {
           public void run() {
