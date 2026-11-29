@@ -83,6 +83,71 @@ final class HomeStructureDefects {
     checkRailings(home, furniture, rooms, issues, counts);
     checkDoorsAboveFloors(home, furniture, rooms, issues, counts);
     checkDownspouts(furniture, issues, counts);
+    checkDormerFloors(home, rooms, issues, counts);
+  }
+
+  /**
+   * Reports the dormers that open on a room whose floor stops short of their walls: the space
+   * between the floor and the front of the dormer is open on the rooms below.
+   */
+  private static void checkDormerFloors(Home home, List<Room> rooms, List<Issue> issues, int [] counts) {
+    for (HomeRoofs.Roof roof : HomeRoofs.get(home)) {
+      Level level = roof.piece.getLevel();
+      if (!isViewable(level)) {
+        continue;
+      }
+      int dormer = 0;
+      for (AssistantRoofGeometry.Part part : roof.model.getGeometry().getParts()) {
+        if (!part.isDormer()) {
+          continue;
+        }
+        dormer++;
+        double [][] polygon = part.getPolygon();
+        if (polygon == null || polygon.length < 3) {
+          continue;
+        }
+        Area dormerArea = HomeDefects.getArea(AssistantRoofGeometry.toFloats(polygon));
+        Area open = new Area(dormerArea);
+        Area floors = new Area();
+        Room opened = null;
+        double largest = 0;
+        for (Room room : rooms) {
+          if (room.getLevel() == level && isFloor(room)) {
+            Area floor = HomeDefects.getArea(room.getPoints());
+            if (floor.getBounds2D().intersects(dormerArea.getBounds2D())) {
+              floor.intersect(dormerArea);
+              double surface = HomeDefects.getSurface(floor);
+              if (surface > largest) {
+                largest = surface;
+                opened = room;
+              }
+              floors.add(floor);
+            }
+          }
+        }
+        // A dormer over no room, as over a room open on two stories, lights the space under it
+        if (opened == null || HomeDefects.getSurface(floors) < 2000) {
+          continue;
+        }
+        open.subtract(floors);
+        for (Wall wall : home.getWalls()) {
+          if (wall.getLevel() == level && !open.isEmpty()) {
+            open.subtract(HomeDefects.getArea(wall.getPoints()));
+          }
+        }
+        double surface = HomeDefects.getSurface(open);
+        Rectangle2D bounds = open.getBounds2D();
+        if (surface >= 2500 && Math.min(bounds.getWidth(), bounds.getHeight()) >= 8) {
+          HomeDiagnostics.add(issues, counts, new Issue(Type.DORMER_OPEN_BELOW, "The dormer " + dormer + " of the roof "
+              + HomeDefects.name(HomeItemIds.getId(roof.piece) != null ? HomeItemIds.getId(roof.piece) : "", roof.piece.getName())
+              + " opens on " + label(opened, rooms) + ", whose floor stops short of it: "
+              + HomeDefects.format(Math.round(surface / 100.) / 100.) + " m2 between its walls, at x " + Math.round(bounds.getMinX())
+              + "-" + Math.round(bounds.getMaxX()) + ", y " + Math.round(bounds.getMinY()) + "-" + Math.round(bounds.getMaxY())
+              + ", have no floor, so the rooms below show from there. Bring the room up to the walls of the dormer "
+              + "(modify_room with \"points\")", opened, roof.piece));
+        }
+      }
+    }
   }
 
   /**

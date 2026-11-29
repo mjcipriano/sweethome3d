@@ -323,6 +323,7 @@ when you walk through the home in 3D. Each one names its items by id.
 | `stair_headroom` | warning | Steps of stairs made by `add_stairs` have less than 203.2 cm (6 ft 8 in) under the floor of a room of the level above, over 500 cm2 or more that the opening of the stairs leaves closed | No: `set_cutout` with `"mode":"headroom"` |
 | `cutout_empty` | info | A piece 150 cm high or more with an opening (a staircase) stands under rooms, and its opening cuts no floor and no ceiling, as one whose `top` stops under the floor | No |
 | `downspout_off_wall` | warning | A roof built by `add_roof` with gutters, default downspouts and an overhang of 15 cm or more, whose model dates from a version that put the downspouts at the start of each gutter, under the corners of the overhang | Yes: the roof is built again, with its downspouts against the walls |
+| `dormer_open_below` | warning | A dormer of a roof built by `add_roof` opens on a room of the level of the roof, and 0.25 m2 or more between the walls of the dormer have neither the floor of a room nor a wall: the rooms below show from there | No: bring the room up to the walls of the dormer |
 | `ceiling_above_roof` | warning | The ceiling of a room, or a slab used as a ceiling, passes the roof that covers it: it shows from outside | No |
 | `roof_at_ceiling` | info | A roof within 3 cm of a ceiling over a quarter of it or more: they show through each other | No |
 | `wall_outside_finish_indoors` | warning | A side of a wall that faces a room indoors has an outside material | No |

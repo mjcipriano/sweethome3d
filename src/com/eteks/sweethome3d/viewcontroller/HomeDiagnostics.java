@@ -127,7 +127,9 @@ public class HomeDiagnostics {
     /** The opening of a piece cuts no floor and no ceiling. */
     CUTOUT_EMPTY(false),
     /** The downspouts of a roof built by an earlier version stand off its walls. */
-    DOWNSPOUT_OFF_WALL(true);
+    DOWNSPOUT_OFF_WALL(true),
+    /** The floor of the room a dormer opens on stops short of the walls of the dormer. */
+    DORMER_OPEN_BELOW(false);
 
     private final boolean fixable;
 

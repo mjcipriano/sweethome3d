@@ -135,6 +135,20 @@ public class AssistantSiteAndRoofTest {
     assertTrue(summary, summary.contains("taken as a distance"));
     // The south edge goes from the east to the west: 250 cm from its west end is 770 cm from its start
     assertTrue(summary, summary.contains("its center 770 cm from"));
+    // The floor of the attic goes up to the front of the dormer; once it stops 1 m short, the check tells it
+    Room atticRoom = this.home.getRooms().get(0);
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[dormer_open_below]"));
+    float [][] atticPoints = atticRoom.getPoints();
+    float [][] shortPoints = new float [atticPoints.length][];
+    for (int i = 0; i < atticPoints.length; i++) {
+      shortPoints [i] = new float [] {atticPoints [i][0], Math.min(atticPoints [i][1], 500)};
+    }
+    atticRoom.setPoints(shortPoints);
+    String dormerCheck = run("{\"action\":\"check_home\"}");
+    assertTrue(dormerCheck, dormerCheck.contains("warning [dormer_open_below] The dormer 1 of the roof " + roofId));
+    assertTrue(dormerCheck, dormerCheck.contains("whose floor stops short of it"));
+    atticRoom.setPoints(atticPoints);
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[dormer_open_below]"));
     List<HomePieceOfFurniture> windows = getPieces("Zz roof window");
     assertEquals(summary, 2, windows.size());
     // Two windows side by side in the front wall, 100 cm apart
