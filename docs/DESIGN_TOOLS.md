@@ -170,6 +170,8 @@ from the menus. Each item runs one change that **Edit > Undo** reverts.
 | **File > Export** | Export elevation picture... | A side of the building drawn square on from the 3D models, with its width and the heights of its levels, as a PNG file |
 | **Furniture** | Open the selected doors and windows... | Turns their leaves by an angle; a negative angle opens the other way. Only models with hinges open |
 | | Close the selected doors and windows | |
+| | State > Place of the state... | Where the selected piece is in the state it shows, from its place of reference: right, front, up, angle, pitch and roll. See [Furniture states](FURNITURE_STATES.md) |
+| | Opening of stairs... | The opening that the selected staircase cuts in the floors and the ceilings above it: its whole footprint, the steps that need headroom, a rectangle from its center or nothing; the heights between which it cuts; floors, ceilings or both. It is the [`set_cutout`](MCP_COMMANDS.md) command |
 | | Furnish the selected room... | Places catalog furniture for a kind of room, clear of doors, windows and passages. A starting point to arrange by hand |
 | **Plan > Garden** | Fence, Hedge, Path along the selected line... | Draw the line with **Plan > Create polylines**, select it, then choose the item and its sizes. A fence is chosen among the 63 styles of [Fences, walls and gates](MCP_COMMANDS.md#fences-walls-and-gates), each with its usual height and posts. The line may be deleted once used |
 | | Planting bed in the selected line or room... | The same, for a closed line or a room |

@@ -38,7 +38,12 @@ plan, the furniture list and the 3D view:
   **Modify furniture > Modify openings...**, then keep the shape under a name.
   The state the piece was in keeps the shape it had;
 - **Rename the state** and **Delete the state** act on the state the piece is
-  in. A piece left with one state has no states any more.
+  in. A piece left with one state has no states any more;
+- **Place of the state...** sets where the piece is in the state it shows, from
+  its place of reference: the centimeters to its right, to its front and up,
+  the degrees it turns by, and the pitch and the roll it adds. It is the
+  `modify_state` command with `offset`, `angle`, `pitch` and `roll`. A fixed
+  place or elevation that the state had is replaced.
 
 Each change is one step of **Edit > Undo**.
 

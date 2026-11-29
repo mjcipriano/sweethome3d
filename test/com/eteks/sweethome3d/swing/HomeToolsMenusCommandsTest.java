@@ -1,0 +1,166 @@
+/*
+ * HomeToolsMenusCommandsTest.java 29 nov. 2026
+ *
+ * Sweet Home 3D, Copyright (c) 2026 Space Mushrooms <info@sweethome3d.com>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ */
+package com.eteks.sweethome3d.swing;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+
+import com.eteks.sweethome3d.io.DefaultUserPreferences;
+import com.eteks.sweethome3d.j3d.Room3D;
+import com.eteks.sweethome3d.model.Home;
+import com.eteks.sweethome3d.model.HomePieceOfFurniture;
+import com.eteks.sweethome3d.model.Level;
+import com.eteks.sweethome3d.model.UserPreferences;
+import com.eteks.sweethome3d.viewcontroller.AssistantCommandExecutor;
+import com.eteks.sweethome3d.viewcontroller.AssistantCommandParser;
+import com.eteks.sweethome3d.viewcontroller.HomeController;
+import com.eteks.sweethome3d.viewcontroller.HomeFurnitureStates;
+import com.eteks.sweethome3d.viewcontroller.HomeItemIds;
+import com.eteks.sweethome3d.viewcontroller.JSONParser;
+
+/**
+ * Tests the commands that the dialogs of the Furniture menu build from their fields: the place of
+ * a state of a piece, and the opening that stairs cut in the floors.
+ * @author Sweet Home 3D contributors
+ */
+public class HomeToolsMenusCommandsTest {
+  private String                   previousNo3D;
+  private Locale                   previousLocale;
+  private Home                     home;
+  private AssistantCommandExecutor executor;
+  private HomePieceOfFurniture     piece;
+
+  @Before
+  public void setUp() {
+    this.previousNo3D = System.getProperty("com.eteks.sweethome3d.no3D");
+    System.setProperty("com.eteks.sweethome3d.no3D", "true");
+    this.previousLocale = Locale.getDefault();
+    Locale.setDefault(Locale.UK);
+    this.home = new Home(250);
+    this.home.addLevel(new Level("Level 0", 0, 12, 250));
+    this.home.addLevel(new Level("Level 1", 262, 12, 240));
+    this.home.setSelectedLevel(this.home.getLevels().get(0));
+    UserPreferences preferences = new DefaultUserPreferences();
+    HomeController homeController = new HomeController(this.home, preferences, new SwingViewFactory());
+    homeController.getView();
+    this.executor = new AssistantCommandExecutor(this.home, preferences, homeController);
+    this.piece = new HomePieceOfFurniture(this.executor.findCatalogPiece("Table", false));
+    this.piece.setWidth(100);
+    this.piece.setDepth(300);
+    this.piece.setHeight(262);
+    this.piece.setX(500);
+    this.piece.setY(400);
+    this.home.addPieceOfFurniture(this.piece);
+    this.piece.setLevel(this.home.getLevels().get(0));
+    HomeItemIds.ensureIds(this.home);
+  }
+
+  @After
+  public void tearDown() {
+    Locale.setDefault(this.previousLocale);
+    if (this.previousNo3D == null) {
+      System.clearProperty("com.eteks.sweethome3d.no3D");
+    } else {
+      System.setProperty("com.eteks.sweethome3d.no3D", this.previousNo3D);
+    }
+  }
+
+  private String run(Map<String, Object> command) {
+    Map<String, Object> request = new LinkedHashMap<String, Object>();
+    request.put("commands", Arrays.asList(new Object [] {command}));
+    String summary = this.executor.execute(AssistantCommandParser.parse(JSONParser.toJSON(request)).getCommands());
+    assertNotNull(summary);
+    return summary;
+  }
+
+  @Test
+  public void testPlaceOfState() {
+    String id = HomeItemIds.getId(this.piece);
+    Map<String, Object> addState = new LinkedHashMap<String, Object>();
+    addState.put("action", "add_state");
+    addState.put("id", id);
+    addState.put("name", "raised");
+    addState.put("current_name", "lowered");
+    run(addState);
+    Map<String, Object> setState = new LinkedHashMap<String, Object>();
+    setState.put("action", "set_state");
+    setState.put("ids", Arrays.asList(new Object [] {id}));
+    setState.put("state", "raised");
+    run(setState);
+    assertEquals("raised", HomeFurnitureStates.getCurrentState(this.piece));
+    float elevation = this.piece.getElevation();
+
+    // A field left empty builds no command
+    assertNull(HomeToolsMenus.createStatePlaceCommand(id, "raised", 0., null, 70., 0., 0., 0., true));
+    // 10 cm to the back, 70 cm up and leaning 15 degrees
+    String summary = run(HomeToolsMenus.createStatePlaceCommand(id, "raised", 0., -10., 70., 0., -15., 0., true));
+    assertFalse(summary, summary.contains("Couldn't") || summary.contains("Ignored"));
+    assertEquals(summary, elevation + 70, this.piece.getElevation(), 0.01f);
+    assertEquals(345, Math.toDegrees(this.piece.getPitch()), 0.01);
+    HomeFurnitureStates.State stored = HomeFurnitureStates.getStoredState(this.piece, "raised");
+    assertEquals(-10f, stored.move [1], 0.001f);
+    assertEquals(70f, stored.move [2], 0.001f);
+    assertEquals(-15f, stored.pitch, 0.001f);
+    // A piece that can't be tilted gets no pitch nor roll in its command
+    assertFalse(HomeToolsMenus.createStatePlaceCommand(id, "raised", 0., 0., 0., 0., 0., 0., false).containsKey("pitch"));
+  }
+
+  @Test
+  public void testOpeningOfStairs() {
+    String id = HomeItemIds.getId(this.piece);
+    String [] message = new String [1];
+    String [] sides = {"50", "50", "0", "150"};
+    // A rectangle over the back half, that cuts floors only up to 250 cm
+    Map<String, Object> command = HomeToolsMenus.createCutOutCommand(id, 2, sides, "203.2", "", "250", true, false, message);
+    assertNotNull(message [0], command);
+    String summary = run(command);
+    assertTrue(summary, summary.contains("between 0 and 250 cm above its bottom (floors only)"));
+    assertNotNull(this.piece.getStaircaseCutOutShape());
+    assertEquals("250", this.piece.getProperty(Room3D.CUT_OUT_TOP_PROPERTY));
+    assertNull(this.piece.getProperty(Room3D.CUT_OUT_BOTTOM_PROPERTY));
+    assertEquals("floors", this.piece.getProperty(Room3D.CUT_OUT_PARTS_PROPERTY));
+    // The footprint again, with its default heights
+    summary = run(HomeToolsMenus.createCutOutCommand(id, 0, sides, "203.2", "", "", true, true, message));
+    assertTrue(summary, summary.contains("over its whole footprint"));
+    assertNull(this.piece.getProperty(Room3D.CUT_OUT_TOP_PROPERTY));
+    assertNull(this.piece.getProperty(Room3D.CUT_OUT_PARTS_PROPERTY));
+    // No opening
+    run(HomeToolsMenus.createCutOutCommand(id, 3, sides, "203.2", "", "", true, true, message));
+    assertNull(this.piece.getStaircaseCutOutShape());
+    // What can't be read is told
+    assertNull(HomeToolsMenus.createCutOutCommand(id, 2, new String [] {"50", "x", "0", "150"}, "203.2", "", "", true, true, message));
+    assertTrue(message [0], message [0].contains("four distances"));
+    assertNull(HomeToolsMenus.createCutOutCommand(id, 1, sides, "20", "", "", true, true, message));
+    assertTrue(message [0], message [0].contains("headroom"));
+    assertNull(HomeToolsMenus.createCutOutCommand(id, 0, sides, "203.2", "", "", false, false, message));
+  }
+}

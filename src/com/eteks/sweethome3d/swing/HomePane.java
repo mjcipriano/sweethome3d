@@ -1358,6 +1358,7 @@ public class HomePane extends JRootPane implements HomeView {
     furnitureMenu.add(toolsMenus.createOpenDoorsItem(true));
     furnitureMenu.add(toolsMenus.createOpenDoorsItem(false));
     furnitureMenu.add(toolsMenus.createStateMenu());
+    furnitureMenu.add(toolsMenus.createCutOutItem());
     furnitureMenu.add(toolsMenus.createFurnishRoomItem());
     furnitureMenu.addSeparator();
     JMenu importMenu = new JMenu("Import");
