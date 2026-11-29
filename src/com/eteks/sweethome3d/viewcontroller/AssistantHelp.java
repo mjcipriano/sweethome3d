@@ -57,7 +57,7 @@ public final class AssistantHelp {
       {"3D models of the web", "find_model import_model set_model_token model_credits"},
       {"Trees and plants", "add_tree add_shrub add_trees import_trees update_trees relabel_trees grow_trees set_season set_plant_style forest_fill"},
       {"Labels, dimensions and plan", "add_label add_dimension auto_dimensions set_background_image"},
-      {"States of furniture and joints of models", "add_state set_state rename_state remove_state set_joints"},
+      {"States of furniture and joints of models", "add_state modify_state set_state rename_state remove_state set_joints"},
       {"Lights, sun, doors and camera", "set_light set_sun set_environment open_door set_camera store_point_of_view"},
       {"Checks, reports and schedules", "check_home fix_home home_report set_unit_prices export_elevation measure door_schedule "
           + "window_schedule room_schedule schedule export_schedule add_symbol add_symbols symbol_schedule list_symbols "

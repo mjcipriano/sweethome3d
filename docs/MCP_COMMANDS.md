@@ -227,8 +227,9 @@ A piece can take several shapes, one at a time: see
 
 | Command | What it does |
 | --- | --- |
-| `add_state` | Gives a piece another state without changing what it shows: `id`, `name`, then `model` (a model file with the size options of `import_furniture`), or `hinges` and `rails` (a pose of its model), or nothing (a copy of the shape shown). `anchor` (`back`, `front`, `left`, `right`, `center`), `size`, `current_name`, `"switch":true` |
-| `set_state` | Puts pieces in one of their states, in one undo step: `ids`, `state` |
+| `add_state` | Gives a piece another state without changing what it shows: `id`, `name`, then `model` (a model file with the size options of `import_furniture`), or `hinges` and `rails` (a pose of its model), or nothing (a copy of the shape shown). `anchor` (`back`, `front`, `left`, `right`, `center`, with `top`, `middle` or `bottom` after a comma for the height: `back,top`), `size`, `current_name`, `"switch":true`. Where the state puts the piece: `offset` (`{"right":N,"front":N,"up":N}` in cm from the place of reference of the piece, or `left`, `back`, `down`), `angle` (degrees added); or a fixed place with `"position":"absolute"` and `x`, `y`, `angle`, `elevation`; `elevation` alone or `"absolute":["elevation"]` fixes only the height. `"from_current":true` keeps what the piece shows and where it is as the new state |
+| `modify_state` | Changes where a state puts the piece: `id`, `state`, and the keys `offset`, `angle`, `elevation`, `x`, `y`, `position`, `absolute`, `anchor` of `add_state`. A piece in this state moves with it. `"reference":true` makes the place of this state the place of reference, without moving anything |
+| `set_state` | Puts pieces in one of their states, in one undo step: `ids`, `state`. The answer gives the size, the corners and, for a piece its states move, the elevation and the angle |
 | `rename_state` | `id`, `state`, `new_name` |
 | `remove_state` | `id`, `state` |
 | `set_joints` | Turns hinges and slides rails one by one: `ids`, `hinges` (`{"1":90,"seat1_back":25}`, degrees), `rails` (cm), `joint_names` (`{"seat1_back":"hinge_2"}`) |

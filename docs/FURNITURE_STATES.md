@@ -49,8 +49,9 @@ in the furniture list, and the outlines of the other states in the plan.
 
 | Command | What it does |
 | --- | --- |
-| `add_state` | Gives a piece another state, without changing what it shows: `id`, `name`, then `model` (a model file, read as `import_furniture` reads it), or `hinges` and `rails` (a pose), or nothing (a copy of the shape shown). `anchor`, `size`, `current_name` (the name of the state the piece is in, `default` otherwise), `"switch":true` |
-| `set_state` | Puts pieces in a state: `ids`, `state`. The answer gives the new size and corners |
+| `add_state` | Gives a piece another state, without changing what it shows: `id`, `name`, then `model` (a model file, read as `import_furniture` reads it), or `hinges` and `rails` (a pose), or nothing (a copy of the shape shown). `anchor`, `size`, `current_name` (the name of the state the piece is in, `default` otherwise), `"switch":true`, and where the state puts the piece (see below) |
+| `modify_state` | Changes where a state puts the piece: `id`, `state`, then `offset`, `angle`, `elevation`, `x`, `y`, `position`, `absolute`, `anchor`, or `"reference":true` |
+| `set_state` | Puts pieces in a state: `ids`, `state`. The answer gives the new size and corners, and the elevation and the angle of a piece its states move |
 | `rename_state` | `id`, `state`, `new_name` |
 | `remove_state` | `id`, `state` |
 | `set_joints` | Sets hinges and rails one by one: `ids`, `hinges` (degrees), `rails` (cm), `joint_names` |
@@ -61,6 +62,49 @@ in the furniture list, and the outlines of the other states in the plan.
 {"action":"set_joints","ids":["F7"],"joint_names":{"door":"hinge_1"},"hinges":{"door":70}}
 {"action":"add_state","id":"F7","name":"ajar","hinges":{"door":20},"current_name":"open"}
 ```
+
+### States that move the piece
+
+A state can put the piece somewhere else: a TV on a pull-down mount raised
+above the mantel or lowered in front of it, a pendant lamp pulled down over a
+table, a chair turned to the desk.
+
+```json
+{"action":"add_state","id":"F1063","name":"raised","current_name":"lowered",
+ "model":"C:/models/tv_raised.obj","anchor":"back","offset":{"up":71.1}}
+{"action":"set_state","ids":["F1063"],"state":"raised"}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `offset` | `{"right":N,"front":N,"up":N}` in cm (or `left`, `back`, `down`): how far the piece is in this state from its place of reference, in its own directions. It turns and mirrors with the piece |
+| `angle` | Degrees added to the angle of the piece in this state |
+| `anchor` | The side kept in place when the size changes, and after a comma the part kept at its height: `bottom` (the default), `top` or `middle`. `"center,top"` keeps the top of a piece hung from the ceiling when it gets taller |
+| `position` | `relative` (the default) or `absolute`: a fixed place given by `x`, `y`, `angle` and `elevation`, by default where the piece is |
+| `elevation` | A fixed elevation above the floor of the level. Alone, it fixes only the height: the rest stays relative. With `offset` `up` it is refused, unless `"absolute":["elevation"]` says the elevation wins |
+| `absolute` | `["elevation"]`, `["place"]` or both: what is fixed in this state |
+| `from_current` | `true` keeps what the piece shows and where it is now as the new state |
+
+How positions work:
+
+- **Relative is the default.** The place of reference is the place of the
+  piece in its first state. Each other state is stored as a difference from
+  it. Move, turn or raise the piece in any state, and it is moved the same in
+  the others.
+- **The anchor applies first, then the offset.** A state with a new size
+  grows from its anchored side, then moves by its offset.
+- **A fixed place doesn't follow the piece.** A folding table moved while it
+  is open is still put away at the same place in the closet. When the piece
+  leaves a fixed state, it goes back where it was before it entered it.
+  A piece moved while it is in a fixed state changes that fixed place.
+- **`from_current` captures a place.** Move the piece by hand, then
+  `{"action":"add_state","id":"F1","name":"raised","from_current":true}`: the
+  new state is where the piece is, and the state it was in is back where the
+  piece entered it. With `"position":"absolute"` the place itself is kept.
+- **`"reference":true`** in `modify_state` makes the place of a state the
+  place of reference. The other states are told from it. Nothing moves.
+- `describe_item` gives each state both ways: its difference from the place of
+  reference, and where it puts the piece now.
 
 Other places where states appear:
 
@@ -104,7 +148,14 @@ properties of the piece, so nothing changes in the format of the file.
 | `...state.<name>.model` | The model, a content of the file (`type="CONTENT"`) |
 | `...state.<name>.modelRotation` | 9 numbers |
 | `...state.<name>.size` | Width, depth, height |
-| `...state.<name>.anchor` | `back`, `front`, `left`, `right` or `center` |
+| `...state.<name>.anchor` | `back`, `front`, `left`, `right` or `center`, then `top` or `middle` after a comma if the bottom isn't what keeps its height |
+| `...state.<name>.move` | How far the piece is from its place of reference: right, front, up |
+| `...state.<name>.turn` | Degrees added to the angle of the piece |
+| `...state.<name>.fixed` | `place`, `elevation` or both, for a state that doesn't follow the piece |
+| `...state.<name>.place` | The fixed x, y and angle in degrees |
+| `...state.<name>.elevation` | The fixed elevation |
+| `com.eteks.sweethome3d.stateEntered` | Where the piece was when it entered its state: x, y, angle, elevation |
+| `com.eteks.sweethome3d.stateBasePlace`, `...stateBaseElevation` | Where a piece in a fixed state goes back, and the state it was in |
 | `...state.<name>.offset` | Where the center of a pose is from the one of the model at rest |
 | `...state.<name>.modelTransformations` | `name:12 numbers`, separated by semicolons |
 | `...state.<name>.modelMaterials` | The materials changed in this state, at JSON format |
@@ -147,3 +198,11 @@ these keys ignore them and get the plain piece.
 - A glTF file with several scenes isn't read as several states.
 - A rail distance is in cm at the scale of the width of the piece.
 - States don't animate: a piece jumps from one to the other.
+- A state doesn't change the pitch, the roll or the level of a piece.
+- The Furniture > State menu switches states and names what the piece shows;
+  the offsets and fixed places are set by commands only.
+- A piece moved by a state isn't followed by the pieces that stand on it.
+- A state stored by 7.35 or 7.36 has no position: it keeps the elevation and
+  the anchored side of the piece, as before. A version older than this one
+  that opens a home with positions shows the piece where it was saved, and
+  switches states without moving it.
