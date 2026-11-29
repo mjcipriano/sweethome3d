@@ -842,7 +842,7 @@ public class OpenGLSceneRenderer {
       for (Item item : entry.items) {
         if (item.pickable && item.owner != null
             && item.mesh.mode == GL.GL_TRIANGLES) {
-          double distance = getIntersectionDistance(item, ray, closestDistance);
+          double distance = getIntersectionDistance(item, ray, closestDistance, false);
           if (distance < closestDistance) {
             closestDistance = distance;
             closestObject = item.owner;
@@ -902,6 +902,8 @@ public class OpenGLSceneRenderer {
    * Returns the shape made of triangles which is the closest to the camera at the pixel (x, y)
    * of the last image, whether it can be picked with the mouse or not, or <code>null</code>
    * if there's none. A shape seen through, like the glass of a window, is the one returned.
+   * The faces that aren't drawn from the side of the camera, as the back of a ceiling drawn from
+   * under it only, are passed through as in the image.
    */
   public PickedShape pickShape(int x, int y) {
     double [] ray = getPixelRay(this.lastImageView, x, y);
@@ -913,7 +915,7 @@ public class OpenGLSceneRenderer {
     for (ObjectEntry entry : this.objects.values()) {
       for (Item item : entry.items) {
         if (item.mesh.mode == GL.GL_TRIANGLES) {
-          double distance = getIntersectionDistance(item, ray, closestDistance);
+          double distance = getIntersectionDistance(item, ray, closestDistance, true);
           if (distance < closestDistance) {
             closestDistance = distance;
             closestItem = item;
@@ -932,8 +934,10 @@ public class OpenGLSceneRenderer {
   /**
    * Returns the distance from the origin of <code>ray</code> to the closest
    * triangle of a shape it goes through, or infinity.
+   * @param drawnFacesOnly <code>true</code> to ignore the triangles that face culling doesn't draw
+   *          from the side the ray comes from
    */
-  private double getIntersectionDistance(Item item, double [] ray, double maxDistance) {
+  private double getIntersectionDistance(Item item, double [] ray, double maxDistance, boolean drawnFacesOnly) {
     // Express the ray in the coordinates of the shape
     Matrix4d matrix = new Matrix4d();
     float [] m = item.matrix;
@@ -1006,6 +1010,12 @@ public class OpenGLSceneRenderer {
       }
     }
     double closest = maxDistance;
+    // The sign of the determinant of the triangles drawn: counter clockwise ones are front faces,
+    // and a mirrored shape shows its other side
+    double drawnSign = 0;
+    if (drawnFacesOnly && item.state != null && item.state.cullFace != PolygonAttributes.CULL_NONE) {
+      drawnSign = (item.state.cullFace == PolygonAttributes.CULL_BACK ? 1 : -1) * (matrix.determinant() < 0 ? -1 : 1);
+    }
     double ox = origin.x, oy = origin.y, oz = origin.z;
     double rx = direction.x, ry = direction.y, rz = direction.z;
     for (int i = 0; i + 8 < positions.length; i += 9) {
@@ -1019,7 +1029,7 @@ public class OpenGLSceneRenderer {
       double py = rz * e2x - rx * e2z;
       double pz = rx * e2y - ry * e2x;
       double determinant = e1x * px + e1y * py + e1z * pz;
-      if (determinant > -1E-12 && determinant < 1E-12) {
+      if (determinant > -1E-12 && determinant < 1E-12 || determinant * drawnSign < 0) {
         continue;
       }
       double inverseDeterminant = 1 / determinant;

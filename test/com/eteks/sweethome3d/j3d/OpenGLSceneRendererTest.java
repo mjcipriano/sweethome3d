@@ -223,6 +223,65 @@ public class OpenGLSceneRendererTest {
   }
 
   /**
+   * A face drawn from one side only and seen from its other side isn't in the image, and isn't
+   * what is told to be at its pixels: the shape behind it is.
+   */
+  @Test
+  public void testBackOfOneSidedFaceIsNotPicked() throws Exception {
+    // A red square that turns its back to the camera, in front of a green one
+    Shape3D oneSidedSquare = createSquare(1, new Color3f(1, 0, 0), false);
+    oneSidedSquare.getAppearance().setPolygonAttributes(
+        new PolygonAttributes(PolygonAttributes.POLYGON_FILL, PolygonAttributes.CULL_BACK, 0));
+    Transform3D halfTurn = new Transform3D();
+    halfTurn.rotY(Math.PI);
+    halfTurn.setTranslation(new Vector3f(0, 0, -5));
+    TransformGroup transformGroup = new TransformGroup(halfTurn);
+    transformGroup.addChild(oneSidedSquare);
+    final BranchGroup frontObject = new BranchGroup();
+    frontObject.addChild(transformGroup);
+    final BranchGroup backObject = createObject(createSquare(2, new Color3f(0, 1, 0), false), new Vector3f(0, 0, -8));
+    final BranchGroup root = new BranchGroup();
+    final Group objects = new Group();
+    objects.addChild(frontObject);
+    objects.addChild(backObject);
+    root.addChild(objects);
+    root.addChild(new Background(new Color3f(0, 0, 1)));
+    root.addChild(new AmbientLight(new Color3f(0.2f, 0.2f, 0.2f)));
+    root.addChild(new DirectionalLight(new Color3f(1, 1, 1), new Vector3f(0, 0, -1)));
+
+    final OpenGLSceneRenderer renderer = new OpenGLSceneRenderer();
+    renderer.setScene(root, objects);
+    final BufferedImage [] image = {null};
+    final OpenGLSceneRenderer.PickedShape [] picked = {null, null};
+    draw(renderer, new Drawing() {
+        public void draw(GL2 gl, GLAutoDrawable drawable) throws InterruptedException {
+          OpenGLSceneRenderer.Frame frame = renderer.prepareFrame(new Transform3D(), Math.PI / 3, 0.1, 100);
+          int frameCount = 0;
+          do {
+            renderer.renderFrame(gl, frame, 200, 200);
+            Thread.sleep(5);
+          } while (renderer.isLoading() && frameCount++ < 1000);
+          Assume.assumeTrue("No frame buffer object", renderer.isAdvancedRenderingAvailable());
+          image [0] = renderer.renderImage(gl, frame, 200, 200);
+          picked [0] = renderer.pickShape(100, 100);
+          // Seen from its front, the red square is the one at the center
+          Transform3D behind = new Transform3D();
+          behind.rotY(Math.PI);
+          behind.setTranslation(new Vector3f(0, 0, -7));
+          OpenGLSceneRenderer.Frame frameFromBehind = renderer.prepareFrame(behind, Math.PI / 3, 0.1, 100);
+          renderer.renderImage(gl, frameFromBehind, 200, 200);
+          picked [1] = renderer.pickShape(100, 100);
+        }
+      });
+    int center = image [0].getRGB(100, 100);
+    assertTrue("Green expected at center but was " + Integer.toHexString(center),
+        (center >> 16 & 0xFF) < 60 && (center >> 8 & 0xFF) > 200);
+    assertSame(backObject, picked [0].getObject());
+    assertEquals(8, picked [0].getDistance(), 0.15);
+    assertSame(frontObject, picked [1].getObject());
+  }
+
+  /**
    * A light source lights the pixels of a surface according to their distance,
    * whatever the count of its vertices.
    */

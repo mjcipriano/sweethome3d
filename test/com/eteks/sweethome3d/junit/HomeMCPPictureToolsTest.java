@@ -88,6 +88,7 @@ public class HomeMCPPictureToolsTest {
   private final List<HomeMCPHandler.Image3DRequest> requests = new ArrayList<HomeMCPHandler.Image3DRequest>();
   private final List<Home>                          planHomes = new ArrayList<Home>();
   private boolean                                   identifying = true;
+  private boolean                                   cameraInSofa;
 
   @Before
   public void setUp() throws Exception {
@@ -222,6 +223,10 @@ public class HomeMCPPictureToolsTest {
             if ("W1".equals(HomeItemIds.getId(homeWall))) {
               firstWall = homeWall;
             }
+          }
+          if (cameraInSofa && y != 5) {
+            // The sofa fills the picture, 3 cm from the camera
+            return new HomeMCPHandler.IdentifiedItem(x, y, furniture.get(0), "Cushion", "fabric", new float [] {300, 320, 45}, 3);
           }
           switch (x) {
             case 10 :
@@ -393,9 +398,14 @@ public class HomeMCPPictureToolsTest {
     String text = text(result);
     // The pixels are the ones asked, in the picture asked
     HomeMCPHandler.Image3DRequest request = this.requests.get(this.requests.size() - 1);
-    assertEquals(7, request.getIdentifiedPixels().size());
+    // With the five pixels that tell whether the camera stands in an item
+    assertEquals(12, request.getIdentifiedPixels().size());
     assertEquals(20, request.getIdentifiedPixels().get(1) [0]);
+    assertEquals(200, request.getIdentifiedPixels().get(7) [0]);
+    assertEquals(150, request.getIdentifiedPixels().get(7) [1]);
     assertFalse(request.isLabels());
+    assertFalse(text, text.contains("The camera is in"));
+    assertFalse(text, text.contains("[200,150]"));
     assertTrue(text, text.contains("[10,5]: W1 wall, its left side (color #D5AC6B), at x 200, y -5, elevation 120 cm, 3.45 m from the camera"));
     assertTrue(text, text.contains("[20,5]: W1 wall, its top"));
     assertTrue(text, text.contains("[30,5]: R1 room \"Living\", its floor"));
@@ -404,6 +414,16 @@ public class HomeMCPPictureToolsTest {
     // The edge of the outline of the roof the closest to the point (300, 0) is its first one, 30 cm away
     assertTrue(text, text.contains("[60,5]: F3 \"Roof\" (roof), material \"color_8C4A3C\", 30 cm from its edge 1"));
     assertTrue(text, text.contains("[70,5]: nothing of the home"));
+
+    // A camera in a piece is told, whether pixels are identified or not
+    this.cameraInSofa = true;
+    text = text("get_3d_image", "{\"view\":\"south_east\",\"width\":400,\"height\":300,\"identify\":[[10,5]]}");
+    assertTrue(text, text.contains("The camera is in F1 \"Sofa\" or against it"));
+    assertTrue(text, text.contains("[10,5]: W1 wall"));
+    text = text("get_3d_image", "{\"view\":\"south_east\"}");
+    assertTrue(text, text.contains("The camera is in F1 \"Sofa\" or against it"));
+    assertFalse(text, text.contains("At the pixels of"));
+    this.cameraInSofa = false;
 
     // The other side of the wall has no color; one pixel may be given without the brackets of a list
     this.wall.setLeftSideColor(null);

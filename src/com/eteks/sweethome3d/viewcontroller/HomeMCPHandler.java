@@ -2830,6 +2830,39 @@ public class HomeMCPHandler {
    * the id and the name of the item, and its part.
    */
   @SuppressWarnings("unchecked")
+  /** Under this distance in cm, an item that fills a picture hides everything else from its camera. */
+  private static final float CAMERA_IN_ITEM_DISTANCE = 12;
+
+  /**
+   * Returns the warning that the camera of a picture stands in an item or against it, when the same
+   * item is drawn closer than {@value #CAMERA_IN_ITEM_DISTANCE} cm at four of the five given
+   * pixels at least, or an empty text.
+   */
+  static String describeItemAroundCamera(List<IdentifiedItem> probes) {
+    Map<Object, int []> counts = new LinkedHashMap<Object, int []>();
+    for (IdentifiedItem probe : probes) {
+      if (probe.getItem() != null && probe.getPoint() != null && probe.getDistance() < CAMERA_IN_ITEM_DISTANCE) {
+        int [] count = counts.get(probe.getItem());
+        if (count == null) {
+          counts.put(probe.getItem(), count = new int [1]);
+        }
+        count [0]++;
+      }
+    }
+    for (Map.Entry<Object, int []> entry : counts.entrySet()) {
+      if (entry.getValue() [0] >= 4) {
+        Object item = entry.getKey();
+        String id = HomeItemIds.getId(item);
+        String name = item instanceof HomePieceOfFurniture ? " \"" + ((HomePieceOfFurniture)item).getName() + "\""
+            : item instanceof Room && ((Room)item).getName() != null ? " \"" + ((Room)item).getName() + "\"" : "";
+        return " The camera is in " + (id != null ? id : item instanceof Wall ? "a wall" : item instanceof Room ? "a room surface" : "an item")
+            + name + " or against it: that item fills the picture from less than " + Math.round(CAMERA_IN_ITEM_DISTANCE)
+            + " cm. Move the camera away from it, or leave it out with \"hide_ids\".";
+      }
+    }
+    return "";
+  }
+
   public static String describeIdentifiedItem(Home drawnHome, IdentifiedItem identifiedItem) {
     Object item = identifiedItem.getItem();
     float [] point = identifiedItem.getPoint();
@@ -3779,8 +3812,13 @@ public class HomeMCPHandler {
     if (imageRequest != null && drawnHome != null) {
       imageRequest.setDrawnHome(drawnHome);
     }
+    // Five more pixels tell whether the camera stands in an item or against it
+    List<int []> probedPixels = new ArrayList<int []>(identifiedPixels);
+    for (int [] probe : new int [][] {{2, 2}, {1, 1}, {3, 1}, {1, 3}, {3, 3}}) {
+      probedPixels.add(new int [] {width * probe [0] / 4, height * probe [1] / 4});
+    }
     if (imageRequest != null) {
-      imageRequest.setIdentifiedPixels(identifiedPixels.isEmpty() ? null : identifiedPixels);
+      imageRequest.setIdentifiedPixels(probedPixels);
       imageRequest.setLabels(labels);
     }
     Image3D image = sweep != null
@@ -3794,6 +3832,13 @@ public class HomeMCPHandler {
     if (image == null || image.getImage() == null) {
       return toolResult("The home can't be rendered in 3D here.", true);
     }
+    String cameraInItem = "";
+    if (imageRequest != null && image.getIdentifiedItems() != null && image.getIdentifiedItems().size() == probedPixels.size()) {
+      List<IdentifiedItem> items = image.getIdentifiedItems();
+      cameraInItem = describeItemAroundCamera(items.subList(identifiedPixels.size(), items.size()));
+      image.setIdentifiedItems(identifiedPixels.isEmpty() ? null
+          : new ArrayList<IdentifiedItem>(items.subList(0, identifiedPixels.size())));
+    }
     String description = (image.getDescription() != null ? image.getDescription() + ", " : "")
         + (sweep != null && !sweep.hours ? sweep.times.length + " pictures of " : "")
         + width + " x " + height + " pixels, in " + Math.round((System.currentTimeMillis() - start) / 100.) / 10. + " s. "
@@ -3801,7 +3846,8 @@ public class HomeMCPHandler {
         + (allLevels ? "All levels." : "Levels above "
             + (selectedLevel != null ? "\"" + selectedLevel.getName() + "\"" : "the selected one") + " left out.")
         + hiddenDescription
-        + ignoredCameraKeys;
+        + ignoredCameraKeys
+        + cameraInItem;
     if (sweep != null) {
       description += "\n" + sweep.text;
     }
