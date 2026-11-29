@@ -1973,13 +1973,14 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
    * seen from each of the given places, in the same order. The scene is built once for all of them,
    * where {@link #createOpenGLImage(Home, UserPreferences, int, int, boolean, boolean, List, List)
    * createOpenGLImage} builds it for each picture.
-   * @param home  a home that this method may change: its camera takes each place in turn
-   * @param poses the places the home is seen from
+   * @param home   a home that this method may change: its camera takes each place in turn
+   * @param poses  the places the home is seen from
+   * @param pixels the pixels to identify from each place
    * @return a list of items for each place, or <code>null</code> if the OpenGL renderer isn't available
    */
   public static List<List<DrawnItem>> identifyOpenGLViews(Home home, UserPreferences preferences,
                                                           List<com.eteks.sweethome3d.viewcontroller.HomeViewpoints.Pose> poses,
-                                                          int width, int height, List<int []> pixels) {
+                                                          int width, int height, List<List<int []>> pixels) {
     if ("false".equalsIgnoreCase(System.getProperty("com.eteks.sweethome3d.opengl.images"))) {
       return null;
     }
@@ -1992,7 +1993,11 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
       }
       List<Selectable> emptySelection = Collections.emptyList();
       home.setSelectedItems(emptySelection);
+      long sceneStart = System.currentTimeMillis();
       BranchGroup sceneRoot = component.createSceneTree(false, false, true);
+      long sceneTime = System.currentTimeMillis() - sceneStart;
+      long drawTime = 0;
+      long pickTime = 0;
       List<List<DrawnItem>> views = new ArrayList<List<DrawnItem>>();
       synchronized (OPENGL_IMAGES_LOCK) {
         if (openGLImagesOffscreen == null) {
@@ -2009,11 +2014,31 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
                 camera.getZ(), camera.getYaw(), camera.getPitch());
             float fieldOfView = camera.getFieldOfView();
             double [] clipDistances = component.getClipDistances(camera, width, height, 24);
-            openGLImagesOffscreen.createImage(transform, fieldOfView != 0 ? fieldOfView : Math.PI * 63 / 180,
-                clipDistances [0], clipDistances [1], width, height, 1, false, false);
+            long drawStart = System.currentTimeMillis();
+            if (views.isEmpty()) {
+              // The shapes of the scene are read once; nothing is drawn, as only what each view would show is asked
+              openGLImagesOffscreen.prepareShapes(transform, fieldOfView != 0 ? fieldOfView : Math.PI * 63 / 180,
+                  clipDistances [0], clipDistances [1]);
+            }
+            openGLImagesOffscreen.prepareView(transform, fieldOfView != 0 ? fieldOfView : Math.PI * 63 / 180,
+                clipDistances [0], clipDistances [1], width, height);
+            long pickStart = System.currentTimeMillis();
+            drawTime += pickStart - drawStart;
+            if (views.isEmpty() && Boolean.getBoolean("com.eteks.sweethome3d.viewsTiming")) {
+              System.err.println("Shapes read in " + (pickStart - drawStart) + " ms");
+            }
             List<DrawnItem> items = new ArrayList<DrawnItem>();
-            pickPixels(pixels, items);
+            pickPixels(pixels.get(views.size()), items);
+            pickTime += System.currentTimeMillis() - pickStart;
             views.add(items);
+          }
+          if (Boolean.getBoolean("com.eteks.sweethome3d.viewsTiming")) {
+            int pixelCount = 0;
+            for (List<int []> viewPixels : pixels) {
+              pixelCount += viewPixels.size();
+            }
+            System.err.println("Views identified: scene " + sceneTime + " ms, " + poses.size() + " views prepared in " + drawTime
+                + " ms, " + pixelCount + " pixels identified in " + pickTime + " ms");
           }
         } catch (RuntimeException ex) {
           openGLImagesOffscreen.dispose();
@@ -2055,8 +2080,10 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
    * Adds to <code>items</code> what the last image of the OpenGL context of images shows at pixels.
    */
   private static void pickPixels(List<int []> pixels, List<DrawnItem> items) {
-    for (int [] pixel : pixels) {
-      com.eteks.sweethome3d.j3d.OpenGLSceneRenderer.PickedShape shape = openGLImagesOffscreen.pickShape(pixel [0], pixel [1]);
+    List<com.eteks.sweethome3d.j3d.OpenGLSceneRenderer.PickedShape> shapes = openGLImagesOffscreen.pickShapes(pixels);
+    for (int i = 0; i < pixels.size(); i++) {
+      int [] pixel = pixels.get(i);
+      com.eteks.sweethome3d.j3d.OpenGLSceneRenderer.PickedShape shape = shapes.get(i);
       if (shape == null) {
         items.add(new DrawnItem(pixel [0], pixel [1], null, null, null, 0));
       } else {

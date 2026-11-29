@@ -282,6 +282,107 @@ public class OpenGLSceneRendererTest {
   }
 
   /**
+   * The pixels of an image are identified through the trees of shapes and of triangles as one by one:
+   * a wall of 5000 triangles in steps, in front of a hundred small squares.
+   */
+  @Test
+  public void testManyPixelsOfManyTrianglesArePicked() throws Exception {
+    // Fifty columns of fifty quads from x = -2.5 to 2.5 and y = -2.5 to 2.5, each column 0.01 farther than the one before
+    int columns = 50;
+    javax.media.j3d.TriangleArray steps = new javax.media.j3d.TriangleArray(columns * columns * 6, GeometryArray.COORDINATES);
+    float [] coordinates = new float [columns * columns * 18];
+    int index = 0;
+    for (int i = 0; i < columns; i++) {
+      float x1 = -2.5f + i * 0.1f;
+      float x2 = x1 + 0.1f;
+      float z = -6 - i * 0.01f;
+      for (int j = 0; j < columns; j++) {
+        float y1 = -2.5f + j * 0.1f;
+        float y2 = y1 + 0.1f;
+        float [] quad = {x1, y1, z, x2, y1, z, x2, y2, z, x1, y1, z, x2, y2, z, x1, y2, z};
+        System.arraycopy(quad, 0, coordinates, index, 18);
+        index += 18;
+      }
+    }
+    steps.setCoordinates(0, coordinates);
+    Appearance appearance = new Appearance();
+    appearance.setPolygonAttributes(new PolygonAttributes(PolygonAttributes.POLYGON_FILL, PolygonAttributes.CULL_NONE, 0));
+    final BranchGroup wall = new BranchGroup();
+    wall.addChild(new Shape3D(steps, appearance));
+    final BranchGroup root = new BranchGroup();
+    final Group objects = new Group();
+    objects.addChild(wall);
+    // A hundred squares behind it, and one in front of its middle
+    for (int i = 0; i < 100; i++) {
+      objects.addChild(createObject(createSquare(0.05f, new Color3f(0, 1, 0), false),
+          new Vector3f(-2.4f + (i % 10) * 0.5f, -2.4f + (i / 10) * 0.5f, -9)));
+    }
+    final BranchGroup front = createObject(createSquare(0.2f, new Color3f(1, 0, 0), false), new Vector3f(0, 0, -3));
+    objects.addChild(front);
+    root.addChild(objects);
+    root.addChild(new Background(new Color3f(0, 0, 1)));
+    root.addChild(new AmbientLight(new Color3f(1, 1, 1)));
+
+    final OpenGLSceneRenderer renderer = new OpenGLSceneRenderer();
+    renderer.setScene(root, objects);
+    final java.util.List<int []> pixels = new java.util.ArrayList<int []>();
+    for (int y = 4; y < 200; y += 8) {
+      for (int x = 4; x < 200; x += 8) {
+        pixels.add(new int [] {x, y});
+      }
+    }
+    final java.util.List<OpenGLSceneRenderer.PickedShape> picked = new java.util.ArrayList<OpenGLSceneRenderer.PickedShape>();
+    final java.util.List<OpenGLSceneRenderer.PickedShape> pickedWithoutDrawing = new java.util.ArrayList<OpenGLSceneRenderer.PickedShape>();
+    draw(renderer, new Drawing() {
+        public void draw(GL2 gl, GLAutoDrawable drawable) throws InterruptedException {
+          OpenGLSceneRenderer.Frame frame = renderer.prepareFrame(new Transform3D(), Math.PI / 3, 0.1, 100);
+          int frameCount = 0;
+          do {
+            renderer.renderFrame(gl, frame, 200, 200);
+            Thread.sleep(5);
+          } while (renderer.isLoading() && frameCount++ < 1000);
+          Assume.assumeTrue("No frame buffer object", renderer.isAdvancedRenderingAvailable());
+          renderer.renderImage(gl, frame, 200, 200);
+          picked.addAll(renderer.pickShapes(pixels));
+          // The same view prepared without drawing it tells the same
+          renderer.prepareImageView(new Transform3D(), Math.PI / 3, 0.1, 100, 200, 200);
+          pickedWithoutDrawing.addAll(renderer.pickShapes(pixels));
+        }
+      });
+    assertEquals(pixels.size(), picked.size());
+    int wallPixels = 0;
+    int frontPixels = 0;
+    for (int i = 0; i < pixels.size(); i++) {
+      OpenGLSceneRenderer.PickedShape shape = picked.get(i);
+      OpenGLSceneRenderer.PickedShape other = pickedWithoutDrawing.get(i);
+      assertEquals(shape == null, other == null);
+      if (shape == null) {
+        continue;
+      }
+      assertSame(shape.getObject(), other.getObject());
+      assertEquals(shape.getDistance(), other.getDistance(), 1E-6);
+      double [] point = shape.getPoint();
+      if (shape.getObject() == wall) {
+        // The step of the wall at the abscissa of the point seen
+        int column = (int)Math.floor((point [0] + 2.5) / 0.1);
+        assertEquals("At " + pixels.get(i) [0] + "," + pixels.get(i) [1], -6 - column * 0.01, point [2], 1E-3);
+        wallPixels++;
+      } else if (shape.getObject() == front) {
+        assertEquals(-3, point [2], 1E-3);
+        frontPixels++;
+      } else {
+        // A square behind the wall shows around it only
+        assertTrue(Math.abs(point [0]) > 2.5 || Math.abs(point [1]) > 2.5);
+      }
+    }
+    assertTrue(wallPixels + " pixels of the wall", wallPixels > 200);
+    assertTrue(frontPixels + " pixels of the square in front", frontPixels >= 4);
+    // The pixel at the center shows the square in front, a pixel beside it the wall
+    assertSame(front, renderer.pickShape(100, 100).getObject());
+    assertSame(wall, renderer.pickShape(140, 100).getObject());
+  }
+
+  /**
    * A light source lights the pixels of a surface according to their distance,
    * whatever the count of its vertices.
    */

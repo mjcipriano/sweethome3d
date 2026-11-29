@@ -397,27 +397,29 @@ public class HomeMCPPictureToolsTest {
     assertFalse(isError("apply_commands", "{\"commands\":["
         + "{\"action\":\"add_roof\",\"points\":[[-30,-30],[630,-30],[630,430],[-30,430]],\"type\":\"gable\",\"pitch\":30}]}"));
     int before = this.requests.size();
-    String text = text("check_home", "{\"visual\":true}");
+    String text = text("check_home", "{\"visual\":true,\"quality\":\"fast\"}");
     // Six pictures of the room, five of the home from above and four from its sides
     assertEquals(text, 15, this.requests.size() - before);
     assertEquals(48, this.requests.get(before).getIdentifiedPixels().size());
     assertEquals(320, this.requests.get(before).getWidth());
     // The pictures from outside are looked at closely
     assertEquals(64 * 48, this.requests.get(before + 6).getIdentifiedPixels().size());
-    assertTrue(text, text.contains("Visual sweep: 1 room seen from inside (around, up and down) and the home from above and from its sides, in 15 pictures"));
+    assertTrue(text, text.contains("Visual sweep: 1 room seen from inside (around, up and down) and the home from above and from its sides, in 15 views"));
     // The stand-in renderer draws nothing at 6 columns of pixels of 8, and the roof at one of them
     assertTrue(text, text.contains("R1 \"Living\""));
     assertTrue(text, text.contains("looking up: the sky or the background shows in 75 % of the view"));
-    assertTrue(text, text.contains("looking up: the roof F3 \"Roof\" shows, which the ceiling of the room should hide in 13 % of the view, "
-        + "as at x 300, y 0, elevation 300 cm"));
+    // What shows in several views of a room is told once, with the count of the other views
+    assertTrue(text, text.contains("the roof F3 \"Roof\" shows, which the ceiling of the room should hide in 13 % of the view, "
+        + "as at x 300, y 0, elevation 300 cm (and in 5 other views)"));
+    assertEquals(text, text.indexOf("the roof F3"), text.lastIndexOf("the roof F3"));
     // The sky seen around isn't reported: it shows through doors and windows
     assertFalse(text, text.contains("looking down the plan: the sky"));
 
     // A side of a wall that faces the room, seen from outside
     this.wallSideFromOutside = true;
-    text = text("check_home", "{\"visual\":true}");
+    text = text("check_home", "{\"visual\":true,\"quality\":\"fast\"}");
     assertTrue(text, text.contains("The home seen from above: the side of W1 that faces R1 \"Living\" shows: a side indoors seen from outside"));
-    assertTrue(text, text.contains("The home seen from the left of the plan: the side of W1 that faces R1 \"Living\" shows"));
+    assertTrue(text, text.contains("(and in 8 other views)"));
     this.wallSideFromOutside = false;
 
     // Only the rooms asked, without the pictures from above, within a count of pictures
@@ -425,7 +427,20 @@ public class HomeMCPPictureToolsTest {
     text = text("check_home", "{\"visual\":true,\"rooms\":[\"R1\"],\"exterior\":false}");
     assertEquals(text, 6, this.requests.size() - before);
     text = text("check_home", "{\"visual\":true,\"budget\":3}");
-    assertTrue(text, text.contains("1 room wasn't seen: the sweep stopped at 3 pictures"));
+    assertTrue(text, text.contains("1 room wasn't seen: the sweep stopped at 3 views"));
+    // By default four times more pixels of each view are looked at; the highest quality sees a room from five places
+    before = this.requests.size();
+    text = text("check_home", "{\"visual\":true}");
+    assertEquals(15, this.requests.size() - before);
+    assertEquals(192, this.requests.get(before).getIdentifiedPixels().size());
+    assertEquals(96 * 72, this.requests.get(before + 6).getIdentifiedPixels().size());
+    assertTrue(text, text.contains("(quality normal)"));
+    before = this.requests.size();
+    text = text("check_home", "{\"visual\":true,\"quality\":\"high\",\"exterior\":false}");
+    assertEquals(text, 30, this.requests.size() - before);
+    assertEquals(768, this.requests.get(before).getIdentifiedPixels().size());
+    assertTrue(text, text.contains("(quality high)"));
+    assertTrue(text("check_home", "{\"visual\":true,\"quality\":\"best\"}").contains("\"quality\" is fast, normal or high"));
     // Without the pixels identified, the sweep says so
     this.identifying = false;
     text = text("check_home", "{\"visual\":true}");

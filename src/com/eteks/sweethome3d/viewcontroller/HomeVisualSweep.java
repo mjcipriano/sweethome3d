@@ -47,18 +47,21 @@ import com.eteks.sweethome3d.model.Wall;
 final class HomeVisualSweep {
   private static final int   WIDTH = 320;
   private static final int   HEIGHT = 240;
-  private static final int   COLUMNS = 8;
-  private static final int   ROWS = 6;
-  private static final int   EXTERIOR_COLUMNS = 64;
-  private static final int   EXTERIOR_ROWS = 48;
+  /**
+   * How closely a quality looks: {columns and rows of the pixels identified in a view from inside a room, the least
+   * count of them that show something for it to be reported, columns and rows from outside and their least count,
+   * places a room is seen from}.
+   */
+  private static final int [][] QUALITIES = {
+      {8, 6, 2, 64, 48, 8, 1},
+      {16, 12, 2, 96, 72, 12, 1},
+      {32, 24, 4, 160, 120, 20, 5}};
+  private static final String [] QUALITY_NAMES = {"fast", "normal", "high"};
   /** The count of pictures drawn from above the home, before the ones from its sides. */
   private static final int   ABOVE_VIEWS = 5;
-  /** The least count of pixels of a picture from outside for what they show to be reported. */
-  private static final int   MIN_EXTERIOR_PIXELS = 8;
-  /** The least count of pixels of a picture that show something for it to be reported. */
-  private static final int   MIN_PIXELS = 2;
-  private static final int   DEFAULT_BUDGET = 150;
-  private static final int   MAX_BUDGET = 600;
+
+  private static final int   DEFAULT_BUDGET = 1500;
+  private static final int   MAX_BUDGET = 6000;
   private static final String [] VIEW_NAMES = {"looking down the plan", "looking to the left of the plan", "looking up the plan",
       "looking to the right of the plan", "looking up", "looking down"};
 
@@ -71,6 +74,8 @@ final class HomeVisualSweep {
    */
   private static final class Finding {
     String    text;
+    /** The room and what shows in it, whatever the view. */
+    String    group;
     int       pixels;
     int       picturePixels;
     float []  point;
@@ -112,6 +117,11 @@ final class HomeVisualSweep {
       finding.text = text;
       finding.point = point;
       finding.picturePixels = picturePixels;
+      // The key ends with what shows, after the room or the outside and the view
+      int separator = key.lastIndexOf(": ");
+      String view = separator > 0 ? key.substring(0, separator) : "";
+      finding.group = (view.indexOf(", looking") > 0 ? view.substring(0, view.indexOf(", looking")) : "outside")
+          + "|" + key.substring(separator + 2);
       findings.put(key, finding);
     }
     finding.pixels++;
@@ -193,6 +203,20 @@ final class HomeVisualSweep {
     int budget = arguments.get("budget") instanceof Number
         ? Math.max(1, Math.min(MAX_BUDGET, ((Number)arguments.get("budget")).intValue())) : DEFAULT_BUDGET;
     boolean exterior = !Boolean.FALSE.equals(arguments.get("exterior"));
+    int quality = 1;
+    if (arguments.get("quality") != null) {
+      quality = java.util.Arrays.asList(QUALITY_NAMES).indexOf(String.valueOf(arguments.get("quality")).trim().toLowerCase(Locale.ENGLISH));
+      if (quality < 0) {
+        return "Visual sweep: \"quality\" is fast, normal or high.";
+      }
+    }
+    final int columns = QUALITIES [quality][0];
+    final int rows = QUALITIES [quality][1];
+    final int minPixels = QUALITIES [quality][2];
+    final int exteriorColumns = QUALITIES [quality][3];
+    final int exteriorRows = QUALITIES [quality][4];
+    final int minExteriorPixels = QUALITIES [quality][5];
+    final int placesPerRoom = QUALITIES [quality][6];
 
     List<Room> rooms = new ArrayList<Room>();
     List<String> indoorIds = new ArrayList<String>();
@@ -213,10 +237,11 @@ final class HomeVisualSweep {
       }
       rooms.add(room);
     }
-    List<int []> grid = getGrid(WIDTH, HEIGHT, COLUMNS, ROWS);
+    List<int []> grid = getGrid(WIDTH, HEIGHT, columns, rows);
     // The places the home is seen from: six for each room, then five above the home
     List<HomeViewpoints.Pose> poses = new ArrayList<HomeViewpoints.Pose>();
     List<Room> poseRooms = new ArrayList<Room>();
+    List<String> posePlaces = new ArrayList<String>();
     List<String> exteriorNames = new ArrayList<String>();
     int seenRooms = 0;
     for (Room room : rooms) {
@@ -228,12 +253,29 @@ final class HomeVisualSweep {
         continue;
       }
       seenRooms++;
+      // Where the room is seen from: a point inside it, and for the highest quality the quarters of its box too
+      List<float []> places = new ArrayList<float []>();
+      places.add(place);
+      if (placesPerRoom > 1) {
+        java.awt.geom.Rectangle2D box = HomeDefects.getArea(room.getPoints()).getBounds2D();
+        for (int corner = 0; corner < 4 && places.size() < placesPerRoom; corner++) {
+          float x = (float)(box.getMinX() + box.getWidth() * (corner % 2 == 0 ? 0.25 : 0.75));
+          float y = (float)(box.getMinY() + box.getHeight() * (corner < 2 ? 0.25 : 0.75));
+          if (room.containsPoint(x, y, 0) && Math.hypot(x - place [0], y - place [1]) >= 80) {
+            places.add(new float [] {x, y});
+          }
+        }
+      }
       float eye = getEyeElevation(home, room);
-      for (int view = 0; view < VIEW_NAMES.length; view++) {
-        float yaw = view < 4 ? (float)(view * Math.PI / 2) : 0;
-        float pitch = view == 4 ? (float)Math.toRadians(-80) : view == 5 ? (float)Math.toRadians(80) : 0;
-        poses.add(new HomeViewpoints.Pose(place [0], place [1], eye, yaw, pitch, (float)Math.toRadians(90), false));
-        poseRooms.add(room);
+      for (int index = 0; index < places.size() && poses.size() + VIEW_NAMES.length <= budget; index++) {
+        float [] viewPlace = places.get(index);
+        for (int view = 0; view < VIEW_NAMES.length; view++) {
+          float yaw = view < 4 ? (float)(view * Math.PI / 2) : 0;
+          float pitch = view == 4 ? (float)Math.toRadians(-80) : view == 5 ? (float)Math.toRadians(80) : 0;
+          poses.add(new HomeViewpoints.Pose(viewPlace [0], viewPlace [1], eye, yaw, pitch, (float)Math.toRadians(90), false));
+          poseRooms.add(room);
+          posePlaces.add(index == 0 ? "" : " from (" + Math.round(viewPlace [0]) + ", " + Math.round(viewPlace [1]) + ")");
+        }
       }
     }
     int skippedRooms = rooms.size() - seenRooms;
@@ -290,35 +332,29 @@ final class HomeVisualSweep {
     if (poses.isEmpty()) {
       return skippedRooms > 0
           ? "Visual sweep: " + skippedRooms + (skippedRooms == 1 ? " room wasn't" : " rooms weren't") + " seen: the sweep stopped at "
-              + budget + " pictures, and a room takes " + VIEW_NAMES.length + ". Raise \"budget\" (" + MAX_BUDGET + " at most)."
+              + budget + " views, and a room takes " + VIEW_NAMES.length + ". Raise \"budget\" (" + MAX_BUDGET + " at most)."
           : "Visual sweep: no room indoors to look at" + (roomIds.isEmpty() && levelNames.isEmpty() ? "." : " among the ones asked.");
     }
     // Every picture from one scene if the provider can, otherwise one by one
     // The pictures from outside are looked at closely: a strip of wall between two roofs is a few pixels wide
-    List<int []> exteriorGrid = getGrid(WIDTH, HEIGHT, EXTERIOR_COLUMNS, EXTERIOR_ROWS);
+    List<int []> exteriorGrid = getGrid(WIDTH, HEIGHT, exteriorColumns, exteriorRows);
     int roomPoses = poses.size() - exteriorNames.size();
-    List<List<HomeMCPHandler.IdentifiedItem>> views = new ArrayList<List<HomeMCPHandler.IdentifiedItem>>();
-    for (int part = 0; part < 2; part++) {
-      List<HomeViewpoints.Pose> partPoses = part == 0 ? poses.subList(0, roomPoses) : poses.subList(roomPoses, poses.size());
-      List<int []> partGrid = part == 0 ? grid : exteriorGrid;
-      if (partPoses.isEmpty()) {
-        continue;
-      }
-      List<List<HomeMCPHandler.IdentifiedItem>> partViews = provider.identifyViews(
-          new ArrayList<HomeViewpoints.Pose>(partPoses), home.getSelectedLevel(), WIDTH, HEIGHT, partGrid);
-      if (partViews == null || partViews.size() != partPoses.size()) {
-        partViews = new ArrayList<List<HomeMCPHandler.IdentifiedItem>>();
-        for (int i = 0; i < partPoses.size(); i++) {
-          Room poseRoom = poseRooms.get(part == 0 ? i : roomPoses + i);
-          List<HomeMCPHandler.IdentifiedItem> items = draw(provider, partPoses.get(i),
-              poseRoom != null ? poseRoom.getLevel() : home.getSelectedLevel(), WIDTH, HEIGHT, partGrid);
-          if (items == null) {
-            return "Visual sweep: what is drawn at the pixels of a picture can't be told here. It needs the OpenGL renderer.";
-          }
-          partViews.add(items);
+    List<List<int []>> posePixels = new ArrayList<List<int []>>();
+    for (int i = 0; i < poses.size(); i++) {
+      posePixels.add(i < roomPoses ? grid : exteriorGrid);
+    }
+    // Every view from one scene if the provider can, otherwise one picture after the other
+    List<List<HomeMCPHandler.IdentifiedItem>> views = provider.identifyViews(poses, home.getSelectedLevel(), WIDTH, HEIGHT, posePixels);
+    if (views == null || views.size() != poses.size()) {
+      views = new ArrayList<List<HomeMCPHandler.IdentifiedItem>>();
+      for (int i = 0; i < poses.size(); i++) {
+        List<HomeMCPHandler.IdentifiedItem> items = draw(provider, poses.get(i),
+            poseRooms.get(i) != null ? poseRooms.get(i).getLevel() : home.getSelectedLevel(), WIDTH, HEIGHT, posePixels.get(i));
+        if (items == null) {
+          return "Visual sweep: what is drawn at the pixels of a picture can't be told here. It needs the OpenGL renderer.";
         }
+        views.add(items);
       }
-      views.addAll(partViews);
     }
     int pictures = poses.size();
     int exteriorPictures = exteriorNames.size();
@@ -368,7 +404,8 @@ final class HomeVisualSweep {
       double ceiling = Double.isNaN(ownCeiling) ? floor + HomeDefects.getLevelHeight(home, level) : ownCeiling;
       float eye = getEyeElevation(home, room);
       String roomId = HomeItemIds.getId(room);
-      String prefix = label(home, room) + (level != null ? " (" + level.getName() + ")" : "") + ", " + VIEW_NAMES [view] + ": ";
+      String prefix = label(home, room) + (level != null ? " (" + level.getName() + ")" : "") + ", " + VIEW_NAMES [view]
+          + posePlaces.get(i) + ": ";
       for (HomeMCPHandler.IdentifiedItem identified : items) {
         Object item = identified.getItem();
         float [] point = identified.getPoint();
@@ -418,32 +455,50 @@ final class HomeVisualSweep {
 
     StringBuilder text = new StringBuilder("Visual sweep: " + seenRooms + (seenRooms == 1 ? " room" : " rooms")
         + " seen from inside (around, up and down)" + (exteriorPictures > 0 ? " and the home from above and from its sides" : "") + ", in "
-        + pictures + " pictures of which " + (COLUMNS * ROWS) + " pixels each were identified from inside"
-        + (exteriorPictures > 0 ? ", " + (EXTERIOR_COLUMNS * EXTERIOR_ROWS) + " from outside." : "."));
-    int count = 0;
+        + pictures + " views of which " + (columns * rows) + " pixels each were identified from inside"
+        + (exteriorPictures > 0 ? ", " + (exteriorColumns * exteriorRows) + " from outside" : "")
+        + " (quality " + QUALITY_NAMES [quality] + ").");
+    // What shows in a room is told once, from the view that shows the most of it
+    Map<String, Finding> best = new LinkedHashMap<String, Finding>();
+    Map<String, Integer> viewCounts = new LinkedHashMap<String, Integer>();
     for (Finding finding : findings.values()) {
-      if (finding.pixels >= (finding.picturePixels > COLUMNS * ROWS ? MIN_EXTERIOR_PIXELS : MIN_PIXELS)) {
-        float share = finding.pixels * 100f / finding.picturePixels;
-        text.append("\n- ").append(finding.text).append(" in ")
-            .append(share >= 1 ? String.valueOf(Math.round(share)) : HomeDefects.format(Math.max(0.1, Math.round(share * 10) / 10.)))
-            .append(" % of the view");
-        if (finding.point != null) {
-          text.append(", as at x ").append(Math.round(finding.point [0])).append(", y ").append(Math.round(finding.point [1]))
-              .append(", elevation ").append(Math.round(finding.point [2])).append(" cm");
+      if (finding.pixels >= (finding.picturePixels > columns * rows ? minExteriorPixels : minPixels)) {
+        Finding other = best.get(finding.group);
+        if (other == null || finding.pixels * (long)other.picturePixels > other.pixels * (long)finding.picturePixels) {
+          best.put(finding.group, finding);
         }
-        count++;
+        Integer groupViews = viewCounts.get(finding.group);
+        viewCounts.put(finding.group, Integer.valueOf(groupViews == null ? 1 : groupViews.intValue() + 1));
       }
+    }
+    int count = 0;
+    for (Finding finding : best.values()) {
+      float share = finding.pixels * 100f / finding.picturePixels;
+      text.append("\n- ").append(finding.text).append(" in ")
+          .append(share >= 1 ? String.valueOf(Math.round(share)) : HomeDefects.format(Math.max(0.1, Math.round(share * 10) / 10.)))
+          .append(" % of the view");
+      if (finding.point != null) {
+        text.append(", as at x ").append(Math.round(finding.point [0])).append(", y ").append(Math.round(finding.point [1]))
+            .append(", elevation ").append(Math.round(finding.point [2])).append(" cm");
+      }
+      int otherViews = viewCounts.get(finding.group).intValue() - 1;
+      if (otherViews > 0) {
+        text.append(" (and in ").append(otherViews).append(otherViews == 1 ? " other view" : " other views").append(")");
+      }
+      count++;
     }
     if (count == 0) {
       text.append("\nNothing shows where it shouldn't: no sky, roof nor floor underside seen from a room with a ceiling, ")
           .append("no room seen through a floor or from above the home.");
     } else {
       text.append("\n").append(count).append(count == 1 ? " finding" : " findings")
-          .append(". A grid of pixels is looked at, so a thin slot may be missed: get_3d_image with \"identify\" looks closer.");
+          .append(". A grid of pixels is looked at, so a thin slot may be missed: ")
+          .append(quality < 2 ? "\"quality\":\"high\" looks closer, from more places of each room, and " : "")
+          .append("get_3d_image with \"identify\" tells what is at a pixel.");
     }
     if (skippedRooms > 0) {
       text.append("\n").append(skippedRooms).append(skippedRooms == 1 ? " room wasn't" : " rooms weren't")
-          .append(" seen: the sweep stopped at ").append(budget).append(" pictures. Raise \"budget\" (").append(MAX_BUDGET)
+          .append(" seen: the sweep stopped at ").append(budget).append(" views. Raise \"budget\" (").append(MAX_BUDGET)
           .append(" at most), or give \"rooms\" or \"levels\".");
     }
     return text.toString();

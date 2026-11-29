@@ -5514,7 +5514,7 @@ public class HomePane extends JRootPane implements HomeView {
 
           @Override
           public List<List<HomeMCPHandler.IdentifiedItem>> identifyViews(List<com.eteks.sweethome3d.viewcontroller.HomeViewpoints.Pose> poses,
-                                                                         Level level, int width, int height, List<int []> pixels) {
+                                                                         Level level, int width, int height, List<List<int []>> pixels) {
             return identify3DViews(poses, level, width, height, pixels);
           }
 
@@ -6788,7 +6788,7 @@ public class HomePane extends JRootPane implements HomeView {
    */
   private List<List<HomeMCPHandler.IdentifiedItem>> identify3DViews(
         final List<com.eteks.sweethome3d.viewcontroller.HomeViewpoints.Pose> poses, Level level,
-        final int width, final int height, final List<int []> pixels) {
+        final int width, final int height, final List<List<int []>> pixels) {
     if (Boolean.getBoolean("com.eteks.sweethome3d.no3D")) {
       return null;
     }

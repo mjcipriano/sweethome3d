@@ -115,14 +115,14 @@ public class HomeMCPHandler {
     Image3D get3DImage(Image3DRequest request);
 
     /**
-     * Returns what is drawn at the given pixels of pictures of the home seen from several places,
-     * with every level, for each place in the same order. The scene is built once for all the places,
-     * so many pictures of a large home take seconds rather than minutes.
+     * Returns what pictures of the home seen from several places, with every level, would show at
+     * the pixels given for each place, in the same order. The scene is built once for all the places
+     * and only its first picture is drawn, so hundreds of views of a large home take seconds.
      * @return <code>null</code> if this provider can't: each picture is asked with
      *         {@link #get3DImage(Image3DRequest) get3DImage} then
      */
     default List<List<IdentifiedItem>> identifyViews(List<HomeViewpoints.Pose> poses, Level level,
-                                                     int width, int height, List<int []> pixels) {
+                                                     int width, int height, List<List<int []>> pixels) {
       return null;
     }
 
@@ -1434,15 +1434,18 @@ public class HomeMCPHandler {
         + "room that has a ceiling, a roof or the ground seen from such a room, the underside of the floor of a room above, a room "
         + "below seen through the floor, the branches of a plant outside in a room, a room seen from above the home, the side of a "
         + "wall that faces a room seen from outside. "
-        + "Six pictures for a room, drawn from one scene: under a second each in a large home"));
+        + "Nothing is drawn: the views are only looked at, in a few seconds for a large home"));
+    checkProperties.put("quality", enumProperty("With visual: how closely the views are looked at. fast identifies 48 pixels of "
+        + "each view of a room and 3072 of each view from outside; normal (default) 192 and 6912; high 768 and 19200, from "
+        + "five places of each room rather than one, which takes longer and finds thinner slots", "fast", "normal", "high"));
     Map<String, Object> sweepRoomsProperty = property("array", "With visual: only these rooms, by id");
     sweepRoomsProperty.put("items", property("string", "The id of a room"));
     checkProperties.put("rooms", sweepRoomsProperty);
     Map<String, Object> sweepLevelsProperty = property("array", "With visual: only the rooms of these levels, by name or id");
     sweepLevelsProperty.put("items", property("string", "The name or the id of a level"));
     checkProperties.put("levels", sweepLevelsProperty);
-    checkProperties.put("exterior", property("boolean", "With visual: false leaves out the pictures of the home from above"));
-    checkProperties.put("budget", property("number", "With visual: the largest count of pictures drawn (150 by default, 600 at most; 6 for a room)"));
+    checkProperties.put("exterior", property("boolean", "With visual: false leaves out the views of the home from above and from its sides"));
+    checkProperties.put("budget", property("number", "With visual: the largest count of views (1500 by default, 6000 at most; 6 for each place of a room)"));
     tools.add(tool("check_home", "Check home",
         "Looks for defects in the plan: walls that end close to each other without being joined, "
         + "duplicated or empty items, doors and windows that aren't in a wall, furniture under the "
