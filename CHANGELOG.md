@@ -1,5 +1,24 @@
 # Changelog
 
+## [7.35.0](https://github.com/mjcipriano/sweethome3d/compare/v7.34.2...v7.35.0) (2026-11-29)
+
+
+### Features
+
+* Claude can launch, restart and update Sweet Home 3D (supervisor in the MCP bridge) ([702bd57](https://github.com/mjcipriano/sweethome3d/commit/702bd57358a2fbcaee8b317a3bf8ec5b00c2d01e))
+* Claude can launch, restart and update Sweet Home 3D (supervisor in the MCP bridge) ([b2ffe58](https://github.com/mjcipriano/sweethome3d/commit/b2ffe58ef4c5f62493c18bce3385a6f7044783b0)), closes [#209](https://github.com/mjcipriano/sweethome3d/issues/209)
+* furniture states - several models or poses per piece, switchable ([03c61d0](https://github.com/mjcipriano/sweethome3d/commit/03c61d0b7df72adebf89c71bedb21224c9d42515))
+* furniture states - several models or poses per piece, switched by set_state ([7e2bce7](https://github.com/mjcipriano/sweethome3d/commit/7e2bce706139de66d39b9edf91378675aa369841)), closes [#208](https://github.com/mjcipriano/sweethome3d/issues/208)
+* install for automatic updates, permissions kept across restarts, signed release checksums ([2a2ad63](https://github.com/mjcipriano/sweethome3d/commit/2a2ad63a371513903003bf597d779da0f01139a0)), closes [#209](https://github.com/mjcipriano/sweethome3d/issues/209)
+* State menu for furniture, joints of models with one rail, states guide ([186e6c3](https://github.com/mjcipriano/sweethome3d/commit/186e6c37a33afef87cc4e5262d521b6020bc39f0)), closes [#208](https://github.com/mjcipriano/sweethome3d/issues/208)
+
+
+### Bug Fixes
+
+* check_home compares furniture with the ceiling of its room, not with the height of its level ([b9fde4d](https://github.com/mjcipriano/sweethome3d/commit/b9fde4df9b8960e8fc7c53a1b72f25d7b6a2e9de)), closes [#207](https://github.com/mjcipriano/sweethome3d/issues/207)
+* furniture checked against its room's ceiling; window layout no longer saved from a minimized window ([bf6a963](https://github.com/mjcipriano/sweethome3d/commit/bf6a9630c4d8db153d60df13fd936326ddb692fc))
+* window layout isn't recorded from a minimized or squeezed window, and bad saved layouts are repaired ([7d6cbfb](https://github.com/mjcipriano/sweethome3d/commit/7d6cbfbd9298f30c5cd3df2a67bf986978237fd4)), closes [#206](https://github.com/mjcipriano/sweethome3d/issues/206)
+
 ## [7.34.2](https://github.com/mjcipriano/sweethome3d/compare/v7.34.1...v7.34.2) (2026-11-28)
 
 
