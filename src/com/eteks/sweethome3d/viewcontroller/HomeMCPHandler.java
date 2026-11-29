@@ -1430,9 +1430,10 @@ public class HomeMCPHandler {
         + "or another piece is listed, as a recliner whose footrest would hit a table", "all"));
     checkProperties.put("visual", property("boolean",
         "true also looks at the home in pictures, as a visitor would: each room indoors is drawn from inside, around, up and down, "
-        + "and the home from above, and a grid of pixels of each picture is identified. Reported: the sky seen looking up from a "
+        + "and the home from above and from its sides, and a grid of pixels of each picture is identified. Reported: the sky seen looking up from a "
         + "room that has a ceiling, a roof or the ground seen from such a room, the underside of the floor of a room above, a room "
-        + "below seen through the floor, the branches of a plant outside in a room, a room seen from above the home. "
+        + "below seen through the floor, the branches of a plant outside in a room, a room seen from above the home, the side of a "
+        + "wall that faces a room seen from outside. "
         + "Six pictures for a room, drawn from one scene: under a second each in a large home"));
     Map<String, Object> sweepRoomsProperty = property("array", "With visual: only these rooms, by id");
     sweepRoomsProperty.put("items", property("string", "The id of a room"));

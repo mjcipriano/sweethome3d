@@ -458,9 +458,10 @@ short, a chimney that hangs through a ceiling. `check_home` with
 
 Each room indoors is drawn from a point inside it, at the height of the eyes:
 down, to the left, up and to the right of the plan, then looking up and
-looking down. The home is drawn from above and from above its four corners.
-In each picture a grid of 48 pixels is identified, as `identify` does, and
-the sweep reports:
+looking down. The home is drawn from above, from above its four corners and
+from its four sides. A grid of pixels of each picture is identified, as
+`identify` does: 48 pixels from inside a room, 3072 from outside, where a
+strip of wall between two roofs is a few pixels wide. The sweep reports:
 
 | Seen | From |
 | --- | --- |
@@ -469,10 +470,11 @@ the sweep reports:
 | The underside of the floor of a room above, lower than the ceiling | Any view of a room that shows a ceiling |
 | A room of a level below, or the ground, under the floor of the room | Looking down. A room seen beyond the edge of the floor, as from a balcony, isn't reported |
 | The branches of a tree or a shrub that stands out of the room | Any view, when the point seen is in the room |
-| The floor or the ceiling of a room indoors | The pictures from above the home |
+| The floor or the ceiling of a room indoors | The pictures from above the home. The edge of a floor, around a bay or a balcony, isn't reported |
+| The side of a wall that faces a room indoors | The pictures from above and from the sides: the wall over a roof that stops under another one, a wall under a roof that doesn't cover it. A wall with finishes that change with the height isn't reported |
 
 ```
-Visual sweep: 27 rooms seen from inside (around, up and down) and the home from above, in 167 pictures of which 48 pixels each were identified.
+Visual sweep: 27 rooms seen from inside (around, up and down) and the home from above and from its sides, in 171 pictures of which 48 pixels each were identified from inside, 3072 from outside.
 - R13 "Hallway" (Level 0), looking up: the underside of the floor of R17 "Upstairs hallway" shows in 4 % of the view, as at x 1132, y 736, elevation 366 cm
 - R17 "Upstairs hallway" (Level 1), looking up: the roof F12 "Roof" shows, which the ceiling of the room should hide in 17 % of the view, as at x 1471, y 951, elevation 640 cm
 ```
@@ -481,9 +483,10 @@ Visual sweep: 27 rooms seen from inside (around, up and down) and the home from 
 leaves out the pictures from above, and `budget` is the largest count of
 pictures (150 by default, 600 at most; the rooms left are counted). Rooms
 outdoors, attics that show neither floor nor ceiling, and rooms under 1 m2
-aren't visited. All the pictures are drawn from one scene, in under a second
-each for a home of 180 walls and 1000 pieces. A finding needs two pixels of a
-picture, so a slot a few centimeters wide may be missed, and what a wall hides
+aren't visited. The pictures from inside are drawn from one scene and the
+ones from outside from another: 171 pictures take 140 s for a home of 180
+walls and 1000 pieces. A finding needs two pixels of a picture from inside,
+eight from outside, so a slot a few centimeters wide may be missed, and what a wall hides
 from the middle of a room isn't seen: `get_3d_image` with `identify` looks
 closer. It needs the OpenGL renderer.
 

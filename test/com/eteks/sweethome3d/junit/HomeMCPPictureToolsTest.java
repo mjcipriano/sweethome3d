@@ -89,6 +89,7 @@ public class HomeMCPPictureToolsTest {
   private final List<Home>                          planHomes = new ArrayList<Home>();
   private boolean                                   identifying = true;
   private boolean                                   cameraInSofa;
+  private boolean                                   wallSideFromOutside;
 
   @Before
   public void setUp() throws Exception {
@@ -227,6 +228,10 @@ public class HomeMCPPictureToolsTest {
           if (cameraInSofa && y != 5) {
             // The sofa fills the picture, 3 cm from the camera
             return new HomeMCPHandler.IdentifiedItem(x, y, furniture.get(0), "Cushion", "fabric", new float [] {300, 320, 45}, 3);
+          }
+          if (wallSideFromOutside && x == 12) {
+            // The right side of the wall, which faces the room
+            return new HomeMCPHandler.IdentifiedItem(x, y, firstWall, null, new float [] {200, 5, 120}, 900);
           }
           switch (x) {
             case 10 :
@@ -393,11 +398,13 @@ public class HomeMCPPictureToolsTest {
         + "{\"action\":\"add_roof\",\"points\":[[-30,-30],[630,-30],[630,430],[-30,430]],\"type\":\"gable\",\"pitch\":30}]}"));
     int before = this.requests.size();
     String text = text("check_home", "{\"visual\":true}");
-    // Six pictures of the room, and five of the home from above
-    assertEquals(text, 11, this.requests.size() - before);
+    // Six pictures of the room, five of the home from above and four from its sides
+    assertEquals(text, 15, this.requests.size() - before);
     assertEquals(48, this.requests.get(before).getIdentifiedPixels().size());
     assertEquals(320, this.requests.get(before).getWidth());
-    assertTrue(text, text.contains("Visual sweep: 1 room seen from inside (around, up and down) and the home from above, in 11 pictures"));
+    // The pictures from outside are looked at closely
+    assertEquals(64 * 48, this.requests.get(before + 6).getIdentifiedPixels().size());
+    assertTrue(text, text.contains("Visual sweep: 1 room seen from inside (around, up and down) and the home from above and from its sides, in 15 pictures"));
     // The stand-in renderer draws nothing at 6 columns of pixels of 8, and the roof at one of them
     assertTrue(text, text.contains("R1 \"Living\""));
     assertTrue(text, text.contains("looking up: the sky or the background shows in 75 % of the view"));
@@ -405,6 +412,13 @@ public class HomeMCPPictureToolsTest {
         + "as at x 300, y 0, elevation 300 cm"));
     // The sky seen around isn't reported: it shows through doors and windows
     assertFalse(text, text.contains("looking down the plan: the sky"));
+
+    // A side of a wall that faces the room, seen from outside
+    this.wallSideFromOutside = true;
+    text = text("check_home", "{\"visual\":true}");
+    assertTrue(text, text.contains("The home seen from above: the side of W1 that faces R1 \"Living\" shows: a side indoors seen from outside"));
+    assertTrue(text, text.contains("The home seen from the left of the plan: the side of W1 that faces R1 \"Living\" shows"));
+    this.wallSideFromOutside = false;
 
     // Only the rooms asked, without the pictures from above, within a count of pictures
     before = this.requests.size();

@@ -938,17 +938,37 @@ public class OpenGLSceneRenderer {
    *          from the side the ray comes from
    */
   private double getIntersectionDistance(Item item, double [] ray, double maxDistance, boolean drawnFacesOnly) {
-    // Express the ray in the coordinates of the shape
-    Matrix4d matrix = new Matrix4d();
+    // The sphere around the shape in the scene first, when a frame computed it: most shapes are far from the ray
+    if (item.radius >= 0 && item.center != null) {
+      double cx = item.center [0] - ray [0];
+      double cy = item.center [1] - ray [1];
+      double cz = item.center [2] - ray [2];
+      double along = cx * ray [3] + cy * ray [4] + cz * ray [5];
+      if (along + item.radius < 0 || along - item.radius > maxDistance
+          || cx * cx + cy * cy + cz * cz - along * along > item.radius * item.radius * 1.0001 + 1E-6) {
+        return Double.POSITIVE_INFINITY;
+      }
+    }
+    // Express the ray in the coordinates of the shape, with the inverse of its matrix kept from a ray to the next
     float [] m = item.matrix;
-    matrix.setRow(0, m [0], m [4], m [8], m [12]);
-    matrix.setRow(1, m [1], m [5], m [9], m [13]);
-    matrix.setRow(2, m [2], m [6], m [10], m [14]);
-    matrix.setRow(3, 0, 0, 0, 1);
-    Matrix4d inverse = new Matrix4d();
-    try {
-      inverse.invert(matrix);
-    } catch (RuntimeException ex) {
+    if (item.pickMatrix == null || !java.util.Arrays.equals(item.pickMatrix, m)) {
+      Matrix4d shapeMatrix = new Matrix4d();
+      shapeMatrix.setRow(0, m [0], m [4], m [8], m [12]);
+      shapeMatrix.setRow(1, m [1], m [5], m [9], m [13]);
+      shapeMatrix.setRow(2, m [2], m [6], m [10], m [14]);
+      shapeMatrix.setRow(3, 0, 0, 0, 1);
+      Matrix4d shapeInverse = new Matrix4d();
+      try {
+        shapeInverse.invert(shapeMatrix);
+      } catch (RuntimeException ex) {
+        shapeInverse = null;
+      }
+      item.pickMatrix = m.clone();
+      item.pickInverse = shapeInverse;
+      item.pickMirrored = shapeMatrix.determinant() < 0;
+    }
+    Matrix4d inverse = item.pickInverse;
+    if (inverse == null) {
       return Double.POSITIVE_INFINITY;
     }
     Point3d origin = new Point3d(ray [0], ray [1], ray [2]);
@@ -1014,7 +1034,7 @@ public class OpenGLSceneRenderer {
     // and a mirrored shape shows its other side
     double drawnSign = 0;
     if (drawnFacesOnly && item.state != null && item.state.cullFace != PolygonAttributes.CULL_NONE) {
-      drawnSign = (item.state.cullFace == PolygonAttributes.CULL_BACK ? 1 : -1) * (matrix.determinant() < 0 ? -1 : 1);
+      drawnSign = (item.state.cullFace == PolygonAttributes.CULL_BACK ? 1 : -1) * (item.pickMirrored ? -1 : 1);
     }
     double ox = origin.x, oy = origin.y, oz = origin.z;
     double rx = direction.x, ry = direction.y, rz = direction.z;
@@ -3320,6 +3340,10 @@ public class OpenGLSceneRenderer {
     private double [] center;
     private double    radius = -1;
     private double    viewDepth;
+    // The matrix the last ray was cast with, and its inverse
+    private float []  pickMatrix;
+    private Matrix4d  pickInverse;
+    private boolean   pickMirrored;
     private Object    pointLightsSource;
     private int []    pointLights;
 
