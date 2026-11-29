@@ -385,6 +385,45 @@ public class HomeMCPPictureToolsTest {
   }
 
   /**
+   * The visual sweep of check_home draws each room from inside and reports what shows where it shouldn't.
+   */
+  @Test
+  public void testVisualSweep() throws Exception {
+    assertFalse(isError("apply_commands", "{\"commands\":["
+        + "{\"action\":\"add_roof\",\"points\":[[-30,-30],[630,-30],[630,430],[-30,430]],\"type\":\"gable\",\"pitch\":30}]}"));
+    int before = this.requests.size();
+    String text = text("check_home", "{\"visual\":true}");
+    // Six pictures of the room, and five of the home from above
+    assertEquals(text, 11, this.requests.size() - before);
+    assertEquals(48, this.requests.get(before).getIdentifiedPixels().size());
+    assertEquals(320, this.requests.get(before).getWidth());
+    assertTrue(text, text.contains("Visual sweep: 1 room seen from inside (around, up and down) and the home from above, in 11 pictures"));
+    // The stand-in renderer draws nothing at 6 columns of pixels of 8, and the roof at one of them
+    assertTrue(text, text.contains("R1 \"Living\""));
+    assertTrue(text, text.contains("looking up: the sky or the background shows in 75 % of the view"));
+    assertTrue(text, text.contains("looking up: the roof F3 \"Roof\" shows, which the ceiling of the room should hide in 13 % of the view, "
+        + "as at x 300, y 0, elevation 300 cm"));
+    // The sky seen around isn't reported: it shows through doors and windows
+    assertFalse(text, text.contains("looking down the plan: the sky"));
+
+    // Only the rooms asked, without the pictures from above, within a count of pictures
+    before = this.requests.size();
+    text = text("check_home", "{\"visual\":true,\"rooms\":[\"R1\"],\"exterior\":false}");
+    assertEquals(text, 6, this.requests.size() - before);
+    text = text("check_home", "{\"visual\":true,\"budget\":3}");
+    assertTrue(text, text.contains("1 room wasn't seen: the sweep stopped at 3 pictures"));
+    // Without the pixels identified, the sweep says so
+    this.identifying = false;
+    text = text("check_home", "{\"visual\":true}");
+    assertTrue(text, text.contains("It needs the OpenGL renderer"));
+    this.identifying = true;
+    // And nothing more is drawn without "visual"
+    before = this.requests.size();
+    text("check_home", "{}");
+    assertEquals(before, this.requests.size());
+  }
+
+  /**
    * The answer tells which item is drawn at a pixel, with its part.
    */
   @Test

@@ -443,6 +443,48 @@ named with the count when the list isn't asked: a piece with a part of it on
 each side of a wall, walls that cross away from their ends, a door turned
 across its wall.
 
+### The visual sweep
+
+Some defects only show in 3D: a slot between two ceilings, a floor that stops
+short, a chimney that hangs through a ceiling. `check_home` with
+`"visual":true` looks at the home as a visitor would, after the checks above:
+
+```json
+{"visual":true}
+{"visual":true,"levels":["Level 1"],"exterior":false,"budget":60}
+```
+
+Each room indoors is drawn from a point inside it, at the height of the eyes:
+down, to the left, up and to the right of the plan, then looking up and
+looking down. The home is drawn from above and from above its four corners.
+In each picture a grid of 48 pixels is identified, as `identify` does, and
+the sweep reports:
+
+| Seen | From |
+| --- | --- |
+| The sky or the background | Looking up from a room that shows a ceiling |
+| A roof (built by `add_roof` or `auto_roof`, or tagged `roof`) higher than the ceiling | Any view of a room that shows a ceiling |
+| The underside of the floor of a room above, lower than the ceiling | Any view of a room that shows a ceiling |
+| A room of a level below, or the ground, under the floor of the room | Looking down. A room seen beyond the edge of the floor, as from a balcony, isn't reported |
+| The branches of a tree or a shrub that stands out of the room | Any view, when the point seen is in the room |
+| The floor or the ceiling of a room indoors | The pictures from above the home |
+
+```
+Visual sweep: 27 rooms seen from inside (around, up and down) and the home from above, in 167 pictures of which 48 pixels each were identified.
+- R13 "Hallway" (Level 0), looking up: the underside of the floor of R17 "Upstairs hallway" shows in 4 % of the view, as at x 1132, y 736, elevation 366 cm
+- R17 "Upstairs hallway" (Level 1), looking up: the roof F12 "Roof" shows, which the ceiling of the room should hide in 17 % of the view, as at x 1471, y 951, elevation 640 cm
+```
+
+`rooms` (ids) and `levels` (names or ids) limit the rooms, `"exterior":false`
+leaves out the pictures from above, and `budget` is the largest count of
+pictures (150 by default, 600 at most; the rooms left are counted). Rooms
+outdoors, attics that show neither floor nor ceiling, and rooms under 1 m2
+aren't visited. All the pictures are drawn from one scene, in under a second
+each for a home of 180 walls and 1000 pieces. A finding needs two pixels of a
+picture, so a slot a few centimeters wide may be missed, and what a wall hides
+from the middle of a room isn't seen: `get_3d_image` with `identify` looks
+closer. It needs the OpenGL renderer.
+
 With `"states":"all"`, `check_home` also tries the [states](FURNITURE_STATES.md)
 of furniture other than the ones shown, and lists a state that would cross a
 wall or another piece of its level: a footrest that would hit a table. What a

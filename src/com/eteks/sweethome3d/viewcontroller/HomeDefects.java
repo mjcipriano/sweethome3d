@@ -177,7 +177,7 @@ final class HomeDefects {
   /**
    * Returns a point inside a room, or <code>null</code>.
    */
-  private static float [] getInsidePoint(Room room) {
+  static float [] getInsidePoint(Room room) {
     float [][] points = room.getPoints();
     float x = 0;
     float y = 0;

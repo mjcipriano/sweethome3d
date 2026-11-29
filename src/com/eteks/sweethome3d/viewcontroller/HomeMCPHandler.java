@@ -115,6 +115,18 @@ public class HomeMCPHandler {
     Image3D get3DImage(Image3DRequest request);
 
     /**
+     * Returns what is drawn at the given pixels of pictures of the home seen from several places,
+     * with every level, for each place in the same order. The scene is built once for all the places,
+     * so many pictures of a large home take seconds rather than minutes.
+     * @return <code>null</code> if this provider can't: each picture is asked with
+     *         {@link #get3DImage(Image3DRequest) get3DImage} then
+     */
+    default List<List<IdentifiedItem>> identifyViews(List<HomeViewpoints.Pose> poses, Level level,
+                                                     int width, int height, List<int []> pixels) {
+      return null;
+    }
+
+    /**
      * Returns a PNG image of the icon of the piece of the furniture catalog, or of the texture,
      * with the given name, or <code>null</code> if it doesn't exist.
      */
@@ -1416,6 +1428,20 @@ public class HomeMCPHandler {
     checkProperties.put("states", enumProperty(
         "\"all\" also checks the states of furniture other than the ones shown (see add_state): a state that would cross a wall "
         + "or another piece is listed, as a recliner whose footrest would hit a table", "all"));
+    checkProperties.put("visual", property("boolean",
+        "true also looks at the home in pictures, as a visitor would: each room indoors is drawn from inside, around, up and down, "
+        + "and the home from above, and a grid of pixels of each picture is identified. Reported: the sky seen looking up from a "
+        + "room that has a ceiling, a roof or the ground seen from such a room, the underside of the floor of a room above, a room "
+        + "below seen through the floor, the branches of a plant outside in a room, a room seen from above the home. "
+        + "Six pictures for a room, drawn from one scene: under a second each in a large home"));
+    Map<String, Object> sweepRoomsProperty = property("array", "With visual: only these rooms, by id");
+    sweepRoomsProperty.put("items", property("string", "The id of a room"));
+    checkProperties.put("rooms", sweepRoomsProperty);
+    Map<String, Object> sweepLevelsProperty = property("array", "With visual: only the rooms of these levels, by name or id");
+    sweepLevelsProperty.put("items", property("string", "The name or the id of a level"));
+    checkProperties.put("levels", sweepLevelsProperty);
+    checkProperties.put("exterior", property("boolean", "With visual: false leaves out the pictures of the home from above"));
+    checkProperties.put("budget", property("number", "With visual: the largest count of pictures drawn (150 by default, 600 at most; 6 for a room)"));
     tools.add(tool("check_home", "Check home",
         "Looks for defects in the plan: walls that end close to each other without being joined, "
         + "duplicated or empty items, doors and windows that aren't in a wall, furniture under the "
@@ -2030,7 +2056,13 @@ public class HomeMCPHandler {
       return toolResult("Textures: " + this.commandExecutor.searchTextures((String)query, MAX_SEARCH_RESULTS), false);
     } else if ("check_home".equals(name)) {
       this.commandExecutor.snapshotDescribedItems();
-      return toolResult(this.commandExecutor.checkHome(arguments), false);
+      String check = this.commandExecutor.checkHome(arguments);
+      if (Boolean.TRUE.equals(arguments.get("visual"))) {
+        // What shows in pictures of the home, that its plan doesn't tell
+        HomeItemIds.ensureIds(this.home);
+        check += "\n" + HomeVisualSweep.sweep(this.home, this.detached ? null : this.imageProvider, arguments);
+      }
+      return toolResult(check, false);
     } else if ("get_report".equals(name)) {
       return toolResult(this.commandExecutor.reportHome(), false);
     } else if ("get_notes".equals(name)) {
