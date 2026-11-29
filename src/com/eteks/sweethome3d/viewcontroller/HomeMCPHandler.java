@@ -1354,13 +1354,15 @@ public class HomeMCPHandler {
         "A short list of the items matching every criterion given, as in apply_commands: "
         + "{\"level\":\"<name or L#>\",\"tag\":\"<tag>\",\"name\":\"<text, or Pine|Oak>\","
         + "\"type\":\"furniture|doors_and_windows|lights|stairs|groups|all_furniture|walls|rooms|polylines\","
-        + "\"bbox\":[x1,y1,x2,y2]} (bbox in cm: what is inside that box). Also \"name_regex\":\"^Pine \\\\d+$\" (a regular expression, "
+        + "\"bbox\":[x1,y1,x2,y2]} (bbox in cm: what is inside that box, or what it touches with \"bbox_mode\":\"intersects\"; "
+        + "\"at\":[x,y] gives what stands at a point). Also \"name_regex\":\"^Pine \\\\d+$\" (a regular expression, "
         + "whatever the case) and \"created_by\":\"agent|user\" (what commands created, or what was drawn by hand). "
         + "One line per item, up to 500; \"offset\" and \"limit\" read a longer list in pages");
     homeProperties.put("where", whereProperty);
     Map<String, Object> fieldsProperty = property("array",
         "With or without where: one short line per item with only these fields, among name, position, size, level, "
-        + "elevation, angle, tags, type, area, points, color (default: name, position, size, level). The id is always given");
+        + "elevation, angle, tags, type, area, points, color (default: name, position, size, level); "
+        + AssistantCommandExecutor.WALL_AND_ROOM_FIELDS + ". The id is always given");
     fieldsProperty.put("items", property("string", "A field"));
     homeProperties.put("fields", fieldsProperty);
     homeProperties.put("offset", property("number", "With where or fields: skips this number of items, to read a long list in pages"));
@@ -1499,7 +1501,8 @@ public class HomeMCPHandler {
         "Instead of view: the name of a point of view stored in the home (see get_3d_info)"));
     image3DProperties.put("camera", property("object",
         "Instead of view: a camera for this picture only, in centimeters: {\"x\":N,\"y\":N,\"height\":N,"
-        + "\"look_at_x\":N,\"look_at_y\":N,\"look_at_height\":N}; heights are above the floor of the level. "
+        + "\"look_at_x\":N,\"look_at_y\":N,\"look_at_height\":N}; heights are above the floor of the level, "
+        + "and \"z\" or \"look_at_z\" give them from the elevation 0 instead. "
         + "Or its place and its angles: {\"x\":N,\"y\":N,\"z\":N,\"yaw\":N,\"pitch\":N,\"fov\":N} in degrees, yaw 0 looking down "
         + "the plan and 180 up the plan, pitch positive looking down, z from the elevation 0"));
     Map<String, Object> tagsProperty = property("array", "Leaves out of this picture the furniture with one of these tags, "
@@ -3445,6 +3448,23 @@ public class HomeMCPHandler {
     String viewDescription;
     String photoPath = null;
     List<HomePieceOfFurniture> occludingPieces = new ArrayList<HomePieceOfFurniture>();
+    String ignoredCameraKeys = "";
+    if (arguments.get("camera") instanceof Map) {
+      List<String> unknownKeys = new ArrayList<String>();
+      boolean angles = ((Map<String, Object>)arguments.get("camera")).get("yaw") != null;
+      for (Object key : ((Map<?, ?>)arguments.get("camera")).keySet()) {
+        if (!Arrays.asList("x", "y", "z", "height", "fov").contains(key)
+            && !(angles ? Arrays.asList("yaw", "pitch") : Arrays.asList("look_at_x", "look_at_y", "look_at_height", "look_at_z"))
+                    .contains(key)) {
+          unknownKeys.add(String.valueOf(key));
+        }
+      }
+      if (!unknownKeys.isEmpty()) {
+        ignoredCameraKeys = " Ignored in \"camera\": " + unknownKeys + (angles
+            ? " (with \"yaw\", its keys are x, y, z or height, yaw, pitch and fov)."
+            : " (its keys are x, y, height or z, look_at_x, look_at_y, look_at_height or look_at_z, and fov; or x, y, z, yaw, pitch, fov).");
+      }
+    }
     if (string(arguments, "photo") != null) {
       // From where a photo was taken, beside it
       Map<String, Object> photo = AssistantPhotoCommands.getPhoto(this.home, string(arguments, "photo"));
@@ -3508,9 +3528,18 @@ public class HomeMCPHandler {
             + "(and optionally height and look_at_height above the floor).", true);
       }
       float elevation = selectedLevel != null ? selectedLevel.getElevation() : 0;
-      pose = HomeViewpoints.lookAt((float)x, (float)y, (float)(elevation + Math.max(1, cameraHeight)),
-          (float)lookAtX, (float)lookAtY, (float)(elevation + lookAtHeight),
-          fieldOfView > 0 ? fieldOfView : (float)Math.toRadians(63), cameraHeight > 400);
+      // "z" and "look_at_z" are from the elevation 0, as with "yaw"
+      double z = number(camera, "z", Double.NaN);
+      double lookAtZ = number(camera, "look_at_z", Double.NaN);
+      if (!Double.isNaN(z) && (z < -1E5 || z > 1E5) || !Double.isNaN(lookAtZ) && Math.abs(lookAtZ) > 1E5) {
+        return toolResult("\"z\" and \"look_at_z\" are heights in centimeters from the elevation 0.", true);
+      }
+      double cameraZ = !Double.isNaN(z) ? z : elevation + Math.max(1, cameraHeight);
+      pose = HomeViewpoints.lookAt((float)x, (float)y, (float)cameraZ,
+          (float)lookAtX, (float)lookAtY, (float)(!Double.isNaN(lookAtZ) ? lookAtZ : elevation + lookAtHeight),
+          camera.get("fov") instanceof Number && number(camera, "fov", 63) >= 20 && number(camera, "fov", 63) <= 120
+              ? (float)Math.toRadians(number(camera, "fov", 63))
+              : fieldOfView > 0 ? fieldOfView : (float)Math.toRadians(63), cameraZ - elevation > 400);
       viewDescription = pose.describe();
     } else if (pointOfView != null) {
       Camera storedCamera = null;
@@ -3767,7 +3796,8 @@ public class HomeMCPHandler {
         + "Seen from: " + viewDescription + ". "
         + (allLevels ? "All levels." : "Levels above "
             + (selectedLevel != null ? "\"" + selectedLevel.getName() + "\"" : "the selected one") + " left out.")
-        + hiddenDescription;
+        + hiddenDescription
+        + ignoredCameraKeys;
     if (sweep != null) {
       description += "\n" + sweep.text;
     }
@@ -4869,8 +4899,10 @@ public class HomeMCPHandler {
     }
     this.commandExecutor.setStopOnError(Boolean.TRUE.equals(arguments.get("stop_on_error")));
     String summary;
+    boolean changed;
     try {
       summary = this.commandExecutor.execute(commands, maxCount);
+      changed = summary != null && this.commandExecutor.hasLastTurnChanged();
     } finally {
       this.commandExecutor.setStopOnError(false);
     }
@@ -4879,7 +4911,9 @@ public class HomeMCPHandler {
         ? summary
         : "No change was applied (unknown actions, or ids that don't match the last get_home).")
         // Ids start again in each home: the client sees which one its commands reached
-        + "\nHome edited: " + getHomeLabel() + ".",
+        + (changed
+            ? "\nHome edited: " + getHomeLabel() + "."
+            : "\nHome: " + getHomeLabel() + " (no item of it was changed)."),
         summary == null || !this.commandExecutor.getUnresolvedIds().isEmpty());
   }
 

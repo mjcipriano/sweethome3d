@@ -303,6 +303,62 @@ public class HomeMCPPictureToolsTest {
   }
 
   /**
+   * Commands that only read the home don't answer that it was edited, a list tells the height
+   * of walls and what stands at a point, and the camera of a picture takes a height from the ground.
+   */
+  @Test
+  public void testReadOnlyCallsAndLists() throws Exception {
+    String text = text("apply_commands", "{\"commands\":[{\"action\":\"describe_item\",\"id\":\"W1\"}]}");
+    assertFalse(text, text.contains("Home edited"));
+    assertTrue(text, text.contains("(no item of it was changed)"));
+    text = text("apply_commands", "{\"commands\":[{\"action\":\"modify_wall\",\"id\":\"W1\",\"height\":260}]}");
+    assertTrue(text, text.contains("Home edited: "));
+    assertFalse(text, text.contains("no item of it was changed"));
+
+    // The fields of walls and rooms
+    text = text("get_home", "{\"where\":{\"type\":\"walls\"},\"fields\":[\"height\",\"thickness\",\"start\",\"end\",\"left_color\",\"joined\"]}");
+    assertTrue(text, text.contains("- W1 height 260 thickness "));
+    assertTrue(text, text.contains(" start ("));
+    assertTrue(text, text.contains(" left "));
+    assertTrue(text, text.contains(" joined at start to "));
+    text = text("get_home", "{\"where\":{\"type\":\"rooms\"},\"fields\":[\"name\",\"ceiling_height\",\"floor_visible\",\"elevation\",\"color\"]}");
+    assertTrue(text, text.contains("- R1 \"Living\" ceiling at "));
+    assertTrue(text, text.contains(" floor shown"));
+    assertTrue(text, text.contains(" floor none ceiling none"));
+
+    // What a box contains, what it touches, and what stands at a point
+    float [][] points = this.home.getRooms().get(0).getPoints();
+    float x = this.home.getRooms().get(0).getXCenter();
+    float y = this.home.getRooms().get(0).getYCenter();
+    String box = "[" + (x - 5) + "," + (y - 5) + "," + (x + 5) + "," + (y + 5) + "]";
+    text = text("get_home", "{\"where\":{\"type\":\"rooms\",\"bbox\":" + box + "}}");
+    assertTrue(text, text.startsWith("0 items"));
+    text = text("get_home", "{\"where\":{\"type\":\"rooms\",\"bbox\":" + box + ",\"bbox_mode\":\"intersects\"}}");
+    assertTrue(text, text.startsWith("1 item"));
+    assertTrue(text, text.contains("- R1 "));
+    text = text("get_home", "{\"where\":{\"type\":\"rooms\",\"at\":[" + x + "," + y + "]}}");
+    assertTrue(text, text.startsWith("1 item"));
+    text = text("get_home", "{\"where\":{\"type\":\"rooms\",\"at\":[" + (points [0][0] - 500) + "," + y + "]}}");
+    assertTrue(text, text.startsWith("0 items"));
+    text = text("get_home", "{\"where\":{\"type\":\"walls\",\"at\":[" + this.wall.getXStart() + "," + this.wall.getYStart() + "]}}");
+    assertTrue(text, text.contains("- W1 "));
+
+    // A height from the ground with a point to look at, and a key of a camera that isn't one
+    text = text("get_3d_image", "{\"camera\":{\"x\":100,\"y\":300,\"z\":210,\"look_at_x\":500,\"look_at_y\":100,"
+        + "\"look_at_z\":210,\"zoom\":2},\"width\":400,\"height\":300}");
+    assertTrue(text, text.contains("virtual visitor at x 100, y 300, height 210 cm"));
+    assertTrue(text, text.contains("pitch 0 degrees"));
+    assertTrue(text, text.contains("Ignored in \"camera\": [zoom]"));
+
+    // The edges of a roof are told with their numbers, and its description isn't cut
+    assertFalse(isError("apply_commands", "{\"commands\":["
+        + "{\"action\":\"add_roof\",\"points\":[[-30,-30],[630,-30],[630,430],[-30,430]],\"type\":\"gable\",\"pitch\":30}]}"));
+    text = text("apply_commands", "{\"commands\":[{\"action\":\"describe_item\",\"id\":\"F3\"}]}");
+    assertTrue(text, text.contains("edges of the roof: edge 1 from (-30, -30) to (630, -30), 660 cm; edge 2 from (630, -30) to (630, 430), 460 cm"));
+    assertTrue(text, text.contains("[-30,430]]"));
+  }
+
+  /**
    * The answer tells which item is drawn at a pixel, with its part.
    */
   @Test

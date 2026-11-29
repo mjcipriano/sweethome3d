@@ -618,6 +618,35 @@ class AssistantStructureCommands {
     notes.add(note.toString());
   }
 
+  /**
+   * Returns the edges of a roof with their numbers, from its description.
+   */
+  static String describeRoofEdges(String roofSpec) {
+    try {
+      Object spec = JSONParser.parse(roofSpec);
+      Object points = spec instanceof Map ? ((Map<?, ?>)spec).get("points") : null;
+      if (!(points instanceof List) || ((List<?>)points).size() < 3) {
+        return "";
+      }
+      List<?> list = (List<?>)points;
+      StringBuilder text = new StringBuilder(", edges of the roof:");
+      for (int i = 0; i < list.size(); i++) {
+        List<?> start = (List<?>)list.get(i);
+        List<?> end = (List<?>)list.get((i + 1) % list.size());
+        double startX = ((Number)start.get(0)).doubleValue();
+        double startY = ((Number)start.get(1)).doubleValue();
+        double endX = ((Number)end.get(0)).doubleValue();
+        double endY = ((Number)end.get(1)).doubleValue();
+        text.append(i > 0 ? ";" : "").append(" edge ").append(i + 1).append(" from (").append(format((float)startX)).append(", ")
+            .append(format((float)startY)).append(") to (").append(format((float)endX)).append(", ").append(format((float)endY))
+            .append("), ").append(format((float)Math.hypot(endX - startX, endY - startY))).append(" cm");
+      }
+      return text.toString();
+    } catch (RuntimeException ex) {
+      return "";
+    }
+  }
+
   private static final List<String> MODIFY_WALL_KEYS = java.util.Arrays.asList("action", "id", "ids", "target", "where",
       "height", "height_at_end", "thickness", "arc_extent", "x1", "y1", "x2", "y2", "top_color",
       "baseboard", "left_baseboard", "right_baseboard", "left_color", "right_color", "color",
@@ -863,8 +892,13 @@ class AssistantStructureCommands {
           && !HomeFurnitureStates.STATES_PROPERTY.equals(name) && !HomeFurnitureStates.STATE_PROPERTY.equals(name)
           && !name.startsWith(HomeFurnitureStates.STATE_PROPERTY + ".") && !AssistantStateCommands.JOINT_NAMES_PROPERTY.equals(name)
           && !HomeFurnitureStates.SHOWN_OFFSET_PROPERTY.equals(name)) {
+        // The description of a roof is the one its commands take back: it is given whole
+        boolean whole = AssistantShapeCommands.ROOF_SPEC_PROPERTY.equals(name);
         text.append(text.length() == 0 ? ", properties: " : ", ").append(name).append('=')
-            .append(value.length() > 60 ? value.substring(0, 60) + "..." : value);
+            .append(value.length() > 60 && !whole ? value.substring(0, 60) + "..." : value);
+        if (whole) {
+          text.append(describeRoofEdges(value));
+        }
       }
     }
     return text.append(", object id ").append(item.getId()).toString();
