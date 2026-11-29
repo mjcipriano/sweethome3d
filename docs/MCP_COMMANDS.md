@@ -492,7 +492,10 @@ undone.
 under a roof built by `add_roof` a ceiling under its slopes, dormers
 included, in place of the flat one. `"flat_ceiling_at":N` levels it at N cm
 above the floor where the roof is higher: a cathedral ceiling with a flat
-middle. `"ceiling":"flat"` gives back the flat ceiling of the level. The
+middle. Where a wall of the room stops 60 cm or less under that ceiling, as a
+wall that slopes away under the roof of a dormer, the ceiling gets panels
+that close it down to the wall, so no slit shows the roof or the sky; run the
+command again after such a wall changes. `"ceiling":"flat"` gives back the flat ceiling of the level. The
 ceiling is a piece of the home named after the room; it is built again when
 the roof, its dormers or the room change, and isn't drawn in the plan.
 

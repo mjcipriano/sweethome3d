@@ -327,6 +327,31 @@ public class AssistantSiteAndRoofTest {
     summary = run("{\"action\":\"check_home\"}");
     assertFalse(summary, summary.contains("ceiling"));
 
+    // A wall that stops 28 cm under the ceiling along it: panels close the ceiling down to it
+    assertFalse(summary, summary.contains("panels that close it"));
+    com.eteks.sweethome3d.model.Wall southWall = null;
+    for (com.eteks.sweethome3d.model.Wall wall : this.home.getWalls()) {
+      if (wall.getYStart() > 590 && wall.getYEnd() > 590) {
+        southWall = wall;
+      }
+    }
+    assertNotNull(southWall);
+    Float wallHeight = southWall.getHeight();
+    float flatElevation = ceiling.getElevation();
+    southWall.setHeight(100f);
+    summary = run("{\"action\":\"modify_room\",\"id\":\"" + atticId + "\",\"ceiling\":\"follow_roof\"}");
+    assertTrue(summary, summary.contains("m2 of panels that close it down to the walls of the room that stop under it"));
+    // 10 m of wall, about 28 cm under the ceiling
+    assertEquals(summary, 2.8, number(summary, ", with "), 0.6);
+    assertEquals(summary, 99.5f, ceiling.getElevation(), 0.6f);
+    // A wall much lower is a low wall built on purpose
+    southWall.setHeight(40f);
+    summary = run("{\"action\":\"modify_room\",\"id\":\"" + atticId + "\",\"ceiling\":\"follow_roof\"}");
+    assertFalse(summary, summary.contains("panels that close it"));
+    assertEquals(summary, flatElevation, ceiling.getElevation(), 0.6f);
+    southWall.setHeight(wallHeight);
+    run("{\"action\":\"modify_room\",\"id\":\"" + atticId + "\",\"ceiling\":\"follow_roof\"}");
+
     // Flat from 240 cm, as under collar ties
     summary = run("{\"action\":\"modify_room\",\"id\":\"" + atticId + "\",\"flat_ceiling_at\":240}");
     assertTrue(summary, summary.contains("flat at 240 cm"));

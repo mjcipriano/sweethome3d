@@ -2894,6 +2894,8 @@ class AssistantShapeCommands {
     if (slopedArea + flatArea < 1) {
       throw new IOException("no roof built by add_roof with \"points\" is above this room");
     }
+    // Closed down to the walls of the room that stop a little under it
+    double skirtArea = addCeilingSkirts(mesh, room, flatHeight, material);
     HomePieceOfFurniture ceiling;
     AssistantGeneratedModel model = mesh.store("ceiling");
     String name = (room.getName() != null ? room.getName() : "Room") + " ceiling";
@@ -2912,8 +2914,106 @@ class AssistantShapeCommands {
     return "the piece " + this.executor.getId(ceiling) + " \"" + ceiling.getName() + "\" is its ceiling under the roof: "
         + format(slopedArea / 10000) + " m2 under the slopes"
         + (flatArea > 0 ? " and " + format(flatArea / 10000) + " m2 flat at " + format(flatHeight) + " cm" : "")
+        + (skirtArea > 1 ? ", with " + format(Math.round(skirtArea / 100.) / 100.) + " m2 of panels that close it down to the "
+            + "walls of the room that stop under it" : "")
         + (roomSurface - slopedArea - flatArea > 100
             ? "; " + format((roomSurface - slopedArea - flatArea) / 10000) + " m2 of the room have no roof above them" : "");
+  }
+
+  /** A wall that stops more than this under a ceiling is a low wall built on purpose. */
+  private static final float MAX_CEILING_SKIRT = 60;
+
+  /**
+   * Adds to the ceiling that a room gets under a roof the panels that close it down to the walls of the
+   * room whose top is {@value #MAX_CEILING_SKIRT} cm at most under it, as a wall that slopes away under
+   * the roof of a dormer: the slit between such a wall and the ceiling would show the roof or the sky.
+   * @return the area of the panels added
+   */
+  private double addCeilingSkirts(AssistantMeshBuilder mesh, Room room, double flatHeight,
+                                  AssistantMeshBuilder.Material material) {
+    float roomElevation = room.getLevel() != null ? room.getLevel().getElevation() : 0;
+    List<HomeRoofs.Roof> roofs = HomeRoofs.get(this.home);
+    List<Wall> walls = new ArrayList<Wall>();
+    for (Wall wall : this.home.getWalls()) {
+      if (wall.getLevel() == room.getLevel() && wall.getLength() >= 5) {
+        walls.add(wall);
+      }
+    }
+    float [][] points = room.getPoints();
+    boolean clockwise = room.isClockwise();
+    double area = 0;
+    for (int i = 0; i < points.length; i++) {
+      float [] point = points [i];
+      float [] next = points [(i + 1) % points.length];
+      double length = Math.hypot(next [0] - point [0], next [1] - point [1]);
+      if (length < 5) {
+        continue;
+      }
+      // Toward the outside of the room, where its walls are
+      double nx = (next [1] - point [1]) / length * (clockwise ? 1 : -1);
+      double ny = -(next [0] - point [0]) / length * (clockwise ? 1 : -1);
+      int count = (int)Math.max(1, Math.ceil(length / 15));
+      // For each sample of the side: {x, y, top of the wall there, height of the ceiling}, and its wall
+      double [][] samples = new double [count + 1][];
+      Wall [] sampleWalls = new Wall [count + 1];
+      for (int j = 0; j <= count; j++) {
+        double t = Math.max(0.002, Math.min(0.998, (double)j / count));
+        double x = point [0] + (next [0] - point [0]) * t;
+        double y = point [1] + (next [1] - point [1]) * t;
+        double ceilingHeight = HomeRoofs.getCeilingElevation(roofs, x - nx * 0.5, y - ny * 0.5, roomElevation)
+            - roomElevation - CEILING_GAP;
+        if (!Double.isNaN(flatHeight) && !(ceilingHeight < flatHeight)) {
+          ceilingHeight = Double.isNaN(ceilingHeight) ? Double.NaN : flatHeight;
+        }
+        double wallTop = Double.NaN;
+        for (Wall wall : walls) {
+          if (wall.containsPoint((float)(x + nx * 2), (float)(y + ny * 2), 0.5f)) {
+            double top = HomeDefects.getWallHeight(this.home, wall, (float)AssistantWallSplitCommands.getPlace(wall, x, y));
+            if (!(top <= wallTop)) {
+              wallTop = top;
+              sampleWalls [j] = wall;
+            }
+          }
+        }
+        samples [j] = new double [] {x, y, wallTop, ceilingHeight};
+      }
+      // The runs of samples along one wall that stops a little under the ceiling
+      boolean [] open = new boolean [count + 1];
+      for (int j = 0; j <= count; j++) {
+        open [j] = sampleWalls [j] != null && !Double.isNaN(samples [j][3]) && samples [j][2] < samples [j][3] - 0.5;
+      }
+      int start = 0;
+      while (start <= count) {
+        if (!open [start]) {
+          start++;
+          continue;
+        }
+        int end = start;
+        while (end + 1 <= count && open [end + 1] && sampleWalls [end + 1] == sampleWalls [start]) {
+          end++;
+        }
+        double largestGap = 0;
+        for (int k = start; k <= end; k++) {
+          largestGap = Math.max(largestGap, samples [k][3] - samples [k][2]);
+        }
+        if (largestGap <= MAX_CEILING_SKIRT) {
+          for (int k = start; k < end; k++) {
+            double [] first = samples [k];
+            double [] second = samples [k + 1];
+            float [][] panel = {
+                {(float)first [0], (float)first [2] - 0.5f, (float)first [1]}, {(float)second [0], (float)second [2] - 0.5f, (float)second [1]},
+                {(float)second [0], (float)second [3], (float)second [1]}, {(float)first [0], (float)first [3], (float)first [1]}};
+            // Seen from the room, and from behind
+            mesh.addPolygon(panel, material, (float)-nx, 0, (float)-ny);
+            mesh.addPolygon(new float [][] {panel [3], panel [2], panel [1], panel [0]}, material, (float)nx, 0, (float)ny);
+            area += Math.hypot(second [0] - first [0], second [1] - first [1])
+                * (first [3] - first [2] + second [3] - second [2]) / 2;
+          }
+        }
+        start = end + 1;
+      }
+    }
+    return area;
   }
 
   private static void addCeiling(AssistantMeshBuilder mesh, double [][] polygon, double [] plane,
