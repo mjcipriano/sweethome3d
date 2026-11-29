@@ -664,6 +664,16 @@ public class HomeMCPServerTest {
       heightLabel |= "text".equals(shape [0]) && shape [5] != null && shape [5].toString().matches("\\d+(\\.\\d+)?");
     }
     assertTrue(text, heightLabel);
+    // The openings that stairs cut in the floors
+    painted.clear();
+    callTool(handler, "apply_commands", "{\"commands\":[{\"action\":\"add_stairs\",\"x\":3200,\"y\":3150,\"width\":90}]}");
+    text = lastText(callTool(handler, "get_plan_image", "{\"layers\":[\"openings\"]}"));
+    assertTrue(text, text.contains("1 opening that stairs or other pieces cut in the floors"));
+    boolean openingLabel = false;
+    for (Object [] shape : painted) {
+      openingLabel |= "text".equals(shape [0]) && shape [5] != null && shape [5].toString().startsWith("opening F");
+    }
+    assertTrue(text, openingLabel);
 
     // What changed on the site between two states of a home
     com.eteks.sweethome3d.model.Home before = fixture.home.clone();

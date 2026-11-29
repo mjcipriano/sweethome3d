@@ -1483,8 +1483,9 @@ public class HomeMCPHandler {
     Map<String, Object> layersProperty = property("array", "Drawn over this picture only: slope (the ground colored by its slope), "
         + "contours (contour lines every contour_interval cm), trees (the crowns of the generated trees with their species), "
         + "fences (the fences colored by style), ceilings (the rooms of the level colored and labeled by the height of their "
-        + "ceiling, and the gaps between ceilings in red). Lot lines, setbacks, photos and the basemap are a part of the plan itself");
-    layersProperty.put("items", property("string", "slope, contours, trees, fences or ceilings"));
+        + "ceiling, and the gaps between ceilings in red), openings (the outline of what stairs and other pieces cut in the floors, "
+        + "with the id of the piece). Lot lines, setbacks, photos and the basemap are a part of the plan itself");
+    layersProperty.put("items", property("string", "slope, contours, trees, fences, ceilings or openings"));
     imageProperties.put("layers", layersProperty);
     imageProperties.put("contour_interval", property("number", "With the layer contours: the height between two lines in cm"));
     imageProperties.put("legend", property("boolean", "true draws what the colors of the layers mean"));
@@ -2601,6 +2602,43 @@ public class HomeMCPHandler {
           + " by height above the floor (" + heightColors.size() + (heightColors.size() == 1 ? " height" : " heights")
           + (open > 0 ? ", " + open + (open == 1 ? " room" : " rooms") + " without a ceiling of its own" : "") + "), "
           + (gapCount == 0 ? "no gap between them" : gapCount + (gapCount == 1 ? " gap" : " gaps") + " between them in red"));
+    }
+    if (layers.contains("openings")) {
+      // The openings that stairs and other pieces cut in the floor of the level drawn, and in the floors above
+      int count = 0;
+      for (HomePieceOfFurniture piece : this.home.getFurniture()) {
+        float [][] outline = piece.isVisible() && piece.getStaircaseCutOutShape() != null
+            ? AssistantCutOutCommands.getPlanOutline(piece) : null;
+        if (outline == null || piece.getLevel() != null && !piece.getLevel().isViewable()) {
+          continue;
+        }
+        float [] elevations = AssistantCutOutCommands.getElevations(piece);
+        // Drawn at the level of the piece and at the levels whose floor it reaches
+        boolean drawn = piece.getLevel() == drawnLevel;
+        if (!drawn && drawnLevel != null) {
+          drawn = elevations [0] < drawnLevel.getElevation()
+              && elevations [1] >= drawnLevel.getElevation() - drawnLevel.getFloorThickness();
+        }
+        if (!drawn) {
+          continue;
+        }
+        float [] polygon = new float [outline.length * 2];
+        float centerX = 0;
+        float centerY = 0;
+        for (int i = 0; i < outline.length; i++) {
+          polygon [i * 2] = (outline [i][0] - left) * scale;
+          polygon [i * 2 + 1] = (outline [i][1] - top) * scale;
+          centerX += polygon [i * 2] / outline.length;
+          centerY += polygon [i * 2 + 1] / outline.length;
+        }
+        shapes.add(new Object [] {"polygon", polygon, Integer.valueOf(0x403D85C6), Integer.valueOf(0xFF3D85C6), Float.valueOf(2f), null});
+        shapes.add(new Object [] {"text", new float [] {centerX, centerY}, null, Integer.valueOf(0xFF1C4587), null,
+            "opening " + HomeItemIds.getId(piece)});
+        count++;
+      }
+      legendEntries.add(new Object [] {Integer.valueOf(0xC03D85C6), "opening cut in the floors"});
+      legend.add(count + (count == 1 ? " opening" : " openings") + " that stairs or other pieces cut in the floors"
+          + (drawnLevel != null ? " at \"" + drawnLevel.getName() + "\"" : ""));
     }
     // Marks of this picture only
     if (arguments.get("annotate") instanceof List) {
