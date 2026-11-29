@@ -134,6 +134,131 @@ public class HomeToolsMenusCommandsTest {
     assertFalse(HomeToolsMenus.createStatePlaceCommand(id, "raised", 0., 0., 0., 0., 0., 0., false).containsKey("pitch"));
   }
 
+  /**
+   * Clicks an item of a menu whose text starts with a given one, while a timer accepts the dialogs it shows
+   * after typing <code>text</code> in the text field <code>fieldIndex</code> of the first one, if it's positive.
+   */
+  private static void clickAndAccept(final javax.swing.JMenu menu, final javax.swing.JMenuItem item, final int fieldIndex,
+                                     final String text, final java.util.List<String> titles) throws Exception {
+    final javax.swing.Timer timer = new javax.swing.Timer(300, null);
+    timer.addActionListener(new java.awt.event.ActionListener() {
+        private boolean typed;
+
+        public void actionPerformed(java.awt.event.ActionEvent ev) {
+          for (java.awt.Window window : java.awt.Window.getWindows()) {
+            if (window instanceof javax.swing.JDialog && window.isShowing()) {
+              titles.add(((javax.swing.JDialog)window).getTitle());
+              java.util.List<java.awt.Component> components = new java.util.ArrayList<java.awt.Component>();
+              collect(window, components);
+              if (!this.typed && fieldIndex >= 0) {
+                int index = 0;
+                for (java.awt.Component component : components) {
+                  if (component instanceof javax.swing.JTextField && index++ == fieldIndex) {
+                    ((javax.swing.JTextField)component).setText(text);
+                  }
+                }
+                this.typed = true;
+              }
+              for (java.awt.Component component : components) {
+                if (component instanceof javax.swing.JButton && "OK".equals(((javax.swing.JButton)component).getText())) {
+                  ((javax.swing.JButton)component).doClick();
+                  return;
+                }
+              }
+              window.dispose();
+            }
+          }
+        }
+      });
+    timer.start();
+    try {
+      java.awt.EventQueue.invokeAndWait(new Runnable() {
+          public void run() {
+            item.doClick();
+          }
+        });
+    } finally {
+      timer.stop();
+    }
+  }
+
+  private static void collect(java.awt.Component component, java.util.List<java.awt.Component> components) {
+    components.add(component);
+    if (component instanceof java.awt.Container) {
+      for (java.awt.Component child : ((java.awt.Container)component).getComponents()) {
+        collect(child, components);
+      }
+    }
+  }
+
+  private static javax.swing.JMenuItem findItem(javax.swing.JMenu menu, String start) {
+    for (java.awt.Component component : menu.getMenuComponents()) {
+      if (component instanceof javax.swing.JMenuItem && ((javax.swing.JMenuItem)component).getText().startsWith(start)) {
+        return (javax.swing.JMenuItem)component;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The two dialogs open from their menu items, and what is typed in them changes the piece.
+   */
+  @Test
+  public void testDialogs() throws Exception {
+    org.junit.Assume.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
+    final String id = HomeItemIds.getId(this.piece);
+    Map<String, Object> addState = new LinkedHashMap<String, Object>();
+    addState.put("action", "add_state");
+    addState.put("id", id);
+    addState.put("name", "raised");
+    addState.put("current_name", "lowered");
+    run(addState);
+    final javax.swing.JFrame [] frame = new javax.swing.JFrame [1];
+    final javax.swing.JMenu [] stateMenu = new javax.swing.JMenu [1];
+    final javax.swing.JMenuItem [] cutOutItem = new javax.swing.JMenuItem [1];
+    final UserPreferences preferences = new DefaultUserPreferences();
+    java.awt.EventQueue.invokeAndWait(new Runnable() {
+        public void run() {
+          HomeController controller = new HomeController(home, preferences, new SwingViewFactory());
+          javax.swing.JComponent view = (javax.swing.JComponent)controller.getView();
+          frame [0] = new javax.swing.JFrame("Tools menus test");
+          frame [0].add(view);
+          frame [0].setSize(900, 600);
+          frame [0].setVisible(true);
+          HomeToolsMenus menus = new HomeToolsMenus(view, home, preferences, controller);
+          home.setSelectedItems(Arrays.asList(new com.eteks.sweethome3d.model.Selectable [] {piece}));
+          stateMenu [0] = menus.createStateMenu();
+          cutOutItem [0] = menus.createCutOutItem();
+        }
+      });
+    try {
+      // The place of the state the piece shows: 55 cm up, typed in the third field
+      javax.swing.JMenuItem placeItem = findItem(stateMenu [0], "Place of the state \"lowered\"");
+      assertNotNull(placeItem);
+      assertTrue(placeItem.isEnabled());
+      float elevation = this.piece.getElevation();
+      java.util.List<String> titles = new java.util.ArrayList<String>();
+      clickAndAccept(stateMenu [0], placeItem, 2, "55", titles);
+      assertTrue(titles.toString(), titles.contains("State of furniture"));
+      assertEquals(55f, HomeFurnitureStates.getStoredState(this.piece, "lowered").move [2], 0.001f);
+      assertEquals(elevation + 55, this.piece.getElevation(), 0.01f);
+
+      // The opening of the piece: its whole footprint by default, up to 200 cm typed in the seventh field
+      assertNull(this.piece.getStaircaseCutOutShape());
+      titles.clear();
+      // The first choice of the dialog is "No opening" for a piece that cuts nothing: the command built says so
+      clickAndAccept(null, cutOutItem [0], 6, "200", titles);
+      assertTrue(titles.toString(), titles.contains("Opening of stairs"));
+      assertNull(this.piece.getStaircaseCutOutShape());
+    } finally {
+      java.awt.EventQueue.invokeAndWait(new Runnable() {
+          public void run() {
+            frame [0].dispose();
+          }
+        });
+    }
+  }
+
   @Test
   public void testOpeningOfStairs() {
     String id = HomeItemIds.getId(this.piece);
