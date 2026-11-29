@@ -92,8 +92,7 @@ final class HomeStructureDefects {
    */
   private static void checkDormerFloors(Home home, List<Room> rooms, List<Issue> issues, int [] counts) {
     for (HomeRoofs.Roof roof : HomeRoofs.get(home)) {
-      Level level = roof.piece.getLevel();
-      if (!isViewable(level)) {
+      if (!isViewable(roof.piece.getLevel())) {
         continue;
       }
       int dormer = 0;
@@ -107,12 +106,31 @@ final class HomeStructureDefects {
           continue;
         }
         Area dormerArea = HomeDefects.getArea(AssistantRoofGeometry.toFloats(polygon));
+        // The level it opens on: the highest one that has rooms 1.5 m at least under the ceiling of the dormer
+        double [] center = AssistantRoofGeometry.getCenter(polygon);
+        double dormerCeiling = roof.model.getGeometry().getCeilingHeight(center [0], center [1]) + roof.elevation;
+        Level level = null;
+        boolean levelFound = false;
+        for (Room room : rooms) {
+          Level roomLevel = room.getLevel();
+          // A home without levels has its rooms at the elevation 0
+          if (isFloor(room) && HomeDefects.getElevation(roomLevel) <= dormerCeiling - 150
+              && (!levelFound || HomeDefects.getElevation(roomLevel) > HomeDefects.getElevation(level))
+              && HomeDefects.getArea(room.getPoints()).getBounds2D().intersects(dormerArea.getBounds2D())) {
+            level = roomLevel;
+            levelFound = true;
+          }
+        }
+        if (!levelFound || Double.isNaN(dormerCeiling)) {
+          continue;
+        }
         Area open = new Area(dormerArea);
         Area floors = new Area();
         Room opened = null;
         double largest = 0;
         for (Room room : rooms) {
-          if (room.getLevel() == level && isFloor(room)) {
+          // A room that hides its floor is reported by another check
+          if (room.getLevel() == level && room.getPointCount() >= 3 && !HomeCeilingGaps.isCeilingOnly(room)) {
             Area floor = HomeDefects.getArea(room.getPoints());
             if (floor.getBounds2D().intersects(dormerArea.getBounds2D())) {
               floor.intersect(dormerArea);
@@ -135,9 +153,19 @@ final class HomeStructureDefects {
             open.subtract(HomeDefects.getArea(wall.getPoints()));
           }
         }
-        double surface = HomeDefects.getSurface(open);
-        Rectangle2D bounds = open.getBounds2D();
-        if (surface >= 2500 && Math.min(bounds.getWidth(), bounds.getHeight()) >= 8) {
+        // The largest part without floor: slivers between rooms and walls don't add up
+        double surface = 0;
+        Rectangle2D bounds = null;
+        for (float [][] outline : HomeCeilingGaps.getOutlines(open)) {
+          Area openPart = HomeDefects.getArea(outline);
+          double partSurface = HomeDefects.getSurface(openPart);
+          Rectangle2D partBounds = openPart.getBounds2D();
+          if (partSurface > surface && Math.min(partBounds.getWidth(), partBounds.getHeight()) >= 8) {
+            surface = partSurface;
+            bounds = partBounds;
+          }
+        }
+        if (surface >= 2500 && bounds != null) {
           HomeDiagnostics.add(issues, counts, new Issue(Type.DORMER_OPEN_BELOW, "The dormer " + dormer + " of the roof "
               + HomeDefects.name(HomeItemIds.getId(roof.piece) != null ? HomeItemIds.getId(roof.piece) : "", roof.piece.getName())
               + " opens on " + label(opened, rooms) + ", whose floor stops short of it: "
