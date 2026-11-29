@@ -57,6 +57,10 @@ public class HomeMCPBridge {
   public static final String LAUNCHER_NAME = "sweethome3d-mcp";
 
   private static final String FOLDER_OPTION = "--folder";
+  /** The option that gives the folder where the versions of the application are installed side by side. */
+  private static final String INSTALL_OPTION = "--install";
+  /** The option that runs one tool of the supervisor and prints its answer, without any client. */
+  private static final String CALL_OPTION = "--call";
   private static final String STOP_FILE = "mcp-bridge-stop";
   private static final int    STOP_CHECK_PERIOD = 2000;
   private static final int    CONNECT_TIMEOUT = 3000;
@@ -71,9 +75,17 @@ public class HomeMCPBridge {
 
   public static void main(String [] args) throws IOException {
     File folder = null;
+    File installRoot = null;
+    String calledTool = null;
+    String calledArguments = null;
     for (int i = 0; i < args.length - 1; i++) {
       if (FOLDER_OPTION.equals(args [i])) {
         folder = new File(args [i + 1]);
+      } else if (INSTALL_OPTION.equals(args [i])) {
+        installRoot = new File(args [i + 1]);
+      } else if (CALL_OPTION.equals(args [i])) {
+        calledTool = args [i + 1];
+        calledArguments = i + 2 < args.length ? args [i + 2] : "{}";
       }
     }
     if (folder == null) {
@@ -81,8 +93,24 @@ public class HomeMCPBridge {
     }
     // The standard output carries the protocol only
     OutputStream out = new FileOutputStream(java.io.FileDescriptor.out);
+    AppSupervisor supervisor = new AppSupervisor(folder, installRoot);
+    if (calledTool != null) {
+      // One tool of the supervisor, as the application runs it for the user
+      Object arguments;
+      try {
+        arguments = JSONParser.parse(calledArguments);
+      } catch (RuntimeException ex) {
+        arguments = null;
+      }
+      @SuppressWarnings("unchecked")
+      Map<String, Object> result = supervisor.callTool(calledTool,
+          arguments instanceof Map ? (Map<String, Object>)arguments : new LinkedHashMap<String, Object>());
+      out.write((JSONParser.toJSON(result) + "\n").getBytes("UTF-8"));
+      out.flush();
+      System.exit(Boolean.TRUE.equals(result.get("isError")) ? 1 : 0);
+    }
     stopWhenRequested(folder, System.currentTimeMillis());
-    run(System.in, out, folder);
+    run(System.in, out, folder, supervisor);
   }
 
   /**
@@ -146,6 +174,16 @@ public class HomeMCPBridge {
    * <code>folder</code> and writes its answers on <code>out</code>, until <code>in</code> ends.
    */
   public static void run(InputStream in, OutputStream out, File folder) throws IOException {
+    run(in, out, folder, null);
+  }
+
+  /**
+   * Forwards messages as {@link #run(InputStream, OutputStream, File)} does, and answers itself the
+   * tools of <code>supervisor</code>, which launch, restart and update the application: they work
+   * when no server runs.
+   * @param supervisor the supervisor of the application, or <code>null</code>
+   */
+  public static void run(InputStream in, OutputStream out, File folder, AppSupervisor supervisor) throws IOException {
     BufferedReader reader = new BufferedReader(new InputStreamReader(in, "UTF-8"));
     // The tools the client was given, to tell it when the server has other ones: the ones of a
     // new version of the application, or the ones of this program when it answered while no server ran
@@ -159,7 +197,19 @@ public class HomeMCPBridge {
       if (line.trim().length() == 0) {
         continue;
       }
-      String response = forward(line, folder, servedHome, sessionId);
+      String response = supervisor != null ? handleSupervisorTool(line, supervisor) : null;
+      boolean supervisorTool = response != null;
+      if (response == null) {
+        response = forward(line, folder, servedHome, sessionId);
+        if (supervisor != null && line.indexOf("\"tools/list\"") >= 0) {
+          response = addSupervisorTools(response);
+        }
+      }
+      if (supervisorTool) {
+        // The application may have been started again, in an other version: the home and the tools are read again
+        servedHome [0] = null;
+        lastCheckTime = 0;
+      }
       if (response != null) {
         // One message per line
         out.write(response.replace('\n', ' ').replace('\r', ' ').getBytes("UTF-8"));
@@ -170,7 +220,8 @@ public class HomeMCPBridge {
         knownTools = getTools(response);
       } else if (knownTools != null && System.currentTimeMillis() - lastCheckTime >= TOOLS_CHECK_PERIOD) {
         lastCheckTime = System.currentTimeMillis();
-        Object tools = getTools(forward(TOOLS_LIST_REQUEST, folder));
+        Object tools = getTools(supervisor != null
+            ? addSupervisorTools(forward(TOOLS_LIST_REQUEST, folder)) : forward(TOOLS_LIST_REQUEST, folder));
         if (tools != null && !tools.equals(knownTools)) {
           knownTools = tools;
           out.write("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}\n".getBytes("UTF-8"));
@@ -180,6 +231,62 @@ public class HomeMCPBridge {
     }
     // The client went away: the scratch homes of its session are closed
     forward("{\"jsonrpc\":\"2.0\",\"method\":\"" + HomeMCPHandler.SESSION_ENDED_METHOD + "\"}", folder, null, sessionId);
+  }
+
+  /**
+   * Returns the answer of the supervisor to <code>message</code> if it calls one of its tools,
+   * or <code>null</code> if the message isn't for it.
+   */
+  @SuppressWarnings("unchecked")
+  static String handleSupervisorTool(String message, AppSupervisor supervisor) {
+    if (message.indexOf("\"app_") < 0) {
+      return null;
+    }
+    try {
+      Object parsed = JSONParser.parse(message);
+      if (parsed instanceof Map && "tools/call".equals(((Map<?, ?>)parsed).get("method"))
+          && ((Map<?, ?>)parsed).get("params") instanceof Map && ((Map<?, ?>)parsed).containsKey("id")) {
+        Map<String, Object> params = (Map<String, Object>)((Map<?, ?>)parsed).get("params");
+        if (params.get("name") instanceof String && AppSupervisor.isTool((String)params.get("name"))) {
+          Map<String, Object> response = new LinkedHashMap<String, Object>();
+          response.put("jsonrpc", "2.0");
+          response.put("id", ((Map<?, ?>)parsed).get("id"));
+          response.put("result", supervisor.callTool((String)params.get("name"),
+              params.get("arguments") instanceof Map ? (Map<String, Object>)params.get("arguments") : null));
+          return JSONParser.toJSON(response);
+        }
+      }
+    } catch (RuntimeException ex) {
+      // Not a message to read
+    }
+    return null;
+  }
+
+  /**
+   * Returns the answer to a <code>tools/list</code> request with the tools of the supervisor added to it.
+   */
+  @SuppressWarnings("unchecked")
+  static String addSupervisorTools(String response) {
+    if (response == null) {
+      return null;
+    }
+    try {
+      Object parsed = JSONParser.parse(response);
+      if (parsed instanceof Map && ((Map<?, ?>)parsed).get("result") instanceof Map
+          && ((Map<?, ?>)((Map<?, ?>)parsed).get("result")).get("tools") instanceof List) {
+        List<Object> tools = (List<Object>)((Map<?, ?>)((Map<?, ?>)parsed).get("result")).get("tools");
+        for (Object tool : tools) {
+          if (tool instanceof Map && AppSupervisor.isTool(String.valueOf(((Map<?, ?>)tool).get("name")))) {
+            return response;
+          }
+        }
+        tools.addAll(AppSupervisor.getTools());
+        return JSONParser.toJSON(parsed);
+      }
+    } catch (RuntimeException ex) {
+      // Not an answer to read
+    }
+    return response;
   }
 
   /**
@@ -229,7 +336,8 @@ public class HomeMCPBridge {
     String token = HomeMCPServer.readToken(folder);
     int port = HomeMCPServer.readPort(folder);
     String reason = "Sweet Home 3D isn't sharing a home: in Sweet Home 3D, open the home and choose "
-        + "Tools > Claude MCP server..., then Start server. Then try again.";
+        + "Tools > Claude MCP server..., then Start server. Then try again. "
+        + "If this server has the tool app_launch, it starts Sweet Home 3D and opens homes (app_status tells what runs).";
     if (token != null) {
       try {
         HttpURLConnection connection = (HttpURLConnection)new URL("http://127.0.0.1:"
@@ -343,6 +451,13 @@ public class HomeMCPBridge {
    * otherwise the Java runtime and the classes of this application.
    */
   public static List<String> getCommand(File folder) {
+    // An application installed for updates is reached through the copy that no update replaces
+    File installRoot = AppSupervisor.getInstallRootOfRunningImage();
+    List<String> installedCommand = installRoot != null
+        ? AppSupervisor.getInstalledBridgeCommand(installRoot, new File(getRealPath(folder))) : null;
+    if (installedCommand != null) {
+      return installedCommand;
+    }
     List<String> command = new ArrayList<String>();
     String applicationPath = System.getProperty("jpackage.app-path");
     File launcher = null;
@@ -410,10 +525,17 @@ public class HomeMCPBridge {
    * @throws IOException if the command isn't installed or fails
    */
   public static void installInClaudeCode(File folder) throws IOException {
+    installInClaudeCode(getCommand(folder));
+  }
+
+  /**
+   * Registers in Claude Code the given command that launches this program.
+   */
+  public static void installInClaudeCode(List<String> bridgeCommand) throws IOException {
     // An entry with the same name would make the registration fail
     runClaude(Arrays.asList("mcp", "remove", "--scope", "user", SERVER_NAME));
     List<String> arguments = new ArrayList<String>(Arrays.asList("mcp", "add", "--scope", "user", SERVER_NAME, "--"));
-    arguments.addAll(getCommand(folder));
+    arguments.addAll(bridgeCommand);
     int status = runClaude(arguments);
     if (status != 0) {
       throw new IOException("the claude command failed (exit code " + status + ")");
@@ -512,6 +634,13 @@ public class HomeMCPBridge {
    * Registers this program in the given configuration files.
    */
   public static List<File> installInClaudeDesktop(File folder, List<File> configFiles) throws IOException {
+    return installInClaudeDesktop(getCommand(folder), configFiles);
+  }
+
+  /**
+   * Registers in the given configuration files the given command that launches this program.
+   */
+  public static List<File> installInClaudeDesktop(List<String> bridgeCommand, List<File> configFiles) throws IOException {
     if (configFiles.isEmpty()) {
       throw new IOException("Claude Desktop doesn't seem to be installed for this user");
     }
@@ -528,7 +657,7 @@ public class HomeMCPBridge {
             in.close();
           }
         }
-        String newConfig = mergeClaudeDesktopConfig(config, getCommand(folder));
+        String newConfig = mergeClaudeDesktopConfig(config, bridgeCommand);
         if (config != null) {
           write(new File(configFile.getPath() + ".before-sweethome3d"), config);
         }

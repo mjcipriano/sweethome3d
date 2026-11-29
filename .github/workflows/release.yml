@@ -210,6 +210,28 @@ jobs:
           cd release
           sha256sum SweetHome3D-* > SHA256SUMS.txt
 
+      # The list of digests is signed, so the program that updates Sweet Home 3D for
+      # Claude (app_update) can trust a release: it installs nothing without a signature
+      # made by the key whose public half is in
+      # src/com/eteks/sweethome3d/swing/resources/update-key-1.pem.
+      # Without the secret the release is published unsigned, and app_update refuses it.
+      - name: Sign checksums
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        shell: bash
+        run: |
+          cd release
+          if [[ -z "${UPDATE_SIGNING_KEY}" ]]; then
+            echo "::notice::No UPDATE_SIGNING_KEY secret: SHA256SUMS.txt isn't signed, and app_update will refuse this release."
+            exit 0
+          fi
+          umask 077
+          key_file="$(mktemp)"
+          trap 'rm -f "$key_file"' EXIT
+          printf '%s\n' "${UPDATE_SIGNING_KEY}" > "$key_file"
+          openssl dgst -sha256 -sign "$key_file" -out SHA256SUMS.txt.sig SHA256SUMS.txt
+          echo "Signed SHA256SUMS.txt"
+
       - name: Create manual release when needed
         if: github.event_name == 'workflow_dispatch'
         env:

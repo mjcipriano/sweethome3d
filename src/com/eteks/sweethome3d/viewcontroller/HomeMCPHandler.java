@@ -497,7 +497,28 @@ public class HomeMCPHandler {
      */
     default void scratchHomeCreated() {
     }
+
+    /**
+     * Returns <code>true</code> if the user allowed clients to update and restart the application,
+     * which lets them prepare its homes for it.
+     */
+    default boolean isShutdownAllowed() {
+      return false;
+    }
+
+    /**
+     * Returns <code>true</code> if an MCP server answers for <code>otherHome</code>.
+     */
+    default boolean isServed(Home otherHome) {
+      return false;
+    }
   }
+
+  /**
+   * The method of the request sent by the program that supervises the application before it quits
+   * the application: tells the homes that are open, and saves the ones that have changes.
+   */
+  public static final String PREPARE_SHUTDOWN_METHOD = "sweethome3d/prepare_shutdown";
 
   /**
    * A home created by a client to try things out, which isn't the home of its connection.
@@ -1104,6 +1125,8 @@ public class HomeMCPHandler {
         return result(id, initialize(params, this.serverVersion));
       } else if ("ping".equals(method)) {
         return result(id, new LinkedHashMap<String, Object>());
+      } else if (PREPARE_SHUTDOWN_METHOD.equals(method)) {
+        return result(id, prepareShutdown(params));
       } else if ("tools/list".equals(method)) {
         Map<String, Object> tools = new LinkedHashMap<String, Object>();
         tools.put("tools", getTools());
@@ -4328,6 +4351,102 @@ public class HomeMCPHandler {
     }
     text.append(this.home.isModified() ? "\nThe home has changes that aren't saved in its file." : "\nThe home is saved.");
     return text.toString();
+  }
+
+  /**
+   * Prepares the homes of the application for its restart: tells which ones are open with the
+   * permissions given for each of them, and saves the ones that have changes as <code>unsaved</code> tells
+   * (<code>save_version</code>: a version then the file, <code>save</code>: the file,
+   * <code>refuse</code>: nothing). Nothing is saved if one home can't be: a home never saved, a home
+   * whose file the user didn't allow to write, or any change with <code>refuse</code>.
+   * @return <code>ok</code>, the <code>homes</code> and what is <code>blocking</code>
+   */
+  private Map<String, Object> prepareShutdown(Map<String, Object> params) {
+    Map<String, Object> answer = new LinkedHashMap<String, Object>();
+    answer.put("version", this.serverVersion);
+    HomeOperations operations = this.homeOperations;
+    List<Object> blocking = new ArrayList<Object>();
+    answer.put("blocking", blocking);
+    if (operations == null || this.homeController == null || !operations.isShutdownAllowed()) {
+      answer.put("ok", Boolean.FALSE);
+      blocking.add("The user didn't allow Claude to update and restart Sweet Home 3D "
+          + "(Tools > Claude MCP server... > Allow Claude to update and restart Sweet Home 3D)");
+      return answer;
+    }
+    String policy = params.get("unsaved") != null ? params.get("unsaved").toString().trim().toLowerCase() : "save_version";
+    if (!"save_version".equals(policy) && !"save".equals(policy) && !"refuse".equals(policy)) {
+      answer.put("ok", Boolean.FALSE);
+      blocking.add("\"unsaved\" is save_version, save or refuse");
+      return answer;
+    }
+    String label = params.get("label") instanceof String ? (String)params.get("label") : "before restart";
+    List<Home> homes = this.homeController.getOpenHomes();
+    if (!homes.contains(this.home)) {
+      homes.add(this.home);
+    }
+    List<Object> described = new ArrayList<Object>();
+    List<HomeMCPHandler> modifiedHandlers = new ArrayList<HomeMCPHandler>();
+    for (Home openHome : homes) {
+      if (openHome.getProperty(HomeController.SCRATCH_HOME_PROPERTY) != null) {
+        // What a client created to try things out is closed with the application
+        continue;
+      }
+      HomeMCPHandler handler = this;
+      if (openHome != this.home) {
+        try {
+          handler = operations.getHandler(openHome);
+        } catch (Exception ex) {
+          handler = null;
+        }
+      }
+      Map<String, Object> item = new LinkedHashMap<String, Object>();
+      item.put("path", openHome.getName());
+      item.put("modified", Boolean.valueOf(openHome.isModified()));
+      boolean served = openHome == this.home || operations.isServed(openHome);
+      item.put("served", Boolean.valueOf(served));
+      if (handler != null && served) {
+        item.put("editing", Boolean.valueOf(handler.isEditingAllowed()));
+        item.put("saving", Boolean.valueOf(handler.isSavingAllowed()));
+        item.put("webAccess", Boolean.valueOf(handler.isWebAccessAllowed()));
+      }
+      described.add(item);
+      if (openHome.isModified()) {
+        if (openHome.getName() == null) {
+          blocking.add("A home never saved has changes: the user must save it once (File > Save as...) or close it");
+        } else if ("refuse".equals(policy)) {
+          blocking.add(openHome.getName() + " has unsaved changes");
+        } else if (handler == null || !handler.isSavingAllowed()) {
+          blocking.add(openHome.getName() + " has unsaved changes, and the user didn't tick \"Allow saving\" for it "
+              + "(Tools > Claude MCP server...)");
+        } else {
+          modifiedHandlers.add(handler);
+        }
+      }
+    }
+    answer.put("homes", described);
+    answer.put("ok", Boolean.valueOf(blocking.isEmpty()));
+    if (!blocking.isEmpty() || Boolean.TRUE.equals(params.get("dry_run"))) {
+      return answer;
+    }
+    List<Object> saved = new ArrayList<Object>();
+    answer.put("saved", saved);
+    for (HomeMCPHandler handler : modifiedHandlers) {
+      handler.commandExecutor.endGroup();
+      String text = handler.home.getName();
+      try {
+        if ("save_version".equals(policy)) {
+          java.io.File version = handler.homeController.saveHomeVersion(label);
+          text += " (version \"" + HomeVersions.getLabel(version) + "\" kept)";
+        }
+        handler.homeController.saveHomeNow(null);
+        saved.add(text);
+      } catch (Exception ex) {
+        // The application must not quit with changes that couldn't be written
+        blocking.add(handler.home.getName() + " couldn't be saved (" + ex.getMessage() + ")");
+        answer.put("ok", Boolean.FALSE);
+      }
+    }
+    return answer;
   }
 
   private String describeHomes() {

@@ -94,6 +94,7 @@ import com.eteks.sweethome3d.model.UserPreferences;
 import com.eteks.sweethome3d.plugin.HomePluginController;
 import com.eteks.sweethome3d.plugin.PluginManager;
 import com.eteks.sweethome3d.swing.FileContentManager;
+import com.eteks.sweethome3d.swing.AppSession;
 import com.eteks.sweethome3d.swing.SwingTools;
 import com.eteks.sweethome3d.swing.SwingViewFactory;
 import com.eteks.sweethome3d.tools.OperatingSystem;
@@ -470,8 +471,9 @@ public class SweetHome3D extends HomeApplication {
           case DELETE:
             homeFrameControllers.remove(ev.getItem());
 
-            // If application has no more home
+            // If application has no more home, and doesn't keep running for the clients of its MCP server
             if (getHomes().isEmpty()
+                && !AppSession.isBackground()
                 && (!OperatingSystem.isMacOSX()
                     || !Boolean.getBoolean("apple.laf.useScreenMenuBar"))) {
               // If SingleInstanceService is available, remove the listener that was added on it
@@ -873,6 +875,27 @@ public class SweetHome3D extends HomeApplication {
    * This method is executed from Event Dispatch Thread.
    */
   protected void start(String [] args) {
+    // The options given by the program that supervises the application for MCP clients
+    File sessionFolder = null;
+    try {
+      sessionFolder = OperatingSystem.getDefaultApplicationFolder();
+    } catch (IOException ex) {
+      // No session without application folder
+    }
+    args = AppSession.parseArguments(args, sessionFolder);
+    startSession(sessionFolder);
+    List<String> sessionHomes = AppSession.takeHomesToOpen();
+    if (!sessionHomes.isEmpty()) {
+      // The homes that were open before the restart asked by a client
+      for (String sessionHome : sessionHomes) {
+        start(new String [] {"-open", sessionHome});
+      }
+      return;
+    } else if (args.length == 0 && AppSession.isBackground()) {
+      // No window by itself: the homes are opened by the clients, or by the user from the notification area
+      return;
+    }
+
     if (args.length == 1 && !args [0].equals("-open")) {
       // Consider a unique argument as a file to open
       args = new String [] {"-open", args [0]};
@@ -957,6 +980,106 @@ public class SweetHome3D extends HomeApplication {
     } else {
       showDefaultHomeFrame();
       checkUpdates();
+    }
+  }
+
+  private boolean sessionStarted;
+
+  /**
+   * Records the process of this application in its folder, watches the requests to quit, and keeps
+   * the application running without window when it runs in the background.
+   */
+  private void startSession(final File folder) {
+    if (this.sessionStarted || folder == null) {
+      return;
+    }
+    this.sessionStarted = true;
+    AppSession.writeRunning(folder, getVersion());
+    Runtime.getRuntime().addShutdownHook(new Thread("Sweet Home 3D session end") {
+        @Override
+        public void run() {
+          AppSession.clearRunning(folder);
+        }
+      });
+    final AppSession.RequestHandler quitHandler = new AppSession.RequestHandler() {
+        public String open(List<String> homes) {
+          for (String home : homes) {
+            if (!new File(home).isFile()) {
+              return home + " doesn't exist";
+            }
+          }
+          for (String home : homes) {
+            start(new String [] {"-open", home});
+          }
+          return null;
+        }
+
+        public String quit() {
+          StringBuilder modifiedHomes = new StringBuilder();
+          for (Home home : getHomes()) {
+            if (home.isModified() && home.getProperty(HomeController.SCRATCH_HOME_PROPERTY) == null) {
+              modifiedHomes.append(modifiedHomes.length() > 0 ? ", " : "")
+                  .append(home.getName() != null ? home.getName() : "a home never saved");
+            }
+          }
+          if (modifiedHomes.length() > 0) {
+            return "Not quit: unsaved changes in " + modifiedHomes;
+          }
+          AppSession.clearRunning(folder);
+          // Once the answer is written
+          EventQueue.invokeLater(new Runnable() {
+              public void run() {
+                System.exit(0);
+              }
+            });
+          return null;
+        }
+      };
+    AppSession.watchRequests(folder, quitHandler);
+    if (AppSession.isBackground()) {
+      // A thread that isn't a daemon keeps the program running when no window is shown
+      Thread keepAlive = new Thread("Sweet Home 3D background") {
+          @Override
+          public void run() {
+            try {
+              while (true) {
+                Thread.sleep(Long.MAX_VALUE);
+              }
+            } catch (InterruptedException ex) {
+              // Ends with the program
+            }
+          }
+        };
+      keepAlive.start();
+      try {
+        if (java.awt.SystemTray.isSupported()) {
+          java.awt.PopupMenu menu = new java.awt.PopupMenu();
+          java.awt.MenuItem newHomeItem = new java.awt.MenuItem("New home");
+          newHomeItem.addActionListener(new java.awt.event.ActionListener() {
+              public void actionPerformed(java.awt.event.ActionEvent ev) {
+                addHome(createHome());
+              }
+            });
+          menu.add(newHomeItem);
+          java.awt.MenuItem quitItem = new java.awt.MenuItem("Quit Sweet Home 3D");
+          final java.awt.TrayIcon trayIcon = new java.awt.TrayIcon(
+              java.awt.Toolkit.getDefaultToolkit().getImage(SweetHome3D.class.getResource("swing/resources/aboutIcon.png")),
+              "Sweet Home 3D (Claude server)", menu);
+          trayIcon.setImageAutoSize(true);
+          quitItem.addActionListener(new java.awt.event.ActionListener() {
+              public void actionPerformed(java.awt.event.ActionEvent ev) {
+                String refusal = quitHandler.quit();
+                if (refusal != null) {
+                  trayIcon.displayMessage("Sweet Home 3D", refusal + ". Save or close them first.", java.awt.TrayIcon.MessageType.WARNING);
+                }
+              }
+            });
+          menu.add(quitItem);
+          java.awt.SystemTray.getSystemTray().add(trayIcon);
+        }
+      } catch (Exception ex) {
+        // No notification area: the application still runs, and quits when a client or the user asks
+      }
     }
   }
 

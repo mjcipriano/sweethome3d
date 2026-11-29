@@ -370,12 +370,26 @@ public class HomePane extends JRootPane implements HomeView {
         public void ancestorAdded(javax.swing.event.AncestorEvent ev) {
           removeAncestorListener(this);
           try {
-            if (HomeMCPServer.isAutoStart(OperatingSystem.getDefaultApplicationFolder())
+            File applicationFolder = OperatingSystem.getDefaultApplicationFolder();
+            // The permissions this home had before a restart asked by a client, given once, or the ones the user keeps
+            AppSession.Permissions permissions = AppSession.takeRestoredPermissions(home.getName());
+            boolean restored = permissions != null;
+            if (permissions == null) {
+              permissions = AppSession.getRememberedPermissions(applicationFolder, home.getName());
+            }
+            if ((HomeMCPServer.isAutoStart(applicationFolder) || AppSession.isAutoStartForced() || restored)
                 && mcpServer == null
                 // A scratch home doesn't take over the connection of the clients
                 && home.getProperty(HomeController.SCRATCH_HOME_PROPERTY) == null) {
               startMCPServer();
             }
+            if (permissions != null && home.getProperty(HomeController.SCRATCH_HOME_PROPERTY) == null) {
+              HomeMCPHandler handler = getMCPHandler();
+              handler.setEditingAllowed(permissions.editing);
+              handler.setSavingAllowed(permissions.editing && permissions.saving);
+              handler.setWebAccessAllowed(permissions.webAccess);
+            }
+            showUpdateNotice(AppSession.takeNotice(applicationFolder));
           } catch (IOException ex) {
             // The server can still be started from the menu
           } catch (RuntimeException ex) {
@@ -5456,6 +5470,26 @@ public class HomePane extends JRootPane implements HomeView {
   }
 
   /**
+   * Shows what the program that supervises the application left to tell the user about an update,
+   * in a window that doesn't stop the application: the MCP server must answer while it's shown.
+   */
+  private void showUpdateNotice(final String notice) {
+    if (notice == null) {
+      return;
+    }
+    EventQueue.invokeLater(new Runnable() {
+        public void run() {
+          JOptionPane optionPane = new JOptionPane("<html><body style='width: 380px'>"
+              + notice.replace("&", "&amp;").replace("<", "&lt;").replace("\n", "<br>") + "</body></html>",
+              JOptionPane.INFORMATION_MESSAGE);
+          javax.swing.JDialog dialog = optionPane.createDialog(SwingUtilities.getRootPane(HomePane.this), "Sweet Home 3D");
+          dialog.setModal(false);
+          dialog.setVisible(true);
+        }
+      });
+  }
+
+  /**
    * Returns the handler of the requests of MCP clients for this home.
    */
   private HomeMCPHandler getMCPHandler() {
@@ -5629,6 +5663,19 @@ public class HomePane extends JRootPane implements HomeView {
 
           public String startVisit(String mode) throws Exception {
             return startVisitForMCP(mode);
+          }
+
+          public boolean isShutdownAllowed() {
+            try {
+              return AppSession.isUpdateAllowed(OperatingSystem.getDefaultApplicationFolder());
+            } catch (IOException ex) {
+              return false;
+            }
+          }
+
+          public boolean isServed(Home otherHome) {
+            HomePane otherPane = HOME_PANES.get(otherHome);
+            return otherPane != null && otherPane.mcpServer != null && otherPane.mcpServer.isRunning();
           }
 
           public HomeMCPHandler getHandler(Home otherHome) throws Exception {
@@ -5883,6 +5930,45 @@ public class HomePane extends JRootPane implements HomeView {
           mcpHandler.setWebAccessAllowed(webCheckBox.isSelected());
         }
       });
+    // The permissions of this home are kept for its next opening when the user asks for it
+    final ActionListener permissionsRecorder = new ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          AppSession.rememberPermissions(applicationFolder, home.getName(), new AppSession.Permissions(
+              mcpHandler.isEditingAllowed(), mcpHandler.isSavingAllowed(), mcpHandler.isWebAccessAllowed()));
+        }
+      };
+    editingCheckBox.addActionListener(permissionsRecorder);
+    savingCheckBox.addActionListener(permissionsRecorder);
+    webCheckBox.addActionListener(permissionsRecorder);
+    final JCheckBox rememberCheckBox = new JCheckBox("Remember these permissions for each home",
+        AppSession.isPermissionsRemembered(applicationFolder));
+    rememberCheckBox.setToolTipText("<html>Without it, \"Allow saving\" and the web services are off each time a home is opened by hand.<br>"
+        + "After a restart or an update asked by Claude, a home gets back the permissions it had in any case.</html>");
+    rememberCheckBox.addActionListener(new ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          try {
+            AppSession.setPermissionsRemembered(applicationFolder, rememberCheckBox.isSelected());
+            permissionsRecorder.actionPerformed(ev);
+          } catch (IOException ex) {
+            rememberCheckBox.setSelected(false);
+          }
+        }
+      });
+    final JCheckBox updatesCheckBox = new JCheckBox("Allow Claude to update and restart Sweet Home 3D",
+        AppSession.isUpdateAllowed(applicationFolder));
+    updatesCheckBox.setToolTipText("<html>With it, Claude can start Sweet Home 3D when it's closed, quit it, restart it and, once it's<br>"
+        + "installed for automatic updates, install a newer release and restart in it.<br>"
+        + "A home with changes is saved first if \"Allow saving\" is ticked for it; otherwise nothing is quit.<br>"
+        + "Kept until you untick it.</html>");
+    updatesCheckBox.addActionListener(new ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          try {
+            AppSession.setUpdateAllowed(applicationFolder, updatesCheckBox.isSelected());
+          } catch (IOException ex) {
+            updatesCheckBox.setSelected(false);
+          }
+        }
+      });
     final Runnable updater = new Runnable() {
         public void run() {
           boolean running = mcpServer != null && mcpServer.isRunning();
@@ -6004,6 +6090,52 @@ public class HomePane extends JRootPane implements HomeView {
         }
       });
     buttonsPanel.add(releaseButton);
+    // Versions installed side by side, which Claude can update
+    final File installRoot = AppSupervisor.getInstallRootOfRunningImage();
+    final JButton installButton = new JButton(installRoot != null ? "Installed for automatic updates" : "Install for automatic updates...");
+    installButton.setEnabled(installRoot == null && AppSupervisor.getRunningImage() != null);
+    installButton.setToolTipText("<html>Copies this version in a folder where versions are installed side by side, and connects Claude<br>"
+        + "to a program of that folder which no update replaces. After it, Claude can install a newer release<br>"
+        + "and restart Sweet Home 3D in it, when you allow it with the box above.</html>");
+    installButton.addActionListener(new ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          installForUpdates(SwingUtilities.getWindowAncestor(installButton), applicationFolder, dialogTitle);
+        }
+      });
+    final JButton rollBackButton = new JButton("Roll back...");
+    final String previousVersion = installRoot != null ? new AppSupervisor(applicationFolder, installRoot).getPreviousVersion() : null;
+    rollBackButton.setEnabled(previousVersion != null);
+    rollBackButton.setToolTipText("Restarts Sweet Home 3D in the version installed before the last update");
+    rollBackButton.addActionListener(new ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          Window window = SwingUtilities.getWindowAncestor(rollBackButton);
+          if (!AppSession.isUpdateAllowed(applicationFolder)) {
+            JOptionPane.showMessageDialog(window, "Tick \"Allow Claude to update and restart Sweet Home 3D\" first: "
+                + "the same program does it.", dialogTitle, JOptionPane.INFORMATION_MESSAGE);
+          } else if (JOptionPane.showConfirmDialog(window, "<html>Restart Sweet Home 3D in the version " + previousVersion + "?<br>"
+                         + "The homes with changes are saved first where \"Allow saving\" is ticked;<br>"
+                         + "if one can't be saved, nothing is done.</html>", dialogTitle,
+                         JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
+            try {
+              List<String> command = new ArrayList<String>(HomeMCPBridge.getCommand(applicationFolder));
+              command.addAll(Arrays.asList("--call", "app_rollback", "{}"));
+              ProcessBuilder builder = new ProcessBuilder(command);
+              builder.redirectErrorStream(true);
+              builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(applicationFolder, "app-launch.log")));
+              builder.start();
+            } catch (IOException ex) {
+              JOptionPane.showMessageDialog(window, "Couldn't roll back (" + ex.getMessage() + ").",
+                  dialogTitle, JOptionPane.WARNING_MESSAGE);
+            }
+          }
+        }
+      });
+    JPanel updateButtonsPanel = new JPanel(new FlowLayout(FlowLayout.LEADING, 6, 0));
+    updateButtonsPanel.add(installButton);
+    updateButtonsPanel.add(rollBackButton);
+    JPanel allButtonsPanel = new JPanel(new java.awt.GridLayout(0, 1, 0, 4));
+    allButtonsPanel.add(buttonsPanel);
+    allButtonsPanel.add(updateButtonsPanel);
     JPanel northPanel = new JPanel(new BorderLayout(0, 6));
     northPanel.add(new JLabel("<html>Lets Claude (or another MCP client on this computer) read this home,<br>"
         + "search the furniture catalog and edit the home.</html>"), BorderLayout.NORTH);
@@ -6012,14 +6144,80 @@ public class HomePane extends JRootPane implements HomeView {
     checkBoxesPanel.add(editingCheckBox);
     checkBoxesPanel.add(savingCheckBox);
     checkBoxesPanel.add(webCheckBox);
+    checkBoxesPanel.add(rememberCheckBox);
     checkBoxesPanel.add(autoStartCheckBox);
+    checkBoxesPanel.add(updatesCheckBox);
     checkBoxesPanel.add(new JLabel("Connect Claude once with a button below, or with this command for Claude Code:"));
     northPanel.add(checkBoxesPanel, BorderLayout.SOUTH);
     JPanel panel = new JPanel(new BorderLayout(0, 8));
     panel.add(northPanel, BorderLayout.NORTH);
     panel.add(new JScrollPane(commandArea), BorderLayout.CENTER);
-    panel.add(buttonsPanel, BorderLayout.SOUTH);
+    panel.add(allButtonsPanel, BorderLayout.SOUTH);
     JOptionPane.showMessageDialog(this, panel, dialogTitle, JOptionPane.PLAIN_MESSAGE);
+  }
+
+  /**
+   * Installs this application in the folder where its versions stand side by side, and connects
+   * Claude to the program of that folder, after the user agreed.
+   */
+  private void installForUpdates(final Window window, final File applicationFolder, final String dialogTitle) {
+    final File root = AppSupervisor.getDefaultInstallRoot();
+    // The version this application recorded when it started
+    Map<String, Object> running = AppSession.readRunning(applicationFolder);
+    final String version = running != null && running.get("version") != null ? running.get("version").toString() : "";
+    if (JOptionPane.showConfirmDialog(window, "<html><body style='width: 430px'>This copies Sweet Home 3D " + version + " twice in<br><b>"
+            + root + "</b><br>(once as the version that runs, once for the program Claude launches, which no update replaces), "
+            + "and connects Claude Desktop and Claude Code to that program.<br><br>"
+            + "The folder this application runs from is left as it is: you may delete it later.<br>"
+            + "After it, start Sweet Home 3D from the launcher written in that folder.</body></html>",
+            dialogTitle, JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
+      return;
+    }
+    window.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.WAIT_CURSOR));
+    new Thread("Sweet Home 3D install for updates") {
+        @Override
+        public void run() {
+          final StringBuilder report = new StringBuilder();
+          boolean done = false;
+          try {
+            List<String> command = AppSupervisor.install(root, applicationFolder, version);
+            done = true;
+            report.append("Installed in ").append(root).append(".<br>");
+            List<File> configFiles = HomeMCPBridge.getClaudeDesktopConfigFiles();
+            if (!configFiles.isEmpty()) {
+              try {
+                HomeMCPBridge.installInClaudeDesktop(command, configFiles);
+                report.append("Claude Desktop is connected to it: quit and start Claude Desktop again.<br>");
+              } catch (IOException ex) {
+                report.append("Claude Desktop couldn't be connected (").append(ex.getMessage()).append(").<br>");
+              }
+            }
+            try {
+              HomeMCPBridge.installInClaudeCode(command);
+              report.append("Claude Code is connected to it: start a new session.<br>");
+            } catch (IOException ex) {
+              StringBuilder line = new StringBuilder("claude mcp add --scope user " + HomeMCPBridge.SERVER_NAME + " --");
+              for (String argument : command) {
+                line.append(' ').append(argument.indexOf(' ') >= 0 ? '"' + argument + '"' : argument);
+              }
+              report.append("Claude Code wasn't connected by itself. Its command:<br><tt>").append(line).append("</tt><br>");
+            }
+            report.append("<br>From now on, start Sweet Home 3D with <b>")
+                .append(new File(root, OperatingSystem.isWindows() ? "Sweet Home 3D.vbs" : "sweethome3d.sh")).append("</b>.<br>")
+                .append("Tick \"Allow Claude to update and restart Sweet Home 3D\" to let Claude update it.");
+          } catch (IOException ex) {
+            report.append("Couldn't install for automatic updates: ").append(ex.getMessage()).append(".");
+          }
+          final boolean installed = done;
+          EventQueue.invokeLater(new Runnable() {
+              public void run() {
+                window.setCursor(java.awt.Cursor.getDefaultCursor());
+                JOptionPane.showMessageDialog(window, "<html><body style='width: 430px'>" + report + "</body></html>", dialogTitle,
+                    installed ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.WARNING_MESSAGE);
+              }
+            });
+        }
+      }.start();
   }
 
   /**
