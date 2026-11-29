@@ -265,6 +265,11 @@ public class HomePane extends JRootPane implements HomeView {
   private static final String FURNITURE_VIEWPORT_Y_VISUAL_PROPERTY           = "com.eteks.sweethome3d.SweetHome3D.FurnitureViewportY";
   private static final String DETACHED_VIEW_VISUAL_PROPERTY                  = ".detachedView";
   private static final String DETACHED_VIEW_DIVIDER_LOCATION_VISUAL_PROPERTY = ".detachedViewDividerLocation";
+  /** Added to the name of the property of a divider: the size its split pane had when its place was recorded. */
+  private static final String PANE_SIZE_VISUAL_PROPERTY_SUFFIX               = "PaneSize";
+  private static final String COLUMN_WIDTHS_VISUAL_PROPERTY                  = "com.eteks.sweethome3d.SweetHome3D.ColumnWidths";
+  /** How long the recorded places of dividers are put back while a window opens, in milliseconds. */
+  private static final int    LAYOUT_RESTORE_DELAY                           = 1500;
   private static final String DETACHED_VIEW_X_VISUAL_PROPERTY                = ".detachedViewX";
   private static final String DETACHED_VIEW_Y_VISUAL_PROPERTY                = ".detachedViewY";
   private static final String DETACHED_VIEW_WIDTH_VISUAL_PROPERTY            = ".detachedViewWidth";
@@ -3670,14 +3675,66 @@ public class HomePane extends JRootPane implements HomeView {
     splitPane.addPropertyChangeListener(JSplitPane.DIVIDER_LOCATION_PROPERTY, resizeWeightUpdater);
 
     // Restore divider location previously set
-    Number dividerLocation = home.getNumericProperty(dividerLocationProperty);
+    final String paneSizeProperty = dividerLocationProperty + PANE_SIZE_VISUAL_PROPERTY_SUFFIX;
+    // A furniture list recorded with all its columns squeezed tells that the layout of the home was
+    // recorded from a window reduced to nothing: its dividers aren't the ones the user chose
+    final Number dividerLocation = WindowLayout.isSqueezed(home.getProperty(COLUMN_WIDTHS_VISUAL_PROPERTY))
+        ? null : home.getNumericProperty(dividerLocationProperty);
+    // The recorded place is put back at each size the split pane takes while its window opens:
+    // a window opened at its normal size then maximized lays out its panes twice
+    final boolean [] restoring = {dividerLocation != null};
     if (dividerLocation != null) {
+      final Number recordedPaneSize = home.getNumericProperty(paneSizeProperty);
+      final Runnable restorer = new Runnable() {
+          public void run() {
+            int paneSize = splitPane.getOrientation() == JSplitPane.HORIZONTAL_SPLIT
+                ? splitPane.getWidth() : splitPane.getHeight();
+            if (paneSize <= 0) {
+              return;
+            }
+            int location = WindowLayout.getDividerLocation(dividerLocation.intValue(),
+                recordedPaneSize != null ? recordedPaneSize.intValue() : 0, paneSize, splitPane.getDividerSize());
+            if (location >= 0) {
+              splitPane.setDividerLocation(location);
+            } else {
+              // Recorded in a larger window, or by a window that wasn't laid out
+              splitPane.setResizeWeight(defaultResizeWeight);
+              splitPane.setDividerLocation(defaultResizeWeight > 0 && defaultResizeWeight < 1 ? defaultResizeWeight : 0.5);
+            }
+          }
+        };
       splitPane.setDividerLocation(dividerLocation.intValue());
+      final ComponentAdapter restoreListener = new ComponentAdapter() {
+          @Override
+          public void componentResized(ComponentEvent ev) {
+            if (restoring [0]) {
+              restorer.run();
+              resizeWeightUpdater.propertyChange(null);
+            }
+          }
+        };
+      splitPane.addComponentListener(restoreListener);
       // Update resize weight once split pane location is set
       splitPane.addAncestorListener(new AncestorListener() {
           public void ancestorAdded(AncestorEvent ev) {
+            restorer.run();
             resizeWeightUpdater.propertyChange(null);
             splitPane.removeAncestorListener(this);
+            // Once its window is open, the divider is the one of the user
+            Timer timer = new Timer(LAYOUT_RESTORE_DELAY, new ActionListener() {
+                public void actionPerformed(ActionEvent timerEvent) {
+                  restoring [0] = false;
+                  splitPane.removeComponentListener(restoreListener);
+                  // What was put back replaces a place recorded for a window that wasn't this one
+                  if (WindowLayout.isRecordable(splitPane)) {
+                    controller.setHomeProperty(dividerLocationProperty, String.valueOf(splitPane.getDividerLocation()));
+                    controller.setHomeProperty(paneSizeProperty, String.valueOf(
+                        splitPane.getOrientation() == JSplitPane.HORIZONTAL_SPLIT ? splitPane.getWidth() : splitPane.getHeight()));
+                  }
+                }
+              });
+            timer.setRepeats(false);
+            timer.start();
           }
 
           public void ancestorRemoved(AncestorEvent ev) {
@@ -3703,7 +3760,12 @@ public class HomePane extends JRootPane implements HomeView {
                       focusedComponent.requestFocusInWindow();
                     }
                   }
-                  controller.setHomeProperty(dividerLocationProperty, String.valueOf(ev.getNewValue()));
+                  // Not while the window opens, is reduced to an icon or is squeezed: such a place isn't the user's choice
+                  if (!restoring [0] && WindowLayout.isRecordable(splitPane)) {
+                    controller.setHomeProperty(dividerLocationProperty, String.valueOf(splitPane.getDividerLocation()));
+                    controller.setHomeProperty(paneSizeProperty, String.valueOf(
+                        splitPane.getOrientation() == JSplitPane.HORIZONTAL_SPLIT ? splitPane.getWidth() : splitPane.getHeight()));
+                  }
                 }
               });
           }
@@ -4088,6 +4150,10 @@ public class HomePane extends JRootPane implements HomeView {
         }
         viewport.addChangeListener(new ChangeListener() {
             public void stateChanged(ChangeEvent ev) {
+              if (!WindowLayout.isRecordable(viewport)) {
+                // The scroll position of a window reduced to an icon or squeezed isn't the user's choice
+                return;
+              }
               Point viewportPosition = viewport.getViewPosition();
               controller.setHomeProperty(PLAN_VIEWPORT_X_VISUAL_PROPERTY, String.valueOf(viewportPosition.x));
               controller.setHomeProperty(PLAN_VIEWPORT_Y_VISUAL_PROPERTY, String.valueOf(viewportPosition.y));
