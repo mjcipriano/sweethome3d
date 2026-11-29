@@ -95,7 +95,9 @@ public class HomeDiagnostics {
     /** A side of a wall that faces the outside has a finish of the rooms. */
     WALL_INSIDE_FINISH_OUTDOORS(false),
     /** A side of a wall that can be seen has no color and no texture. */
-    WALL_SIDE_UNPAINTED(false);
+    WALL_SIDE_UNPAINTED(false),
+    /** A gap between ceilings shows the roof or the sky from the rooms around it. */
+    CEILING_GAP(true);
 
     private final boolean fixable;
 
@@ -154,6 +156,7 @@ public class HomeDiagnostics {
     private final Selectable otherItem;
     private final boolean    fixable;
     private final float      value;
+    private Object           data;
 
     Issue(Type type, String message, Selectable item, Selectable otherItem) {
       this(type, message, item, otherItem,
@@ -187,6 +190,18 @@ public class HomeDiagnostics {
      */
     float getValue() {
       return this.value;
+    }
+
+    /**
+     * Returns what the repair of this issue needs beside its items, or <code>null</code>.
+     */
+    Object getData() {
+      return this.data;
+    }
+
+    Issue setData(Object data) {
+      this.data = data;
+      return this;
     }
 
     public Type getType() {
@@ -250,6 +265,7 @@ public class HomeDiagnostics {
     HomeDefects.checkWallsAboveRoof(home, walls, issues, counts);
     HomeDefects.checkTwoStoryRooms(home, walls, rooms, issues, counts);
     HomeDefects.checkWallFinishes(home, walls, rooms, issues, counts);
+    HomeCeilingGaps.check(home, furniture, walls, rooms, issues, counts);
     return issues;
   }
 

@@ -164,7 +164,7 @@ public class HomeAssistantContext {
         int wallCount = 0;
         int furnitureCount = 0;
         for (Room room : home.getRooms()) {
-          roomCount += room.getLevel() == level ? 1 : 0;
+          roomCount += room.getLevel() == level && !HomeCeilingGaps.isCeilingOnly(room) ? 1 : 0;
         }
         for (Wall wall : home.getWalls()) {
           wallCount += wall.getLevel() == level ? 1 : 0;
@@ -206,11 +206,20 @@ public class HomeAssistantContext {
 
     List<Room> rooms = home.getRooms();
     float totalRoomArea = 0;
+    int ceilingCount = 0;
     for (Room room : rooms) {
-      totalRoomArea += room.getArea();
+      if (HomeCeilingGaps.isCeilingOnly(room)) {
+        ceilingCount++;
+      } else {
+        totalRoomArea += room.getArea();
+      }
     }
-    brief.append("- Rooms (").append(rooms.size()).append("), total floor area ")
+    brief.append("- Rooms (").append(rooms.size() - ceilingCount).append("), total floor area ")
         .append(format.format(totalRoomArea / 10000)).append(" m2");
+    if (ceilingCount > 0) {
+      brief.append(", and ").append(ceilingCount).append(ceilingCount == 1 ? " ceiling" : " ceilings")
+          .append(" without room (add_ceiling), not counted");
+    }
     if (!rooms.isEmpty() && listRooms) {
       brief.append(":\n");
       for (int i = 0; i < rooms.size(); i++) {
@@ -249,7 +258,9 @@ public class HomeAssistantContext {
         } else if (!Double.isNaN(AssistantCeilingCommands.getCeilingHeight(room))) {
           brief.append(", ceiling at ").append(format.format(AssistantCeilingCommands.getCeilingHeight(room))).append(" cm");
         }
-        if (!room.isFloorVisible()) {
+        if (HomeCeilingGaps.isCeilingOnly(room)) {
+          brief.append(", a ceiling without room");
+        } else if (!room.isFloorVisible()) {
           brief.append(", floor hidden");
         }
         brief.append('\n');
@@ -851,13 +862,23 @@ public class HomeAssistantContext {
         + "the edge of the roof to stop at the wall), overlapping_wall, door_misaligned (turned by more than 1 degree from its wall, "
         + "or out of a face of it), wall_above_roof, open_two_story_room (a room higher than its level that walls don't close), "
         + "ceiling_above_roof, roof_at_ceiling, wall_outside_finish_indoors (siding or brick on a side that faces a room), "
-        + "wall_inside_finish_outdoors, wall_side_unpainted. A porch, a deck or a yard is told from its hidden ceiling and its "
+        + "wall_inside_finish_outdoors, wall_side_unpainted, ceiling_gap (a place less than 2 m wide between ceilings that no "
+        + "ceiling, wall or floor above closes, so the roof or the sky shows there: the top of stairs that no room covers, a strip "
+        + "between a room upstairs and a taller room beside it; given with its outline, the ceilings around it and what is under it). "
+        + "A porch, a deck or a yard is told from its hidden ceiling and its "
         + "open sides: modify_room with \"outdoor\":true or false tells it for a room where that isn't enough, and null lets the "
         + "check tell again. \"crossings\":true lists the items that cross another item, "
         + "level by level; they are counted otherwise)\n"
         + "  {\"action\":\"fix_home\"}  (repairs the defects marked fixable; \"types\":[\"wall_gap\"] limits it. "
         + "overlapping_wall keeps the taller wall, straightened and as long as both; door_misaligned turns the door along its wall; "
-        + "wall_above_roof runs fit_walls_to_roof for those walls; open_two_story_room raises the walls to the ceiling of the room)\n"
+        + "wall_above_roof runs fit_walls_to_roof for those walls; open_two_story_room raises the walls to the ceiling of the room; "
+        + "ceiling_gap adds a ceiling without room over the gap, as add_ceiling, at the height of the ceilings around it; "
+        + "\"fix\":\"ceiling_gap\" is read as \"types\")\n"
+        + "  {\"action\":\"add_ceiling\",\"points\":[[x,y],...],\"level\":\"<name or L#>\",\"height\":N}  (a ceiling that isn't the one "
+        + "of a room, to close a place no room covers: \"height\" above the floor of its level, by default the top of the level; "
+        + "or \"match\":\"R17\" for the height, the color, the texture and the thickness of the ceiling of that room. \"color\", "
+        + "\"thickness\" and \"name\" too. It is stored as a room without floor: get_home lists it apart from the rooms, it has no "
+        + "area and isn't in room_schedule or get_report; modify_room and delete change it)\n"
         + "  {\"action\":\"set_elevation\",\"id\":\"F1\",\"elevation\":N}  (above the floor of its level; negative = under it. "
         + "\"on_terrain\":true puts it on the ground built by set_terrain, \"offset\":N cm above it; a piece out of the terrain takes "
         + "the height of its closest edge, with a warning. With on_terrain, \"align_to_slope\":true tilts a bench or a shed as the "
