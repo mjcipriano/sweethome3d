@@ -238,6 +238,21 @@ public class AssistantWallSplitTest {
     assertTrue(answer, answer.contains("in the part of the wall " + northId + " to remove"));
     assertEquals(4, this.home.getWalls().size());
     assertTrue(run("{\"action\":\"split_wall\",\"id\":\"" + northId + "\",\"at\":[160,0]}").contains("would pass under"));
+    // The wall opened under that door, over its width, then with 5 cm more on each side
+    answer = run("{\"action\":\"remove_wall_part\",\"id\":\"" + northId + "\",\"under\":\"" + id(door) + "\"}");
+    assertTrue(answer, answer.contains("Opened " + northId + " over 80 cm, from (110, 0) to (190, 0)"));
+    assertTrue(answer, answer.contains("the width of " + id(door)));
+    assertEquals(5, this.home.getWalls().size());
+    assertEquals(110f, this.north.getXEnd(), 0.001f);
+    this.homeController.undo();
+    assertEquals(4, this.home.getWalls().size());
+    answer = run("{\"action\":\"remove_wall_part\",\"id\":\"" + northId + "\",\"under\":\"" + id(door) + "\",\"margin\":5}");
+    assertTrue(answer, answer.contains("Opened " + northId + " over 90 cm, from (105, 0) to (195, 0)"));
+    this.homeController.undo();
+    // A door that isn't over the wall
+    answer = run("{\"action\":\"remove_wall_part\",\"id\":\"" + id(this.south) + "\",\"under\":\"" + id(door) + "\"}");
+    assertTrue(answer, answer.contains("doesn't stand over that wall"));
+    assertEquals(4, this.home.getWalls().size());
     this.home.deletePieceOfFurniture(door);
 
     answer = run("{\"action\":\"remove_wall_part\",\"id\":\"" + northId + "\",\"from\":[200,0],\"to\":[100,0]}");

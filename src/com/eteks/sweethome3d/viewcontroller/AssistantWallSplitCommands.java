@@ -48,7 +48,7 @@ class AssistantWallSplitCommands {
 
   private static final List<String> SPLIT_WALL_KEYS = Arrays.asList("action", "id", "wall", "at", "at_distance", "force");
   private static final List<String> REMOVE_WALL_PART_KEYS = Arrays.asList("action", "id", "wall", "from", "to",
-      "from_distance", "to_distance", "force");
+      "from_distance", "to_distance", "force", "under", "door", "margin");
   private static final List<String> JOIN_WALLS_KEYS = Arrays.asList("action", "id", "wall", "end", "to", "to_end", "move");
 
   private final Home                     home;
@@ -88,7 +88,9 @@ class AssistantWallSplitCommands {
         + "  {\"action\":\"remove_wall_part\",\"id\":\"W1\",\"from\":[x,y],\"to\":[x,y]}  (opens a wall between two points of it, "
         + "for a garage door, a passage or a wall that crosses an opening of another level: the parts left keep everything of the "
         + "wall and their joins. \"from_distance\" and \"to_distance\" in cm from its start too. A door or a window in the part "
-        + "removed is reported and nothing is removed, unless \"force\":true)\n"
+        + "removed is reported and nothing is removed, unless \"force\":true. \"under\":\"F28\" in place of the points opens "
+        + "the wall over the width of that door, window or piece, which may be on another level, as a foundation wall that "
+        + "runs across a garage door; \"margin\":N widens the opening on both sides)\n"
         + "  {\"action\":\"join_walls\",\"wall\":\"W1\",\"end\":\"start|end\",\"to\":\"W2\",\"to_end\":\"start|end\"}  (joins an end of "
         + "a wall to another wall, so their sides meet in a clean corner: without \"to_end\", the end of W2 less than 20 cm away, "
         + "or W2 itself where W1 ends against its side. The end of W1 moves to the end of W2, unless \"move\":false. "
@@ -511,11 +513,41 @@ class AssistantWallSplitCommands {
 
   private void removeWallPart(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
     Wall wall = getWall(command, command.has("id") ? "id" : "wall");
-    List<Double> fromPlaces = getPlaces(command, wall, "from", "from_distance");
-    List<Double> toPlaces = getPlaces(command, wall, "to", "to_distance");
+    // The door or the window that the wall is opened under: its width along the wall
+    String doorId = command.getString("under") != null ? command.getString("under") : command.getString("door");
+    HomePieceOfFurniture opening = null;
+    List<Double> fromPlaces;
+    List<Double> toPlaces;
+    if (doorId != null) {
+      Object item = HomeItemIds.find(this.home, doorId);
+      if (!(item instanceof HomePieceOfFurniture)) {
+        throw new IOException("\"under\" is the id of the door, the window or the piece the wall is opened under (no piece "
+            + doorId + ")");
+      } else if (command.has("from") || command.has("to") || command.has("from_distance") || command.has("to_distance")) {
+        throw new IOException("give \"under\" or the ends of the part to remove, not both");
+      }
+      opening = (HomePieceOfFurniture)item;
+      double margin = command.getDouble("margin", 0);
+      if (!(Math.abs(margin) <= 200)) {
+        throw new IOException("\"margin\" is between -200 and 200 cm");
+      }
+      double distance = getDistance(wall, opening.getX(), opening.getY());
+      if (distance > wall.getThickness() / 2 + opening.getDepth() / 2 + 10) {
+        throw new IOException(this.executor.getId(opening) + " \"" + opening.getName() + "\" is " + format(distance)
+            + " cm from the middle line of " + this.executor.getId(wall) + ": it doesn't stand over that wall");
+      }
+      double half = opening.getWidth() / 2 + margin;
+      double cos = Math.cos(opening.getAngle());
+      double sin = Math.sin(opening.getAngle());
+      fromPlaces = Arrays.asList(Double.valueOf(getPlace(wall, opening.getX() - half * cos, opening.getY() - half * sin)));
+      toPlaces = Arrays.asList(Double.valueOf(getPlace(wall, opening.getX() + half * cos, opening.getY() + half * sin)));
+    } else {
+      fromPlaces = getPlaces(command, wall, "from", "from_distance");
+      toPlaces = getPlaces(command, wall, "to", "to_distance");
+    }
     if (fromPlaces.size() != 1 || toPlaces.size() != 1) {
       throw new IOException("give the part to remove with \"from\":[x,y] and \"to\":[x,y], or \"from_distance\" and "
-          + "\"to_distance\" in cm from the start of the wall");
+          + "\"to_distance\" in cm from the start of the wall, or \"under\":\"F#\" for the width of a door");
     }
     double length = wall.getLength();
     double from = Math.min(fromPlaces.get(0).doubleValue(), toPlaces.get(0).doubleValue());
@@ -529,6 +561,12 @@ class AssistantWallSplitCommands {
       throw new IOException("this would remove the whole wall " + this.executor.getId(wall) + ": the delete command does it");
     }
     List<Object []> doors = getDoors(wall, from, to);
+    for (java.util.Iterator<Object []> it = doors.iterator(); it.hasNext(); ) {
+      // The wall is opened for that door
+      if (it.next() [0] == opening) {
+        it.remove();
+      }
+    }
     if (!doors.isEmpty() && !command.getBoolean("force", false)) {
       throw new IOException(describeDoors(doors) + (doors.size() == 1 ? " stands" : " stand") + " in the part of the wall "
           + this.executor.getId(wall) + " to remove: move or delete " + (doors.size() == 1 ? "it" : "them")
@@ -603,6 +641,7 @@ class AssistantWallSplitCommands {
     }
     notes.add("Opened " + id + " over " + format((to - from) * length) + " cm, from (" + format(fromPoint [0]) + ", "
         + format(fromPoint [1]) + ") to (" + format(toPoint [0]) + ", " + format(toPoint [1]) + "): it leaves " + text
+        + (opening != null ? ", the width of " + this.executor.getId(opening) + " \"" + opening.getName() + "\"" : "")
         + (doors.isEmpty() ? "" : ". " + describeDoors(doors) + (doors.size() == 1 ? " stands" : " stand") + " where the wall was"));
     this.executor.warnUnknownKeys(command, REMOVE_WALL_PART_KEYS);
   }
