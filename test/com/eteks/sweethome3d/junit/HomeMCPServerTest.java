@@ -652,6 +652,19 @@ public class HomeMCPServerTest {
     assertTrue(lines + " lines", lines >= 5);
     assertTrue(here);
 
+    // The ceilings of the rooms by height, with their height as a label
+    painted.clear();
+    callTool(handler, "apply_commands", "{\"commands\":[{\"action\":\"add_room\",\"name\":\"Hall\","
+        + "\"points\":[[3000,3000],[3400,3000],[3400,3300],[3000,3300]]}]}");
+    text = lastText(callTool(handler, "get_plan_image", "{\"layers\":[\"ceilings\"]}"));
+    assertTrue(text, text.contains("the ceilings of") && text.contains("by height above the floor"));
+    assertTrue(text, text.contains("no gap between them"));
+    boolean heightLabel = false;
+    for (Object [] shape : painted) {
+      heightLabel |= "text".equals(shape [0]) && shape [5] != null && shape [5].toString().matches("\\d+(\\.\\d+)?");
+    }
+    assertTrue(text, heightLabel);
+
     // What changed on the site between two states of a home
     com.eteks.sweethome3d.model.Home before = fixture.home.clone();
     callTool(handler, "apply_commands", "{\"commands\":[{\"action\":\"add_tree\",\"species\":\"red_maple\",\"x\":500,\"y\":500},"

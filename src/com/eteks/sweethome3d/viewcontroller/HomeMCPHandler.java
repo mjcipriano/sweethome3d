@@ -1456,8 +1456,9 @@ public class HomeMCPHandler {
     imageProperties.put("max_size", property("number", "Largest side of the image in pixels (default 1000, at most 2000)"));
     Map<String, Object> layersProperty = property("array", "Drawn over this picture only: slope (the ground colored by its slope), "
         + "contours (contour lines every contour_interval cm), trees (the crowns of the generated trees with their species), "
-        + "fences (the fences colored by style). Lot lines, setbacks, photos and the basemap are a part of the plan itself");
-    layersProperty.put("items", property("string", "slope, contours, trees or fences"));
+        + "fences (the fences colored by style), ceilings (the rooms of the level colored and labeled by the height of their "
+        + "ceiling, and the gaps between ceilings in red). Lot lines, setbacks, photos and the basemap are a part of the plan itself");
+    layersProperty.put("items", property("string", "slope, contours, trees, fences or ceilings"));
     imageProperties.put("layers", layersProperty);
     imageProperties.put("contour_interval", property("number", "With the layer contours: the height between two lines in cm"));
     imageProperties.put("legend", property("boolean", "true draws what the colors of the layers mean"));
@@ -2345,7 +2346,8 @@ public class HomeMCPHandler {
         overlayText = " The layers can't be drawn here.";
       } else {
         List<String> legend = new ArrayList<String>();
-        byte [] painted = painter.paint(image, getPlanOverlay(arguments, layers, area, size, legend));
+        byte [] painted = painter.paint(image, getPlanOverlay(arguments, layers, area, size, legend,
+            level != null ? level : this.home.getSelectedLevel()));
         if (painted != null) {
           image = painted;
           overlayText = " Drawn over it, in this picture only: " + (legend.isEmpty() ? "the marks asked" : legend) + ".";
@@ -2368,7 +2370,8 @@ public class HomeMCPHandler {
    * Returns the shapes of the layers asked for a picture of the plan, in pixels.
    * @param legend filled with what the layers show
    */
-  private List<Object []> getPlanOverlay(Map<String, Object> arguments, List<String> layers, float [] area, int [] size, List<String> legend) {
+  private List<Object []> getPlanOverlay(Map<String, Object> arguments, List<String> layers, float [] area, int [] size,
+                                         List<String> legend, Level drawnLevel) {
     List<Object []> shapes = new ArrayList<Object []>();
     final float scale = size [0] / area [2];
     final float left = area [0];
@@ -2503,6 +2506,69 @@ public class HomeMCPHandler {
         legendEntries.add(new Object [] {Integer.valueOf(0xFF000000 | style.getValue()), "fence " + style.getKey()});
       }
       legend.add("the fences by style");
+    }
+    if (layers.contains("ceilings")) {
+      // The rooms of the level by the height of their ceiling, and the gaps between ceilings in red
+      int [] palette = {0x6FA8DC, 0x93C47D, 0xFFD966, 0xF6B26B, 0xC27BA0, 0x76A5AF, 0xB4A7D6, 0xE69138};
+      Map<String, Integer> heightColors = new LinkedHashMap<String, Integer>();
+      int open = 0;
+      for (Room room : this.home.getRooms()) {
+        if (room.getLevel() != drawnLevel || room.getPointCount() < 3) {
+          continue;
+        }
+        double elevation = HomeCeilingGaps.getOwnCeilingElevation(this.home, room);
+        float [][] points = room.getPoints();
+        float [] polygon = new float [points.length * 2];
+        for (int i = 0; i < points.length; i++) {
+          polygon [i * 2] = (points [i][0] - left) * scale;
+          polygon [i * 2 + 1] = (points [i][1] - top) * scale;
+        }
+        String label;
+        int color;
+        if (Double.isNaN(elevation)) {
+          // No ceiling of its own: the roof, a ceiling that follows it, or the sky
+          label = room.getProperty(AssistantShapeCommands.ROOM_CEILING_PROPERTY) != null ? "roof" : "open";
+          color = 0x909090;
+          open++;
+        } else {
+          label = AssistantStructureCommands.format((float)(Math.round((elevation - HomeDefects.getElevation(room.getLevel())) * 10) / 10.));
+          if (!heightColors.containsKey(label)) {
+            heightColors.put(label, Integer.valueOf(palette [heightColors.size() % palette.length]));
+          }
+          color = heightColors.get(label).intValue();
+        }
+        shapes.add(new Object [] {"polygon", polygon, Integer.valueOf(0x80000000 | color), Integer.valueOf(0xFF000000 | color),
+            Float.valueOf(1f), null});
+        shapes.add(new Object [] {"text", new float [] {(room.getXCenter() - left) * scale, (room.getYCenter() - top) * scale},
+            null, Integer.valueOf(0xFF202020), null, HomeCeilingGaps.isCeilingOnly(room) ? label + " (no room)" : label});
+      }
+      for (Map.Entry<String, Integer> entry : heightColors.entrySet()) {
+        legendEntries.add(new Object [] {Integer.valueOf(0xC0000000 | entry.getValue()), "ceiling at " + entry.getKey() + " cm"});
+      }
+      if (open > 0) {
+        legendEntries.add(new Object [] {Integer.valueOf(0xC0909090), "no ceiling of its own"});
+      }
+      int gapCount = 0;
+      for (HomeCeilingGaps.Gap gap : HomeCeilingGaps.find(this.home, this.home.getFurniture(),
+               new ArrayList<Wall>(this.home.getWalls()), this.home.getRooms())) {
+        if (gap.level != drawnLevel || gap.points == null || gap.points.length < 3) {
+          continue;
+        }
+        float [] polygon = new float [gap.points.length * 2];
+        for (int i = 0; i < gap.points.length; i++) {
+          polygon [i * 2] = (gap.points [i][0] - left) * scale;
+          polygon [i * 2 + 1] = (gap.points [i][1] - top) * scale;
+        }
+        shapes.add(new Object [] {"polygon", polygon, Integer.valueOf(0xC0E00000), Integer.valueOf(0xFFE00000), Float.valueOf(2f), null});
+        gapCount++;
+      }
+      if (gapCount > 0) {
+        legendEntries.add(new Object [] {Integer.valueOf(0xC0E00000), "gap between ceilings"});
+      }
+      legend.add("the ceilings of " + (drawnLevel != null ? "\"" + drawnLevel.getName() + "\"" : "the home")
+          + " by height above the floor (" + heightColors.size() + (heightColors.size() == 1 ? " height" : " heights")
+          + (open > 0 ? ", " + open + (open == 1 ? " room" : " rooms") + " without a ceiling of its own" : "") + "), "
+          + (gapCount == 0 ? "no gap between them" : gapCount + (gapCount == 1 ? " gap" : " gaps") + " between them in red"));
     }
     // Marks of this picture only
     if (arguments.get("annotate") instanceof List) {
