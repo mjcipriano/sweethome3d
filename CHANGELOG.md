@@ -1,5 +1,57 @@
 # Changelog
 
+## [7.37.0](https://github.com/mjcipriano/sweethome3d/compare/v7.36.0...v7.37.0) (2026-11-29)
+
+
+### Features
+
+* a ceiling without room can follow the height of the ceiling of a room ([24a3547](https://github.com/mjcipriano/sweethome3d/commit/24a3547b157d62aa06446efc2567581aa03173bd)), closes [#217](https://github.com/mjcipriano/sweethome3d/issues/217)
+* a furniture state can tilt the piece, with the pitch and the roll it adds ([3d5dbac](https://github.com/mjcipriano/sweethome3d/commit/3d5dbacabbc22f9adc1ce65db0143d3dd78fe9cd)), closes [#219](https://github.com/mjcipriano/sweethome3d/issues/219)
+* a piece can cut several volumes, each with its outline, its heights and what it cuts ([66149c8](https://github.com/mjcipriano/sweethome3d/commit/66149c8d37aecd1bd1e865219a93b8a8976155ee)), closes [#218](https://github.com/mjcipriano/sweethome3d/issues/218)
+* check_home finds the gaps between ceilings that show the roof, and fix_home closes them ([446f2ce](https://github.com/mjcipriano/sweethome3d/commit/446f2ce25dbc38bf1877b9aa95f4f482fa9194fe)), closes [#217](https://github.com/mjcipriano/sweethome3d/issues/217)
+* check_home finds unjoined wall ends, stale joins, wall tops in floors, pieces through ceilings and decks, railings over no floor and doors above the floor ([5ccc07c](https://github.com/mjcipriano/sweethome3d/commit/5ccc07cc1295127e69b6b78b3c32da6bb591ec45))
+* check_home reports rooms that stop short of a slanted wall, and names the suspect crossings ([40a5166](https://github.com/mjcipriano/sweethome3d/commit/40a51661072b1d1f0fe022af5672803cc498de5c)), closes [#221](https://github.com/mjcipriano/sweethome3d/issues/221)
+* check_home reports the ceilings under a roof that leave slits over low walls, and fix_home builds them again ([cdec8f0](https://github.com/mjcipriano/sweethome3d/commit/cdec8f096a1eecfc235584fdada116662d908d53))
+* check_home reports the dormers that open on a room whose floor stops short of them ([244ca58](https://github.com/mjcipriano/sweethome3d/commit/244ca58cd6096f4d45e779783806cdcedebf3623)), closes [#221](https://github.com/mjcipriano/sweethome3d/issues/221)
+* check_home reports the finishes of walls that stop above or under the line of a lower roof ([ae62c7e](https://github.com/mjcipriano/sweethome3d/commit/ae62c7e17b3ad58da04ca3730001463a8ec1423e)), closes [#221](https://github.com/mjcipriano/sweethome3d/issues/221)
+* check_home reports the roofs whose downspouts were placed under the corners of their overhang, and fix_home builds them again ([6bc0bf2](https://github.com/mjcipriano/sweethome3d/commit/6bc0bf2cac7a142bca0c734a8d30ab54f37d1526)), closes [#221](https://github.com/mjcipriano/sweethome3d/issues/221)
+* check_home reports walls under ceilings, floors over tall rooms and trees in rooms ([1333ac4](https://github.com/mjcipriano/sweethome3d/commit/1333ac471312c89eadd7576846d6944d5daddf8b)), closes [#221](https://github.com/mjcipriano/sweethome3d/issues/221)
+* check_home with visual looks at each room in pictures and reports the sky, a roof or a floor underside that shows ([df01a7e](https://github.com/mjcipriano/sweethome3d/commit/df01a7eb07eb45ee751db9ff88cb963da80d57f1)), closes [#221](https://github.com/mjcipriano/sweethome3d/issues/221)
+* dialogs for the place of a furniture state and for the opening of stairs ([4f19dc7](https://github.com/mjcipriano/sweethome3d/commit/4f19dc7b1211b043c618dc91bf33b42d136e3148))
+* each state of a piece keeps what it cuts in floors and ceilings ([1fd8aaf](https://github.com/mjcipriano/sweethome3d/commit/1fd8aaf26263967083e5832bafa29edc46553cc6))
+* fit_walls_to_roof and the wall_above_roof check work on auto_roof roofs, convert_roof makes one editable ([9e33998](https://github.com/mjcipriano/sweethome3d/commit/9e3399846a4daa90c7f5aa46e2f1844d0d7b8d86))
+* follow-ups to the review of [#216](https://github.com/mjcipriano/sweethome3d/issues/216)-[#224](https://github.com/mjcipriano/sweethome3d/issues/224), with the eight PRs merged together ([fb0f6cf](https://github.com/mjcipriano/sweethome3d/commit/fb0f6cf065a75307a773a9dc93b032f968ef3d5c))
+* furniture libraries keep the heights and the volumes that a piece cuts ([96164f8](https://github.com/mjcipriano/sweethome3d/commit/96164f8e23e2fcc8c822c1399d06d28735d830e9)), closes [#218](https://github.com/mjcipriano/sweethome3d/issues/218)
+* furniture states can move, raise and turn the piece ([8e92c98](https://github.com/mjcipriano/sweethome3d/commit/8e92c98d1021b4964f593e9a3321661139ab1ccc)), closes [#219](https://github.com/mjcipriano/sweethome3d/issues/219)
+* get_plan_image draws the ceilings of a level by height, with the gaps between them in red ([9039e47](https://github.com/mjcipriano/sweethome3d/commit/9039e479256b614381cf1bb1d22640b90158f606)), closes [#217](https://github.com/mjcipriano/sweethome3d/issues/217)
+* get_plan_image draws the openings that stairs cut in the floors ([c2a7ec0](https://github.com/mjcipriano/sweethome3d/commit/c2a7ec0dd80d998e9cbc528168aded821ecc4c0a)), closes [#218](https://github.com/mjcipriano/sweethome3d/issues/218)
+* headroom lists every room, with the distance from its ceiling to the roof or the floor above ([27478b0](https://github.com/mjcipriano/sweethome3d/commit/27478b09c9da7919f6884d4978212701639a931e)), closes [#222](https://github.com/mjcipriano/sweethome3d/issues/222)
+* remove_wall_part keeps the wall above an opening as a header ([2999ac3](https://github.com/mjcipriano/sweethome3d/commit/2999ac3159135deee9bd4a955a0d0d2461a6973d)), closes [#224](https://github.com/mjcipriano/sweethome3d/issues/224)
+* remove_wall_part opens a wall under a door, over its width ([4f874ed](https://github.com/mjcipriano/sweethome3d/commit/4f874ed913c5968197f1468acc56811d46da141a)), closes [#224](https://github.com/mjcipriano/sweethome3d/issues/224)
+* roofs take holes, and set_cutout cuts the roofs over an opening ([18f14bb](https://github.com/mjcipriano/sweethome3d/commit/18f14bb759e345ca8be6493231c8d07f5a36ded8)), closes [#218](https://github.com/mjcipriano/sweethome3d/issues/218)
+* set_cutout computes the opening of stairs from the headroom over their steps, and check_home reports steps without headroom ([c64fbad](https://github.com/mjcipriano/sweethome3d/commit/c64fbadf9bf1de2852271224e5eccd2f7e3f68ca)), closes [#218](https://github.com/mjcipriano/sweethome3d/issues/218)
+* set_cutout limits the heights between which a piece cuts, and what it cuts ([d71bea2](https://github.com/mjcipriano/sweethome3d/commit/d71bea298873239fac6edb33aae56fe2c252b45c)), closes [#218](https://github.com/mjcipriano/sweethome3d/issues/218)
+* set_cutout sets the opening that stairs cut in the floors above them ([3ff5df0](https://github.com/mjcipriano/sweethome3d/commit/3ff5df016e67384265c8db05d750caeb9e73970d)), closes [#218](https://github.com/mjcipriano/sweethome3d/issues/218)
+* split_wall, remove_wall_part and join_walls ([78d7f19](https://github.com/mjcipriano/sweethome3d/commit/78d7f196215a002ba52f768e6c5da46ac1583f5f)), closes [#224](https://github.com/mjcipriano/sweethome3d/issues/224)
+* the opening of stairs can be an outline drawn in the plan and selected with them ([108ed78](https://github.com/mjcipriano/sweethome3d/commit/108ed7887722cce4524618aa1df93973dfd9d3de)), closes [#218](https://github.com/mjcipriano/sweethome3d/issues/218)
+* the plan of a level draws the openings that stairs cut in its floor ([c017121](https://github.com/mjcipriano/sweethome3d/commit/c0171215bd81cf1cb4bbce1778511a5f2cf37249)), closes [#218](https://github.com/mjcipriano/sweethome3d/issues/218)
+* the visual sweep looks at the home from its sides and reports the sides of walls indoors seen from outside ([8e22fc7](https://github.com/mjcipriano/sweethome3d/commit/8e22fc7e86e36141b93e29748dbba96f44e9135e)), closes [#221](https://github.com/mjcipriano/sweethome3d/issues/221)
+
+
+### Bug Fixes
+
+* a ceiling that follows the roof is closed down to the walls that stop a little under it ([734ec86](https://github.com/mjcipriano/sweethome3d/commit/734ec86f7cf0d838c3a98d80e430673a24d23fb0)), closes [#222](https://github.com/mjcipriano/sweethome3d/issues/222)
+* answers of the MCP tools that misled during a review of a home ([445381a](https://github.com/mjcipriano/sweethome3d/commit/445381adffea66e628610431f7d4ab92958f38b2)), closes [#222](https://github.com/mjcipriano/sweethome3d/issues/222)
+* identify passes through the faces that aren't drawn, and a picture tells when its camera stands in an item ([bc14861](https://github.com/mjcipriano/sweethome3d/commit/bc1486127920ccfc408f03865a4e249b974f66f6)), closes [#222](https://github.com/mjcipriano/sweethome3d/issues/222)
+* set_camera aims the 3D view like the camera of get_3d_image ([a873e24](https://github.com/mjcipriano/sweethome3d/commit/a873e24d872f76f5eaba7e7348578d280da5f5c7)), closes [#216](https://github.com/mjcipriano/sweethome3d/issues/216)
+* the dormer check looks at the rooms of the level the dormer opens on, and at connected parts without floor ([f7a2471](https://github.com/mjcipriano/sweethome3d/commit/f7a2471d89a5e5a5f40967311dbdb2c3080cfa27)), closes [#221](https://github.com/mjcipriano/sweethome3d/issues/221)
+* the downspouts of a roof with an overhang come down against its walls, not under the corner of the overhang ([46d9d0f](https://github.com/mjcipriano/sweethome3d/commit/46d9d0f13ec867d85aea919e77e38e01c6a560f0)), closes [#222](https://github.com/mjcipriano/sweethome3d/issues/222)
+
+
+### Performance Improvements
+
+* the visual sweep draws nothing and identifies pixels through trees of shapes and triangles, with a quality option ([c394c99](https://github.com/mjcipriano/sweethome3d/commit/c394c991d289683dfd7c24db70aadc7bb2f827a6)), closes [#221](https://github.com/mjcipriano/sweethome3d/issues/221)
+
 ## [7.36.0](https://github.com/mjcipriano/sweethome3d/compare/v7.35.0...v7.36.0) (2026-11-29)
 
 
