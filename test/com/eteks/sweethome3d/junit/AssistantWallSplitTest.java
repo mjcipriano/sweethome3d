@@ -273,6 +273,26 @@ public class AssistantWallSplitTest {
     assertSame(this.east, this.north.getWallAtEnd());
     assertSame(this.north, this.east.getWallAtStart());
 
+    // An opening 210 cm high: the 40 cm of wall above it stay as a header
+    answer = run("{\"action\":\"remove_wall_part\",\"id\":\"" + northId + "\",\"from\":[100,0],\"to\":[200,0],\"height\":210}");
+    assertTrue(answer, answer.contains("Added the header"));
+    assertTrue(answer, answer.contains("Opened " + northId + " over 100 cm"));
+    assertEquals(5, this.home.getWalls().size());
+    assertEquals(1, this.home.getFurniture().size());
+    HomePieceOfFurniture header = this.home.getFurniture().get(0);
+    assertEquals(150f, header.getX(), 0.5f);
+    assertEquals(0f, header.getY(), 0.5f);
+    assertEquals(100f, header.getWidth(), 0.5f);
+    assertEquals(22f, header.getDepth(), 0.5f);
+    assertEquals(210f, header.getElevation(), 0.5f);
+    assertEquals(40f, header.getHeight(), 0.5f);
+    this.homeController.undo();
+    assertEquals(4, this.home.getWalls().size());
+    assertEquals(0, this.home.getFurniture().size());
+    assertTrue(run("{\"action\":\"remove_wall_part\",\"id\":\"" + northId + "\",\"from\":[100,0],\"to\":[200,0],\"height\":250}")
+        .contains("the wall above it is kept as a header"));
+    assertEquals(4, this.home.getWalls().size());
+
     // The end of a wall removed: it gets shorter, and isn't joined there anymore
     answer = run("{\"action\":\"remove_wall_part\",\"id\":\"" + northId + "\",\"from_distance\":300,\"to_distance\":400}");
     assertEquals(answer, 4, this.home.getWalls().size());

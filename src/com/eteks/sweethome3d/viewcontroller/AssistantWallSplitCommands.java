@@ -48,7 +48,7 @@ class AssistantWallSplitCommands {
 
   private static final List<String> SPLIT_WALL_KEYS = Arrays.asList("action", "id", "wall", "at", "at_distance", "force");
   private static final List<String> REMOVE_WALL_PART_KEYS = Arrays.asList("action", "id", "wall", "from", "to",
-      "from_distance", "to_distance", "force", "under", "door", "margin");
+      "from_distance", "to_distance", "force", "under", "door", "margin", "height");
   private static final List<String> JOIN_WALLS_KEYS = Arrays.asList("action", "id", "wall", "end", "to", "to_end", "move");
 
   private final Home                     home;
@@ -90,7 +90,8 @@ class AssistantWallSplitCommands {
         + "wall and their joins. \"from_distance\" and \"to_distance\" in cm from its start too. A door or a window in the part "
         + "removed is reported and nothing is removed, unless \"force\":true. \"under\":\"F28\" in place of the points opens "
         + "the wall over the width of that door, window or piece, which may be on another level, as a foundation wall that "
-        + "runs across a garage door; \"margin\":N widens the opening on both sides)\n"
+        + "runs across a garage door; \"margin\":N widens the opening on both sides. \"height\":N opens it up to N cm only: "
+        + "the wall above is kept as a header, a piece as add_header builds, with the thickness and the color of the wall)\n"
         + "  {\"action\":\"join_walls\",\"wall\":\"W1\",\"end\":\"start|end\",\"to\":\"W2\",\"to_end\":\"start|end\"}  (joins an end of "
         + "a wall to another wall, so their sides meet in a clean corner: without \"to_end\", the end of W2 less than 20 cm away, "
         + "or W2 itself where W1 ends against its side. The end of W1 moves to the end of W2, unless \"move\":false. "
@@ -575,6 +576,34 @@ class AssistantWallSplitCommands {
     String id = this.executor.getId(wall);
     float [] fromPoint = getPoint(wall, from);
     float [] toPoint = getPoint(wall, to);
+    // The part of the wall kept over the opening, as a header
+    double openingHeight = command.getDouble("height", Double.NaN);
+    float wallHeight = Math.min(getHeight(wall, from), getHeight(wall, to));
+    Map<String, Object> header = null;
+    if (!Double.isNaN(openingHeight)) {
+      if (!(openingHeight >= 10) || openingHeight > wallHeight - 2) {
+        throw new IOException("\"height\" is the height of the opening in cm, under the " + format(wallHeight)
+            + " cm of the wall there: the wall above it is kept as a header");
+      } else if (getSweep(wall) != 0) {
+        throw new IOException("\"height\" leaves a straight header: this wall is round");
+      }
+      header = new java.util.LinkedHashMap<String, Object>();
+      header.put("action", "add_header");
+      header.put("points", Arrays.asList(Arrays.asList(Double.valueOf(fromPoint [0]), Double.valueOf(fromPoint [1])),
+          Arrays.asList(Double.valueOf(toPoint [0]), Double.valueOf(toPoint [1]))));
+      header.put("bottom", Double.valueOf(openingHeight));
+      header.put("top", Double.valueOf(wallHeight));
+      header.put("thickness", Double.valueOf(wall.getThickness()));
+      header.put("to_walls", Boolean.FALSE);
+      header.put("force", Boolean.TRUE);
+      Integer color = wall.getLeftSideColor() != null ? wall.getLeftSideColor() : wall.getRightSideColor();
+      if (color != null) {
+        header.put("color", String.format("#%06X", color.intValue() & 0xFFFFFF));
+      }
+      if (wall.getLevel() != null) {
+        header.put("level", wall.getLevel().getName());
+      }
+    }
     List<Wall> walls;
     List<double []> parts = new ArrayList<double []>();
     if (startRemoved) {
@@ -638,6 +667,9 @@ class AssistantWallSplitCommands {
     StringBuilder text = new StringBuilder();
     for (Wall part : walls) {
       text.append(text.length() > 0 ? " and " : "").append(describeEnds(part));
+    }
+    if (header != null) {
+      this.executor.applySubCommand(new AssistantCommand("add_header", header), tally, notes);
     }
     notes.add("Opened " + id + " over " + format((to - from) * length) + " cm, from (" + format(fromPoint [0]) + ", "
         + format(fromPoint [1]) + ") to (" + format(toPoint [0]) + ", " + format(toPoint [1]) + "): it leaves " + text
