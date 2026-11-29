@@ -2694,7 +2694,15 @@ public class ModelManager {
     if (staircase.getStaircaseCutOutShape() == null) {
       throw new IllegalArgumentException("No cut out shape associated to piece");
     }
-    Shape shape = getShape(staircase.getStaircaseCutOutShape());
+    return getAreaOnFloor(staircase, staircase.getStaircaseCutOutShape());
+  }
+
+  /**
+   * Returns the area on the floor of a path given in the square of the width and the depth of a piece,
+   * as its cut out shape.
+   */
+  public Area getAreaOnFloor(HomePieceOfFurniture staircase, String cutOutShape) {
+    Shape shape = getShape(cutOutShape);
     Area staircaseArea = new Area(shape);
     if (staircase.isModelMirrored()) {
       staircaseArea = getMirroredArea(staircaseArea);

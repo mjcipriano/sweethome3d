@@ -124,6 +124,45 @@ public class AssistantCutOutCommandsTest {
   }
 
   /**
+   * Several openings of a piece, each with its outline and its heights, as the 3D view cuts them.
+   */
+  @Test
+  public void testVolumes() {
+    Level ground = this.home.getLevels().get(0);
+    Level upstairs = this.home.getLevels().get(1);
+    // The back half of the stairs up to their top, for floors only, and their front half up to 100 cm
+    String answer = run("{\"action\":\"set_cutout\",\"id\":\"$\",\"volumes\":["
+        + "{\"rect\":{\"front\":0},\"cuts\":[\"floors\"]},{\"rect\":{\"back\":0},\"top\":100}]}");
+    assertTrue(answer, answer.contains("cuts 2 volumes in the floors and the ceilings it passes: 1: the outline "
+        + "[[450,250],[550,250],[550,400],[450,400]] of the plan from 0 to 262 cm above its bottom (floors only); 2: the outline "));
+    assertTrue(answer, answer.contains("from 0 to 100 cm above its bottom"));
+    // The floor upstairs is open over the back half only
+    Area floorCut = com.eteks.sweethome3d.j3d.Room3D.getCutOutArea(this.stairs, true, upstairs, false);
+    assertNotNull(floorCut);
+    Rectangle2D bounds = floorCut.getBounds2D();
+    assertEquals(450, bounds.getMinX(), 0.05);
+    assertEquals(250, bounds.getMinY(), 0.05);
+    assertEquals(550, bounds.getMaxX(), 0.05);
+    assertEquals(400, bounds.getMaxY(), 0.05);
+    // No ceiling is cut: the first volume cuts floors only, and the second one stops at 100 cm
+    assertNull(com.eteks.sweethome3d.j3d.Room3D.getCutOutArea(this.stairs, false, ground, true));
+    assertNull(com.eteks.sweethome3d.j3d.Room3D.getCutOutArea(this.stairs, false, upstairs, false));
+    // A version that doesn't know volumes cuts all the outlines
+    assertCut("every outline", 450, 250, 550, 550);
+
+    this.homeController.undo();
+    assertNull(this.stairs.getProperty(com.eteks.sweethome3d.j3d.Room3D.CUT_OUT_VOLUMES_PROPERTY));
+    bounds = com.eteks.sweethome3d.j3d.Room3D.getCutOutArea(this.stairs, true, upstairs, false).getBounds2D();
+    assertEquals(550, bounds.getMaxY(), 0.05);
+    this.homeController.redo();
+    // One opening replaces the volumes
+    run("{\"action\":\"set_cutout\",\"id\":\"$\",\"mode\":\"footprint\"}");
+    assertNull(this.stairs.getProperty(com.eteks.sweethome3d.j3d.Room3D.CUT_OUT_VOLUMES_PROPERTY));
+    answer = run("{\"action\":\"set_cutout\",\"id\":\"$\",\"volumes\":[{\"rect\":{\"front\":0},\"size\":3}]}");
+    assertTrue(answer, answer.contains("\"size\" isn't a key of a volume"));
+  }
+
+  /**
    * The opening computed from the steps: where the floor above is less than the headroom over them.
    */
   @Test

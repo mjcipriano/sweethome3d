@@ -51,6 +51,9 @@ class AssistantCutOutCommands {
   private static final float MAX_EXTENT = 10;
 
   private static final List<String> SET_CUTOUT_KEYS = Arrays.asList("action", "id", "mode", "rect", "points", "plan_points",
+      "margins", "offset", "bottom", "top", "cuts", "headroom", "volumes");
+  static final String CUT_OUT_VOLUMES_PROPERTY = "com.eteks.sweethome3d.cutVolumes";
+  private static final List<String> VOLUME_KEYS = Arrays.asList("mode", "rect", "points", "plan_points",
       "margins", "offset", "bottom", "top", "cuts", "headroom");
   /** The headroom over the steps of stairs, in cm: 6 ft 8 in. */
   static final float DEFAULT_HEADROOM = 203.2f;
@@ -96,7 +99,9 @@ class AssistantCutOutCommands {
         + "the bottom of the piece, limit the heights between which it cuts, which are its bottom and its top otherwise: a top "
         + "under the ceiling of a room open on two stories leaves that ceiling whole (null puts back the default); "
         + "\"cuts\":[\"floors\"] or [\"ceilings\"] cuts only those. The answer gives the outline in the plan and "
-        + "the floors it opens; describe_item tells it too)\n";
+        + "the floors it opens; describe_item tells it too. \"volumes\":[{\"plan_points\":[...],\"top\":250,\"cuts\":[\"floors\"]},"
+        + "{\"rect\":{...},\"bottom\":250}] gives the piece several openings, 8 at most, each with its own outline, heights and "
+        + "\"cuts\": the floor opened over the upper flight only, and a wider well in the ceiling above)\n";
   }
 
   private static String describeOutline(float [][] points) {
@@ -158,7 +163,13 @@ class AssistantCutOutCommands {
    * Returns the outline of the opening of a piece in cm from its center, read from the path it keeps.
    */
   private static List<float []> getOutline(HomePieceOfFurniture piece) {
-    String shape = piece.getStaircaseCutOutShape();
+    return getOutline(piece, piece.getStaircaseCutOutShape());
+  }
+
+  /**
+   * Returns the outline of a path of a piece in cm from its center.
+   */
+  private static List<float []> getOutline(HomePieceOfFurniture piece, String shape) {
     if (shape == null) {
       return null;
     }
@@ -198,6 +209,23 @@ class AssistantCutOutCommands {
     String shape = piece.getStaircaseCutOutShape();
     if (shape == null || piece instanceof HomeFurnitureGroup) {
       return null;
+    } else if (piece.getProperty(CUT_OUT_VOLUMES_PROPERTY) != null) {
+      String [] volumes = piece.getProperty(CUT_OUT_VOLUMES_PROPERTY).split("\\|");
+      StringBuilder text = new StringBuilder("cuts " + volumes.length + (volumes.length == 1 ? " volume" : " volumes")
+          + " in the floors and the ceilings it passes: ");
+      for (int i = 0; i < volumes.length; i++) {
+        String [] fields = volumes [i].split(";", 4);
+        if (fields.length < 4) {
+          continue;
+        }
+        List<float []> outline = getOutline(piece, fields [3]);
+        text.append(i > 0 ? "; " : "").append(i + 1).append(": ")
+            .append(outline != null ? "the outline " + describeOutline(toPlan(piece, outline)) + " of the plan" : "a shape of its own")
+            .append(" from ").append(fields [0].length() > 0 ? fields [0] : "0").append(" to ")
+            .append(fields [1].length() > 0 ? fields [1] : format(piece.getHeight())).append(" cm above its bottom")
+            .append(fields [2].length() > 0 ? " (" + fields [2] + " only)" : "");
+      }
+      return text.toString();
     } else if (FOOTPRINT_SHAPE.equalsIgnoreCase(shape.trim())) {
       return "cuts the floors and the ceilings it passes over its whole footprint (set_cutout changes that)" + describeCuts(piece);
     }
@@ -267,6 +295,146 @@ class AssistantCutOutCommands {
       }
     }
     return elevations;
+  }
+
+  /**
+   * Sets properties of a piece in an undoable way.
+   */
+  private void setProperties(final HomePieceOfFurniture piece, final String [] names, final String [] newValues) {
+    final String [] oldValues = new String [names.length];
+    for (int i = 0; i < names.length; i++) {
+      oldValues [i] = piece.getProperty(names [i]);
+      piece.setProperty(names [i], newValues [i]);
+    }
+    this.executor.beginTurnUpdate();
+    this.homeController.getUndoableEditSupport().postEdit(new AbstractUndoableEdit() {
+        @Override
+        public void undo() {
+          super.undo();
+          for (int i = 0; i < names.length; i++) {
+            piece.setProperty(names [i], oldValues [i]);
+          }
+        }
+
+        @Override
+        public void redo() {
+          super.redo();
+          for (int i = 0; i < names.length; i++) {
+            piece.setProperty(names [i], newValues [i]);
+          }
+        }
+
+        @Override
+        public String getPresentationName() {
+          return "Cut-out";
+        }
+      });
+  }
+
+  /**
+   * Gives to a piece several openings, each with its outline, its heights and what it cuts.
+   */
+  private void setVolumes(AssistantCommand command, final HomePieceOfFurniture piece, int [] tally, List<String> notes) throws IOException {
+    Object value = command.getParameters().get("volumes");
+    if (!(value instanceof List) || ((List<?>)value).isEmpty() || ((List<?>)value).size() > 8) {
+      throw new IOException("\"volumes\" lists 1 to 8 openings, each as {\"rect\" or \"points\" or \"plan_points\", "
+          + "\"bottom\", \"top\", \"cuts\"}");
+    }
+    for (String key : SET_CUTOUT_KEYS) {
+      if (command.has(key) && !"action".equals(key) && !"id".equals(key) && !"volumes".equals(key)) {
+        throw new IOException("with \"volumes\", \"" + key + "\" goes in each volume");
+      }
+    }
+    StringBuilder volumes = new StringBuilder();
+    StringBuilder union = new StringBuilder();
+    double lowest = Double.MAX_VALUE;
+    double highest = -Double.MAX_VALUE;
+    int index = 0;
+    for (Object item : (List<?>)value) {
+      index++;
+      if (!(item instanceof Map)) {
+        throw new IOException("the volume " + index + " isn't an object");
+      }
+      Map<String, Object> spec = new java.util.LinkedHashMap<String, Object>();
+      for (Map.Entry<?, ?> entry : ((Map<?, ?>)item).entrySet()) {
+        if (!VOLUME_KEYS.contains(String.valueOf(entry.getKey()))) {
+          throw new IOException("\"" + entry.getKey() + "\" isn't a key of a volume: " + VOLUME_KEYS);
+        }
+        spec.put(String.valueOf(entry.getKey()), entry.getValue());
+      }
+      if (!spec.containsKey("rect") && !spec.containsKey("points") && !spec.containsKey("plan_points") && !spec.containsKey("mode")) {
+        spec.put("mode", "footprint");
+      }
+      String path;
+      try {
+        path = readShape(new AssistantCommand("set_cutout", spec), piece, new String [1]);
+      } catch (IOException ex) {
+        throw new IOException("volume " + index + ": " + ex.getMessage());
+      }
+      if (path == null) {
+        throw new IOException("volume " + index + ": a volume has an outline; leave it out to cut nothing there");
+      }
+      double bottom = 0;
+      double top = piece.getHeight();
+      String bottomText = "";
+      String topText = "";
+      if (spec.get("bottom") instanceof Number) {
+        bottom = ((Number)spec.get("bottom")).doubleValue();
+        bottomText = format(bottom);
+      }
+      if (spec.get("top") instanceof Number) {
+        top = ((Number)spec.get("top")).doubleValue();
+        topText = format(top);
+      }
+      if (Math.abs(bottom) > 5000 || Math.abs(top) > 5000 || top - bottom < 1) {
+        throw new IOException("volume " + index + ": it would start at " + format(bottom) + " cm and stop at " + format(top)
+            + " cm above the bottom of the piece");
+      }
+      String parts = "";
+      if (spec.get("cuts") != null) {
+        List<String> cuts = new AssistantCommand("set_cutout", spec).getStringList("cuts");
+        boolean floors = cuts.contains("floors") || cuts.contains("floor");
+        boolean ceilings = cuts.contains("ceilings") || cuts.contains("ceiling");
+        if (!floors && !ceilings) {
+          throw new IOException("volume " + index + ": \"cuts\" lists \"floors\" and / or \"ceilings\"");
+        }
+        parts = floors == ceilings ? "" : floors ? "floors" : "ceilings";
+      }
+      lowest = Math.min(lowest, bottom);
+      highest = Math.max(highest, top);
+      volumes.append(volumes.length() > 0 ? "|" : "").append(bottomText).append(';').append(topText).append(';')
+          .append(parts).append(';').append(path);
+      union.append(union.length() > 0 ? " " : "").append(path);
+    }
+    // The shape that the versions which don't know volumes cut over the whole height of the piece: all the outlines
+    final String newShape = union.toString();
+    final String oldShape = piece.getStaircaseCutOutShape();
+    piece.setStaircaseCutOutShape(newShape);
+    this.executor.beginTurnUpdate();
+    this.homeController.getUndoableEditSupport().postEdit(new AbstractUndoableEdit() {
+        @Override
+        public void undo() {
+          super.undo();
+          piece.setStaircaseCutOutShape(oldShape);
+        }
+
+        @Override
+        public void redo() {
+          super.redo();
+          piece.setStaircaseCutOutShape(newShape);
+        }
+
+        @Override
+        public String getPresentationName() {
+          return "Cut-out";
+        }
+      });
+    setProperties(piece, new String [] {CUT_OUT_VOLUMES_PROPERTY, CUT_OUT_BOTTOM_PROPERTY, CUT_OUT_TOP_PROPERTY, CUT_OUT_PARTS_PROPERTY},
+        new String [] {volumes.toString(), Math.abs(lowest) > 0.01 ? format(lowest) : null,
+            Math.abs(highest - piece.getHeight()) > 0.01 ? format(highest) : null, null});
+    tally [4]++;
+    notes.add(this.executor.getId(piece) + " \"" + piece.getName() + "\" " + describeCutOut(piece));
+    this.executor.warnUnknownKeys(command, SET_CUTOUT_KEYS);
   }
 
   /**
@@ -349,30 +517,12 @@ class AssistantCutOutCommands {
     return true;
   }
 
-  private void setCutOut(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
-    List<Selectable> targets = this.executor.resolveTargets(command);
-    if (targets.size() != 1 || !(targets.get(0) instanceof HomePieceOfFurniture) || targets.get(0) instanceof HomeFurnitureGroup) {
-      throw new IOException("give one piece of furniture with \"id\"");
-    }
-    final HomePieceOfFurniture piece = (HomePieceOfFurniture)targets.get(0);
-    if (piece.isDoorOrWindow()) {
-      throw new IOException("a door or a window cuts its wall, not the floors");
-    }
-    boolean outlineGiven = command.has("rect") || command.has("points") || command.has("plan_points") || command.has("mode")
-        || command.has("margins") || command.has("offset");
-    if (!outlineGiven && piece.getStaircaseCutOutShape() == null
-        && (command.getParameters().containsKey("bottom") || command.getParameters().containsKey("top")
-            || command.getParameters().containsKey("cuts"))) {
-      throw new IOException(this.executor.getId(piece) + " cuts nothing: give it an opening with \"rect\", \"points\" or "
-          + "\"mode\":\"footprint\" too");
-    }
-    if (setVerticalExtent(command, piece) && !outlineGiven) {
-      // Only the heights of the opening change
-      tally [4]++;
-      notes.add(this.executor.getId(piece) + " \"" + piece.getName() + "\" " + describeCutOut(piece));
-      this.executor.warnUnknownKeys(command, SET_CUTOUT_KEYS);
-      return;
-    }
+  /**
+   * Returns the path of the opening that a command describes for a piece, in the square of its width and
+   * its depth, or <code>null</code> for no opening.
+   * @param headroomDetail filled with what the headroom mode computed
+   */
+  private String readShape(AssistantCommand command, HomePieceOfFurniture piece, String [] headroomDetail) throws IOException {
     float width = piece.getWidth();
     float depth = piece.getDepth();
     String mode = command.getString("mode");
@@ -384,14 +534,13 @@ class AssistantCutOutCommands {
       throw new IOException("give one of \"rect\", \"points\", \"plan_points\" and \"mode\"");
     }
     List<float []> outline = new ArrayList<float []>();
-    String headroomDetail = null;
     if ("headroom".equals(mode)) {
       if (command.has("margins")) {
         throw new IOException("\"margins\" grow a rectangle or the footprint, not the opening computed from the steps");
       }
       StringBuilder detail = new StringBuilder();
       outline.addAll(getHeadroomOutline(piece, command.getDouble("headroom", DEFAULT_HEADROOM), detail));
-      headroomDetail = detail.toString();
+      headroomDetail [0] = detail.toString();
     } else if ("none".equals(mode)) {
       outline = null;
       if (command.has("margins") || command.has("offset")) {
@@ -467,7 +616,7 @@ class AssistantCutOutCommands {
       throw new IOException("\"offset\" gives distances in cm with \"right\" and \"front\" (or \"left\" and \"back\")");
     }
     // The path in the square of the width and the depth of the piece
-    final String newShape;
+    String newShape;
     if (outline == null) {
       newShape = null;
     } else {
@@ -490,6 +639,45 @@ class AssistantCutOutCommands {
         throw new IOException("the opening would have no area");
       }
       newShape = footprint ? FOOTPRINT_SHAPE : path.append(" Z").toString();
+    }
+    return newShape;
+  }
+
+  private void setCutOut(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
+    List<Selectable> targets = this.executor.resolveTargets(command);
+    if (targets.size() != 1 || !(targets.get(0) instanceof HomePieceOfFurniture) || targets.get(0) instanceof HomeFurnitureGroup) {
+      throw new IOException("give one piece of furniture with \"id\"");
+    }
+    final HomePieceOfFurniture piece = (HomePieceOfFurniture)targets.get(0);
+    if (piece.isDoorOrWindow()) {
+      throw new IOException("a door or a window cuts its wall, not the floors");
+    }
+    if (command.has("volumes")) {
+      setVolumes(command, piece, tally, notes);
+      return;
+    }
+    boolean outlineGiven = command.has("rect") || command.has("points") || command.has("plan_points") || command.has("mode")
+        || command.has("margins") || command.has("offset");
+    if (!outlineGiven && piece.getStaircaseCutOutShape() == null
+        && (command.getParameters().containsKey("bottom") || command.getParameters().containsKey("top")
+            || command.getParameters().containsKey("cuts"))) {
+      throw new IOException(this.executor.getId(piece) + " cuts nothing: give it an opening with \"rect\", \"points\" or "
+          + "\"mode\":\"footprint\" too");
+    }
+    if (setVerticalExtent(command, piece) && !outlineGiven) {
+      // Only the heights of the opening change
+      tally [4]++;
+      notes.add(this.executor.getId(piece) + " \"" + piece.getName() + "\" " + describeCutOut(piece));
+      this.executor.warnUnknownKeys(command, SET_CUTOUT_KEYS);
+      return;
+    }
+    String [] headroomDetails = new String [1];
+    final String newShape = readShape(command, piece, headroomDetails);
+    String headroomDetail = headroomDetails [0];
+    // One opening replaces the volumes the piece had
+    final String oldVolumes = piece.getProperty(CUT_OUT_VOLUMES_PROPERTY);
+    if (oldVolumes != null) {
+      setProperties(piece, new String [] {CUT_OUT_VOLUMES_PROPERTY}, new String [] {null});
     }
     final String oldShape = piece.getStaircaseCutOutShape();
     piece.setStaircaseCutOutShape(newShape);
