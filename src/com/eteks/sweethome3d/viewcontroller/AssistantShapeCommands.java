@@ -2969,16 +2969,92 @@ class AssistantShapeCommands {
         }
         continue;
       }
-      // Without roof above, a room has the height of its level: said only if asked
-      if (all && Math.abs(headroom [1] - headroom [0]) < 0.5 && Double.isNaN(HomeRoofs.getCeilingElevation(roofs,
-              room.getXCenter(), room.getYCenter(), room.getLevel() != null ? room.getLevel().getElevation() : 0))) {
-        continue;
-      }
+      String clearance = describeClearance(room, roofs);
       text.append("\n- ").append(this.executor.getId(room))
-          .append(room.getName() != null ? " \"" + room.getName() + "\"" : "").append(": ").append(describeHeadroom(room));
+          .append(room.getName() != null ? " \"" + room.getName() + "\"" : "").append(": ");
+      if (Math.abs(headroom [1] - headroom [0]) < 0.5 && Double.isNaN(HomeRoofs.getCeilingElevation(roofs,
+              room.getXCenter(), room.getYCenter(), room.getLevel() != null ? room.getLevel().getElevation() : 0))) {
+        // Without roof above, a room has the height of its ceiling
+        text.append(format(headroom [0])).append(" cm high");
+      } else {
+        text.append(describeHeadroom(room));
+      }
+      text.append(clearance);
       count++;
     }
-    notes.add(count > 0 ? text.toString() : "Headroom: no room is under a roof built by add_roof; every room has the height of its level");
+    notes.add(count > 0 ? text.toString() : "Headroom: this home has no room with a ceiling");
+  }
+
+  /**
+   * Returns what is over the ceiling a room shows: the least distance from it to the underside of a
+   * roof built by <code>add_roof</code> and to the underside of the floor of a room above.
+   * @return a text that starts with a semicolon, or an empty one for a room without a ceiling of its own
+   *         or with nothing over it
+   */
+  private String describeClearance(Room room, List<HomeRoofs.Roof> roofs) {
+    double ceiling = HomeCeilingGaps.getOwnCeilingElevation(this.home, room);
+    if (Double.isNaN(ceiling) || room.getPointCount() < 3) {
+      return "";
+    }
+    java.awt.geom.Rectangle2D bounds = HomeDefects.getArea(room.getPoints()).getBounds2D();
+    double step = Math.max(5, Math.max(bounds.getWidth(), bounds.getHeight()) / 60);
+    double floor = room.getLevel() != null ? room.getLevel().getElevation() : 0;
+    // {least distance, x, y} to a roof and to a floor
+    double [] roofClearance = null;
+    HomeRoofs.Roof closestRoof = null;
+    double [] floorClearance = null;
+    Room closestRoom = null;
+    List<Room> roomsAbove = new ArrayList<Room>();
+    for (Room other : this.home.getRooms()) {
+      Level level = other.getLevel();
+      if (other != room && level != null && level.isViewable() && other.isFloorVisible() && other.getPointCount() >= 3
+          && level.getElevation() > floor + 1 && !HomeCeilingGaps.isCeilingOnly(other)
+          && HomeDefects.getArea(other.getPoints()).getBounds2D().intersects(bounds)) {
+        roomsAbove.add(other);
+      }
+    }
+    for (double x = bounds.getMinX() + step / 2; x < bounds.getMaxX(); x += step) {
+      for (double y = bounds.getMinY() + step / 2; y < bounds.getMaxY(); y += step) {
+        if (!room.containsPoint((float)x, (float)y, 0)) {
+          continue;
+        }
+        for (HomeRoofs.Roof roof : roofs) {
+          double underside = roof.model.getGeometry().getCeilingHeight(x, y) + roof.elevation;
+          if (!Double.isNaN(underside) && underside > floor && (roofClearance == null || underside - ceiling < roofClearance [0])) {
+            roofClearance = new double [] {underside - ceiling, x, y};
+            closestRoof = roof;
+          }
+        }
+        for (Room other : roomsAbove) {
+          double underside = other.getLevel().getElevation() - other.getLevel().getFloorThickness();
+          if (underside > floor + 1 && (floorClearance == null || underside - ceiling < floorClearance [0])
+              && other.containsPoint((float)x, (float)y, 0)) {
+            floorClearance = new double [] {underside - ceiling, x, y};
+            closestRoom = other;
+          }
+        }
+      }
+    }
+    StringBuilder text = new StringBuilder();
+    if (roofClearance != null && floorClearance != null && roofClearance [0] > floorClearance [0] + 1) {
+      // The roof is over the rooms above
+      roofClearance = null;
+    }
+    if (roofClearance != null) {
+      text.append("; its ceiling at ").append(format(ceiling - floor)).append(" cm is ")
+          .append(roofClearance [0] >= 0 ? format(roofClearance [0]) + " cm under" : format(-roofClearance [0]) + " cm ABOVE")
+          .append(" the underside of the roof ").append(this.executor.getId(closestRoof.piece)).append(" where they are the closest, at (")
+          .append(Math.round(roofClearance [1])).append(", ").append(Math.round(roofClearance [2])).append(")")
+          .append(roofClearance [0] < 0 ? ": the roof comes through that ceiling" : "");
+    }
+    if (floorClearance != null) {
+      text.append(roofClearance != null ? ", and " : "; its ceiling at " + format(ceiling - floor) + " cm is ")
+          .append(floorClearance [0] >= 0 ? format(floorClearance [0]) + " cm under" : format(-floorClearance [0]) + " cm ABOVE")
+          .append(" the underside of the floor of ").append(this.executor.getId(closestRoom))
+          .append(closestRoom.getName() != null ? " \"" + closestRoom.getName() + "\"" : "")
+          .append(floorClearance [0] < -0.5 ? ": that floor shows under the ceiling" : "");
+    }
+    return text.toString();
   }
 
   private static int countDormers(HomePieceOfFurniture roofPiece) {

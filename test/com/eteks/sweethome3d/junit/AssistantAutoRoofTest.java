@@ -166,6 +166,33 @@ public class AssistantAutoRoofTest {
   }
 
   /**
+   * The headroom lists the rooms that aren't under a roof too, with what is over their ceiling.
+   */
+  @Test
+  public void testHeadroomOfEveryRoom() {
+    Level upstairs = new Level("Level 1", 262, 12, 240);
+    this.home.addLevel(upstairs);
+    Room bedroom = new Room(new float [][] {{0, 0}, {400, 0}, {400, 600}, {0, 600}});
+    bedroom.setName("Bedroom");
+    this.home.addRoom(bedroom);
+    bedroom.setLevel(upstairs);
+    this.home.setSelectedLevel(upstairs);
+    // A roof whose eaves are 200 cm above the floor upstairs: it comes through the ceiling at 240 cm
+    run("{\"action\":\"add_roof\",\"level\":\"Level 1\",\"points\":[[0,0],[800,0],[800,600],[0,600]],"
+        + "\"eave_height\":200,\"pitch\":30,\"overhang\":0,\"type\":\"gable\",\"thickness\":10}");
+    String summary = run("{\"action\":\"headroom\"}");
+    HomeItemIds.ensureIds(this.home);
+    String livingRoom = HomeItemIds.getId(this.home.getRooms().get(0));
+    // The living room is 250 cm high, 0 cm under the floor of the bedroom
+    assertTrue(summary, summary.contains(livingRoom + " \"Living room\": "));
+    assertTrue(summary, summary.contains("; its ceiling at 250 cm is 0 cm under the underside of the floor of " + HomeItemIds.getId(bedroom) + " \"Bedroom\""));
+    // The underside of the roof starts at 200 cm along the eaves: 40 cm under the ceiling of the bedroom there
+    assertTrue(summary, summary.contains(HomeItemIds.getId(bedroom) + " \"Bedroom\": headroom from"));
+    assertTrue(summary, summary.contains("cm ABOVE the underside of the roof"));
+    assertTrue(summary, summary.contains("the roof comes through that ceiling"));
+  }
+
+  /**
    * A converted roof keeps its top and is changed by modify_roof.
    */
   @Test
