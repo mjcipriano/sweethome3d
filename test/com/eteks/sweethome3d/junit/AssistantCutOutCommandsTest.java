@@ -124,6 +124,36 @@ public class AssistantCutOutCommandsTest {
   }
 
   /**
+   * An opening cut in the roof over it too, as the shaft of a skylight.
+   */
+  @Test
+  public void testOpeningCutInRoof() {
+    run("{\"action\":\"add_roof\",\"level\":\"Level 1\",\"points\":[[0,0],[1000,0],[1000,800],[0,800]],"
+        + "\"eave_height\":240,\"pitch\":30,\"overhang\":20,\"type\":\"hip\"}");
+    HomePieceOfFurniture roof = this.home.getFurniture().get(this.home.getFurniture().size() - 1);
+    assertNotNull(roof.getProperty("assistantRoofSpec"));
+    assertFalse(roof.getProperty("assistantRoofSpec").contains("holes"));
+    String answer = run("{\"action\":\"set_cutout\",\"id\":\"$\",\"rect\":{\"front\":0},\"cuts\":[\"floors\",\"ceilings\",\"roofs\"]}");
+    assertTrue(answer, answer.contains("The opening was cut as a hole in 1 roof"));
+    String spec = roof.getProperty("assistantRoofSpec");
+    assertTrue(spec, spec.contains("\"holes\":[[[450,250],[550,250],[550,400],[450,400]]]"));
+    // Floors and ceilings both: nothing kept about the parts
+    assertNull(this.stairs.getProperty(com.eteks.sweethome3d.j3d.Room3D.CUT_OUT_PARTS_PROPERTY));
+    // The roof has nothing over the opening anymore: 1.5 m2 of the room under it see no roof
+    Room hallway = this.home.getRooms().get(0);
+    HomeItemIds.ensureIds(this.home);
+    answer = run("{\"action\":\"modify_room\",\"id\":\"" + HomeItemIds.getId(hallway) + "\",\"ceiling\":\"follow_roof\"}");
+    assertTrue(answer, answer.contains("1.5 m2 of the room have no roof above them"));
+    // The holes of a roof are removed as they were given
+    answer = run("{\"action\":\"modify_roof\",\"roof\":\"" + HomeItemIds.getId(roof) + "\",\"holes\":[]}");
+    assertTrue(answer, answer.contains("Modified the roof"));
+    assertTrue(roof.getProperty("assistantRoofSpec").contains("\"holes\":[]"));
+    // A roof only is cut by its own command
+    answer = run("{\"action\":\"set_cutout\",\"id\":\"$\",\"cuts\":[\"roofs\"]}");
+    assertTrue(answer, answer.contains("to cut a roof only"));
+  }
+
+  /**
    * Several openings of a piece, each with its outline and its heights, as the 3D view cuts them.
    */
   @Test

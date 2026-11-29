@@ -424,6 +424,29 @@ final class AssistantRoofModel {
       this.notes.add("the corners of this roof aren't all square: it was cut in parts that may meet with a step; "
           + "a roof made of one add_roof per wing gives a better result");
     }
+    // The holes cut through the roof, as the shaft of a skylight or the chase of a chimney
+    if (spec.get("holes") instanceof List) {
+      for (Object hole : (List<?>)spec.get("holes")) {
+        if (hole instanceof List) {
+          List<double []> holePoints = new ArrayList<double []>();
+          for (Object point : (List<?>)hole) {
+            if (point instanceof List && ((List<?>)point).size() >= 2
+                && ((List<?>)point).get(0) instanceof Number && ((List<?>)point).get(1) instanceof Number) {
+              holePoints.add(new double [] {((Number)((List<?>)point).get(0)).doubleValue(),
+                                            ((Number)((List<?>)point).get(1)).doubleValue()});
+            }
+          }
+          if (holePoints.size() >= 3) {
+            this.geometry.addCut(holePoints.toArray(new double [holePoints.size()][]));
+          } else {
+            this.notes.add("a hole with less than 3 points was ignored: \"holes\" is a list of outlines, each as [[x,y],[x,y],[x,y],...]");
+          }
+        }
+      }
+      if (this.geometry.getCells(false).isEmpty()) {
+        throw new IOException("nothing remains of the roof once its holes are cut");
+      }
+    }
     // What the walls of a taller part of the building cut out of the roof
     if (spec.get("clip_areas") instanceof List) {
       for (Object area : (List<?>)spec.get("clip_areas")) {

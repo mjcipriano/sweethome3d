@@ -65,6 +65,8 @@ class AssistantCutOutCommands {
   private final Home                     home;
   private final HomeController           homeController;
   private final AssistantCommandExecutor executor;
+  // Set while a command asks for the roofs over the opening to be cut too
+  private boolean                        cutRoofs;
 
   AssistantCutOutCommands(Home home, HomeController homeController, AssistantCommandExecutor executor) {
     this.home = home;
@@ -77,9 +79,15 @@ class AssistantCutOutCommands {
       return false;
     }
     try {
+      this.cutRoofs = false;
       setCutOut(command, tally, notes);
+      if (this.cutRoofs) {
+        cutRoofs(command, tally, notes);
+      }
     } catch (IOException ex) {
       notes.add("Ignored set_cutout: " + ex.getMessage());
+    } finally {
+      this.cutRoofs = false;
     }
     return true;
   }
@@ -98,7 +106,8 @@ class AssistantCutOutCommands {
         + "cutting anything. The outline turns, moves and stretches with the piece. \"bottom\":N and \"top\":N, in cm above "
         + "the bottom of the piece, limit the heights between which it cuts, which are its bottom and its top otherwise: a top "
         + "under the ceiling of a room open on two stories leaves that ceiling whole (null puts back the default); "
-        + "\"cuts\":[\"floors\"] or [\"ceilings\"] cuts only those. The answer gives the outline in the plan and "
+        + "\"cuts\":[\"floors\"] or [\"ceilings\"] cuts only those, and \"roofs\" with them also cuts the outline as a hole in the "
+        + "roofs built by add_roof over it, for the shaft of a skylight or the chase of a chimney. The answer gives the outline in the plan and "
         + "the floors it opens; describe_item tells it too. \"volumes\":[{\"plan_points\":[...],\"top\":250,\"cuts\":[\"floors\"]},"
         + "{\"rect\":{...},\"bottom\":250}] gives the piece several openings, 8 at most, each with its own outline, heights and "
         + "\"cuts\": the floor opened over the upper flight only, and a wider well in the ceiling above)\n";
@@ -298,6 +307,56 @@ class AssistantCutOutCommands {
   }
 
   /**
+   * Cuts the outline of the opening of the piece of a command in the roofs built by <code>add_roof</code>
+   * that are over it, as a hole of these roofs.
+   */
+  @SuppressWarnings("unchecked")
+  private void cutRoofs(AssistantCommand command, int [] tally, List<String> notes) {
+    List<Selectable> targets = this.executor.resolveTargets(command);
+    if (targets.size() != 1 || !(targets.get(0) instanceof HomePieceOfFurniture)) {
+      return;
+    }
+    HomePieceOfFurniture piece = (HomePieceOfFurniture)targets.get(0);
+    float [][] outline = getPlanOutline(piece);
+    if (outline == null) {
+      notes.add("The roofs weren't cut: the opening of " + this.executor.getId(piece) + " isn't one outline");
+      return;
+    }
+    Area opening = HomeDefects.getArea(outline);
+    List<Object> hole = new ArrayList<Object>();
+    for (float [] point : outline) {
+      hole.add(Arrays.asList(new Object [] {Double.valueOf(Math.round(point [0] * 10) / 10.), Double.valueOf(Math.round(point [1] * 10) / 10.)}));
+    }
+    int count = 0;
+    for (HomeRoofs.Roof roof : HomeRoofs.get(this.home)) {
+      Area common = roof.model.getGeometry().getFootprint();
+      common.intersect(opening);
+      if (HomeDefects.getSurface(common) < 100
+          || roof.elevation + roof.model.getGeometry().getMaxHeight() < piece.getGroundElevation()) {
+        continue;
+      }
+      Map<String, Object> spec = HomeRoofs.getSpec(roof.piece);
+      List<Object> holes = new ArrayList<Object>();
+      if (spec != null && spec.get("holes") instanceof List) {
+        holes.addAll((List<Object>)spec.get("holes"));
+      }
+      holes.add(hole);
+      Map<String, Object> parameters = new java.util.LinkedHashMap<String, Object>();
+      parameters.put("action", "modify_roof");
+      parameters.put("roof", this.executor.getId(roof.piece));
+      parameters.put("holes", holes);
+      this.executor.applySubCommand(new AssistantCommand("modify_roof", parameters), tally, notes);
+      count++;
+    }
+    if (count == 0) {
+      notes.add("No roof built by add_roof is over the opening of " + this.executor.getId(piece) + ": no roof was cut");
+    } else {
+      notes.add("The opening was cut as a hole in " + count + (count == 1 ? " roof" : " roofs") + ". A hole of a roof stays where it is "
+          + "when the piece moves: modify_roof with \"holes\" changes the holes of a roof, and \"holes\":[] removes them");
+    }
+  }
+
+  /**
    * Sets properties of a piece in an undoable way.
    */
   private void setProperties(final HomePieceOfFurniture piece, final String [] names, final String [] newValues) {
@@ -476,16 +535,24 @@ class AssistantCutOutCommands {
     if (command.getParameters().containsKey("cuts")) {
       boolean floors = false;
       boolean ceilings = false;
+      boolean roofs = false;
       for (String part : command.getStringList("cuts")) {
         part = part.trim().toLowerCase(Locale.ENGLISH);
         if ("floors".equals(part) || "floor".equals(part)) {
           floors = true;
         } else if ("ceilings".equals(part) || "ceiling".equals(part)) {
           ceilings = true;
+        } else if ("roofs".equals(part) || "roof".equals(part)) {
+          roofs = true;
         } else {
-          throw new IOException("\"cuts\" lists \"floors\" and / or \"ceilings\"");
+          throw new IOException("\"cuts\" lists \"floors\", \"ceilings\" and / or \"roofs\"");
         }
       }
+      if (roofs && !floors && !ceilings) {
+        throw new IOException("\"cuts\":[\"roofs\"] goes with \"floors\" or \"ceilings\": to cut a roof only, give it "
+            + "\"holes\" with modify_roof");
+      }
+      this.cutRoofs = roofs;
       newValues [2] = floors == ceilings ? null : floors ? "floors" : "ceilings";
     }
     for (int i = 0; i < names.length; i++) {

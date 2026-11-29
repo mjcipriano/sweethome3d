@@ -1396,7 +1396,7 @@ class AssistantShapeCommands {
   private static final String [] ROOF_PARAMETERS = {"points", "eave_height", "overhang", "pitch", "thickness", "type",
       "ridge", "low_side", "edges", "color", "texture", "texture_id", "texture_category", "texture_scale", "texture_angle",
       "gable_color", "fascia_color", "underside_color", "gutter_color", "fascia", "soffit", "ridge_cap", "gutters",
-      "downspouts", "gable_walls", "dormers", "clip", "clip_to_walls", "clip_to_rooms", "clip_depth"};
+      "downspouts", "gable_walls", "dormers", "clip", "clip_to_walls", "clip_to_rooms", "clip_depth", "holes"};
   // The keys of the objects nested in the commands of roofs
   private static final List<String> EDGE_KEYS = java.util.Arrays.asList(
       "type", "pitch", "overhang", "gutter", "gutter_spans", "fascia", "clip_of");
