@@ -2051,7 +2051,9 @@ short of a slanted wall (`room_wall_gap`), steps without headroom under a
 floor (`stair_headroom`), an opening that cuts nothing (`cutout_empty`),
 downspouts that stand off the walls (`downspout_off_wall`, built again by
 `fix_home`), a dormer whose floor stops short (`dormer_open_below`), a finish
-that crosses the line of a lower roof (`finish_band_crosses_roof`) and the
+that crosses the line of a lower roof (`finish_band_crosses_roof`), a ceiling
+under a roof that leaves slits over low walls (`ceiling_wall_slit`, built
+again by `fix_home`) and the
 finishes of wall sides (`wall_outside_finish_indoors`,
 `wall_inside_finish_outdoors`, `wall_side_unpainted`). A porch, a deck or a
 yard counts as the outside; `modify_room` with `"outdoor":true` or `false`

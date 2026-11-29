@@ -358,6 +358,16 @@ public class AssistantSiteAndRoofTest {
     // 10 m of wall, about 28 cm under the ceiling
     assertEquals(summary, 2.8, number(summary, ", with "), 0.6);
     assertEquals(summary, 99.5f, ceiling.getElevation(), 0.6f);
+    // A ceiling built before these panels existed is reported, and built again by fix_home
+    assertEquals("2", ceiling.getProperty("assistantCeilingBuild"));
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[ceiling_wall_slit]"));
+    ceiling.setProperty("assistantCeilingBuild", null);
+    String slitCheck = run("{\"action\":\"check_home\"}");
+    assertTrue(slitCheck, slitCheck.contains("warning [ceiling_wall_slit] The ceiling "));
+    assertTrue(slitCheck, slitCheck.contains("isn't closed down to the walls of the room that stop under it"));
+    String slitFix = run("{\"action\":\"fix_home\",\"types\":[\"ceiling_wall_slit\"]}");
+    assertEquals(slitFix, "2", ceiling.getProperty("assistantCeilingBuild"));
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[ceiling_wall_slit]"));
     // A wall much lower is a low wall built on purpose
     southWall.setHeight(40f);
     summary = run("{\"action\":\"modify_room\",\"id\":\"" + atticId + "\",\"ceiling\":\"follow_roof\"}");

@@ -84,6 +84,36 @@ final class HomeStructureDefects {
     checkDoorsAboveFloors(home, furniture, rooms, issues, counts);
     checkDownspouts(furniture, issues, counts);
     checkDormerFloors(home, rooms, issues, counts);
+    checkCeilingSlits(home, rooms, issues, counts);
+  }
+
+  /**
+   * Reports the rooms whose ceiling under a roof was built without the panels that close it down
+   * to the walls that stop a little under it.
+   */
+  private static void checkCeilingSlits(Home home, List<Room> rooms, List<Issue> issues, int [] counts) {
+    for (Room room : rooms) {
+      String ceilingMode = room.getProperty(AssistantShapeCommands.ROOM_CEILING_PROPERTY);
+      if (ceilingMode == null || !ceilingMode.startsWith("follow_roof") || !isViewable(room.getLevel()) || room.getPointCount() < 3) {
+        continue;
+      }
+      HomePieceOfFurniture ceiling = null;
+      for (HomePieceOfFurniture piece : home.getFurniture()) {
+        if (room.getId().equals(piece.getProperty(AssistantShapeCommands.ROOM_CEILING_PIECE_PROPERTY))) {
+          ceiling = piece;
+        }
+      }
+      if (ceiling == null || ceiling.getProperty(AssistantShapeCommands.CEILING_BUILD_PROPERTY) != null) {
+        continue;
+      }
+      double surface = AssistantShapeCommands.addCeilingSkirts(home, null, room, HomeRoofs.getFlatCeilingHeight(room), null);
+      if (surface >= 500) {
+        HomeDiagnostics.add(issues, counts, new Issue(Type.CEILING_WALL_SLIT, "The ceiling " + label(ceiling, home.getFurniture())
+            + " of " + label(room, rooms) + ", under the roof, isn't closed down to the walls of the room that stop under it: "
+            + HomeDefects.format(Math.round(surface / 100.) / 100.) + " m2 of slits between them show the roof or the sky. "
+            + "fix_home builds the ceiling again, closed down to these walls", room, ceiling));
+      }
+    }
   }
 
   /**

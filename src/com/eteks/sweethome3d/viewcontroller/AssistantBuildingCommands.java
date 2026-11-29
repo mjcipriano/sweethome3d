@@ -1651,6 +1651,7 @@ class AssistantBuildingCommands {
     // The rooms that each roof comes into, where it's cut
     final java.util.Map<Selectable, List<Selectable>> roofRooms = new java.util.LinkedHashMap<Selectable, List<Selectable>>();
     final List<Selectable> rebuiltRoofs = new ArrayList<Selectable>();
+    final List<Selectable> rebuiltCeilings = new ArrayList<Selectable>();
     for (Issue issue : issues) {
       switch (issue.getType()) {
         case OVERLAPPING_WALL :
@@ -1705,6 +1706,9 @@ class AssistantBuildingCommands {
         case DOWNSPOUT_OFF_WALL :
           // Built again once the other repairs are done
           addOnce(rebuiltRoofs, issue.getItem());
+          break;
+        case CEILING_WALL_SLIT :
+          addOnce(rebuiltCeilings, issue.getItem());
           break;
         default :
           addOnce(modifiedItems, issue.getItem());
@@ -1895,6 +1899,30 @@ class AssistantBuildingCommands {
           fixed [0] += ids.size();
         }
         notes.addAll(fitNotes);
+      }
+    }
+    for (Selectable room : rebuiltCeilings) {
+      if (!deletedItems.contains(room) && this.home.getRooms().contains(room)) {
+        java.util.Map<String, Object> parameters = new java.util.LinkedHashMap<String, Object>();
+        parameters.put("action", "modify_room");
+        parameters.put("id", this.executor.getId(room));
+        parameters.put("ceiling", "follow_roof");
+        double flatHeight = HomeRoofs.getFlatCeilingHeight((Room)room);
+        if (!Double.isNaN(flatHeight)) {
+          parameters.put("flat_ceiling_at", Double.valueOf(flatHeight));
+        }
+        List<String> ceilingNotes = new ArrayList<String>();
+        int [] ceilingTally = new int [tally.length];
+        this.executor.applySubCommand(new AssistantCommand("modify_room", parameters), ceilingTally, ceilingNotes);
+        int changes = 0;
+        for (int i = 0; i < tally.length; i++) {
+          tally [i] += ceilingTally [i];
+          changes += ceilingTally [i];
+        }
+        if (changes > 0) {
+          fixed [0]++;
+        }
+        notes.addAll(ceilingNotes);
       }
     }
     for (Selectable roof : rebuiltRoofs) {

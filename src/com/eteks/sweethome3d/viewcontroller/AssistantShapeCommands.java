@@ -60,6 +60,8 @@ class AssistantShapeCommands {
   /** The property of a roof that tells how its model was built: 2 since its downspouts come down against the walls. */
   static final String ROOF_BUILD_PROPERTY = "assistantRoofBuild";
   static final String ROOF_BUILD = "2";
+  /** The property of the ceiling of a room under a roof that tells how it was built: 2 since it's closed down to low walls. */
+  static final String CEILING_BUILD_PROPERTY = "assistantCeilingBuild";
   /** Property of the window of a dormer storing the id of its roof. */
   static final String ROOF_WINDOW_PROPERTY = "assistantRoofWindow";
   /** Property of a room whose ceiling follows the roof: <code>follow_roof</code>, or <code>follow_roof:240</code> with a flat part. */
@@ -2901,18 +2903,20 @@ class AssistantShapeCommands {
       throw new IOException("no roof built by add_roof with \"points\" is above this room");
     }
     // Closed down to the walls of the room that stop a little under it
-    double skirtArea = addCeilingSkirts(mesh, room, flatHeight, material);
+    double skirtArea = addCeilingSkirts(this.home, mesh, room, flatHeight, material);
     HomePieceOfFurniture ceiling;
     AssistantGeneratedModel model = mesh.store("ceiling");
     String name = (room.getName() != null ? room.getName() : "Room") + " ceiling";
     if (oldCeiling != null) {
       float [] bounds = model.getBounds();
-      replaceModel(oldCeiling, model, (bounds [0] + bounds [3]) / 2, (bounds [2] + bounds [5]) / 2, bounds [1],
-          new LinkedHashMap<String, String>());
+      Map<String, String> ceilingProperties = new LinkedHashMap<String, String>();
+      ceilingProperties.put(CEILING_BUILD_PROPERTY, ROOF_BUILD);
+      replaceModel(oldCeiling, model, (bounds [0] + bounds [3]) / 2, (bounds [2] + bounds [5]) / 2, bounds [1], ceilingProperties);
       ceiling = oldCeiling;
     } else {
       ceiling = createPiece(name, model, room.getLevel(), false, "ceiling");
       ceiling.setProperty(ROOM_CEILING_PIECE_PROPERTY, room.getId());
+      ceiling.setProperty(CEILING_BUILD_PROPERTY, ROOF_BUILD);
       add(ceiling);
     }
     room.setProperty(ROOM_CEILING_PROPERTY, Double.isNaN(flatHeight) ? "follow_roof" : "follow_roof:" + format(flatHeight));
@@ -2933,14 +2937,15 @@ class AssistantShapeCommands {
    * Adds to the ceiling that a room gets under a roof the panels that close it down to the walls of the
    * room whose top is {@value #MAX_CEILING_SKIRT} cm at most under it, as a wall that slopes away under
    * the roof of a dormer: the slit between such a wall and the ceiling would show the roof or the sky.
+   * @param mesh the mesh of the ceiling, or <code>null</code> to measure the panels only
    * @return the area of the panels added
    */
-  private double addCeilingSkirts(AssistantMeshBuilder mesh, Room room, double flatHeight,
-                                  AssistantMeshBuilder.Material material) {
+  static double addCeilingSkirts(Home home, AssistantMeshBuilder mesh, Room room, double flatHeight,
+                                 AssistantMeshBuilder.Material material) {
     float roomElevation = room.getLevel() != null ? room.getLevel().getElevation() : 0;
-    List<HomeRoofs.Roof> roofs = HomeRoofs.get(this.home);
+    List<HomeRoofs.Roof> roofs = HomeRoofs.get(home);
     List<Wall> walls = new ArrayList<Wall>();
-    for (Wall wall : this.home.getWalls()) {
+    for (Wall wall : home.getWalls()) {
       if (wall.getLevel() == room.getLevel() && wall.getLength() >= 5) {
         walls.add(wall);
       }
@@ -2974,7 +2979,7 @@ class AssistantShapeCommands {
         double wallTop = Double.NaN;
         for (Wall wall : walls) {
           if (wall.containsPoint((float)(x + nx * 2), (float)(y + ny * 2), 0.5f)) {
-            double top = HomeDefects.getWallHeight(this.home, wall, (float)AssistantWallSplitCommands.getPlace(wall, x, y));
+            double top = HomeDefects.getWallHeight(home, wall, (float)AssistantWallSplitCommands.getPlace(wall, x, y));
             if (!(top <= wallTop)) {
               wallTop = top;
               sampleWalls [j] = wall;
@@ -3010,8 +3015,10 @@ class AssistantShapeCommands {
                 {(float)first [0], (float)first [2] - 0.5f, (float)first [1]}, {(float)second [0], (float)second [2] - 0.5f, (float)second [1]},
                 {(float)second [0], (float)second [3], (float)second [1]}, {(float)first [0], (float)first [3], (float)first [1]}};
             // Seen from the room, and from behind
-            mesh.addPolygon(panel, material, (float)-nx, 0, (float)-ny);
-            mesh.addPolygon(new float [][] {panel [3], panel [2], panel [1], panel [0]}, material, (float)nx, 0, (float)ny);
+            if (mesh != null) {
+              mesh.addPolygon(panel, material, (float)-nx, 0, (float)-ny);
+              mesh.addPolygon(new float [][] {panel [3], panel [2], panel [1], panel [0]}, material, (float)nx, 0, (float)ny);
+            }
             area += Math.hypot(second [0] - first [0], second [1] - first [1])
                 * (first [3] - first [2] + second [3] - second [2]) / 2;
           }
