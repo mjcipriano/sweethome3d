@@ -442,7 +442,9 @@ public class FurnitureTable extends JTable implements FurnitureView, Printable {
     final TableColumnModel columnModel = getColumnModel();
     int [] preferredColumnWidths = null;
     if (home != null
-        && home.getProperty(COLUMN_WIDTHS_VISUAL_PROPERTY) != null) {
+        && home.getProperty(COLUMN_WIDTHS_VISUAL_PROPERTY) != null
+        // Widths recorded while the table was squeezed to nothing aren't kept
+        && !WindowLayout.isSqueezed(home.getProperty(COLUMN_WIDTHS_VISUAL_PROPERTY))) {
       // Retrieve column widths
       String [] columWidths = home.getProperty(COLUMN_WIDTHS_VISUAL_PROPERTY).split(",");
       if (columWidths.length == columnModel.getColumnCount()) {
@@ -881,7 +883,9 @@ public class FurnitureTable extends JTable implements FurnitureView, Printable {
     // Track column width changes
     PropertyChangeListener columnWidthListener = new PropertyChangeListener() {
         public void propertyChange(PropertyChangeEvent ev) {
-          if ("width".equals(ev.getPropertyName())) {
+          if ("width".equals(ev.getPropertyName())
+              // Not in a window reduced to an icon or squeezed: these widths aren't the user's choice
+              && WindowLayout.isRecordable(FurnitureTable.this)) {
             StringBuilder columnWidths = new StringBuilder();
             for (int i = 0, n = getColumnModel().getColumnCount(); i < n; i++) {
               if (columnWidths.length() != 0) {
@@ -889,7 +893,10 @@ public class FurnitureTable extends JTable implements FurnitureView, Printable {
               }
               columnWidths.append(getColumnModel().getColumn(i).getWidth());
             }
-            controller.setHomeProperty(COLUMN_WIDTHS_VISUAL_PROPERTY, columnWidths.toString());
+            // The columns of a list hidden by its divider are all at their least width
+            if (!WindowLayout.isSqueezed(columnWidths.toString())) {
+              controller.setHomeProperty(COLUMN_WIDTHS_VISUAL_PROPERTY, columnWidths.toString());
+            }
           }
         }
       };
