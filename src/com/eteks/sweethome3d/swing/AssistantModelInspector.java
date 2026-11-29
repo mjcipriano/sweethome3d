@@ -270,6 +270,10 @@ public class AssistantModelInspector implements AssistantCommandExecutor.ModelIn
             supports.remove(j);
           }
         }
+        if (supports.isEmpty() && kind == 1) {
+          // The parts of a model with one rail slide along it
+          collect(root, ModelManager.UNIQUE_RAIL_PREFIX, supports);
+        }
         double [] supportBounds = getBounds(supports);
         List<Node> parts = new ArrayList<Node>();
         parts.add(group);

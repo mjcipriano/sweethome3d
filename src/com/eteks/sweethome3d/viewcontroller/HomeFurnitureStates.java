@@ -71,6 +71,11 @@ public final class HomeFurnitureStates {
   public static final String STATES_PROPERTY = PREFIX + "states";
   /** The property of a piece that names its current state. */
   public static final String STATE_PROPERTY = PREFIX + "state";
+  /**
+   * The property of a piece that tells where the center of the pose it shows is from the one of its model
+   * at rest, written by the commands that pose it: <code>right,front,up|transformations</code>.
+   */
+  public static final String SHOWN_OFFSET_PROPERTY = PREFIX + "shownPoseOffset";
   /** The name given to the state a piece is in when its first other state is added. */
   public static final String DEFAULT_STATE = "default";
   public static final String KIND_POSE = "pose";
@@ -463,6 +468,57 @@ public final class HomeFurnitureStates {
   }
 
   /**
+   * Keeps the shape a piece shows as a state of its own, which becomes its current state. The state the
+   * piece was in keeps the shape it had when the piece entered it: a piece posed by hand is saved under
+   * a new name without losing the pose it came from. A piece without states gets its first one.
+   * @throws IllegalArgumentException if the name isn't valid or if the piece has too many states
+   */
+  public static void saveShownAsState(HomePieceOfFurniture piece, String name) {
+    if (!isValidName(name)) {
+      throw new IllegalArgumentException("the name of a state is made of letters, digits, _ and -, 40 at most");
+    }
+    List<String> names = getStateNames(piece);
+    String existing = findState(piece, name);
+    if (existing == null && names.size() >= MAX_STATES) {
+      throw new IllegalArgumentException("a piece has " + MAX_STATES + " states at most");
+    }
+    boolean modelStates = false;
+    for (String other : names) {
+      modelStates |= KIND_MODEL.equals(getStoredKind(piece, other));
+    }
+    State shown = capture(piece, modelStates ? KIND_MODEL : KIND_POSE);
+    shown.offset = getShownOffset(piece);
+    if (shown.offset == null && shown.modelTransformations == null) {
+      shown.offset = new float [3];
+    }
+    store(piece, existing != null ? existing : name, shown);
+    piece.setProperty(STATE_PROPERTY, existing != null ? existing : name);
+  }
+
+  /**
+   * Tells where the center of the pose that a piece shows is from the one of its model at rest.
+   */
+  public static void setShownOffset(HomePieceOfFurniture piece, float [] offset) {
+    piece.setProperty(SHOWN_OFFSET_PROPERTY, offset == null ? null
+        : format(offset [0]) + "," + format(offset [1]) + "," + format(offset [2]) + "|"
+          + (piece.getModelTransformations() != null ? formatTransformations(piece.getModelTransformations()) : ""));
+  }
+
+  /**
+   * Returns where the center of the pose that a piece shows is from the one of its model at rest,
+   * or <code>null</code> if the piece was posed since by something that didn't tell it.
+   */
+  private static float [] getShownOffset(HomePieceOfFurniture piece) {
+    String value = piece.getProperty(SHOWN_OFFSET_PROPERTY);
+    int separator = value != null ? value.indexOf('|') : -1;
+    if (separator < 0) {
+      return null;
+    }
+    String transformations = piece.getModelTransformations() != null ? formatTransformations(piece.getModelTransformations()) : "";
+    return transformations.equals(value.substring(separator + 1)) ? parseFloats(value.substring(0, separator), 3) : null;
+  }
+
+  /**
    * Returns a pose as a state of kind model, with the model that a piece shows.
    */
   private static State toModelState(State pose, State shown) {
@@ -583,7 +639,7 @@ public final class HomeFurnitureStates {
       shown.offset = previous.modelTransformations == null && shown.modelTransformations == null
           || previous.modelTransformations != null && shown.modelTransformations != null
              && Arrays.equals(previous.modelTransformations, shown.modelTransformations)
-                ? previous.offset : null;
+                ? previous.offset : getShownOffset(piece);
     }
     store(piece, current, shown);
     applyState(piece, next, shown);
@@ -673,7 +729,8 @@ public final class HomeFurnitureStates {
     normalize(piece);
     Map<String, Object> properties = new LinkedHashMap<String, Object>();
     for (String name : piece.getPropertyNames()) {
-      if (name.equals(STATES_PROPERTY) || name.equals(STATE_PROPERTY) || name.startsWith(STATE_PROPERTY + ".")) {
+      if (name.equals(STATES_PROPERTY) || name.equals(STATE_PROPERTY) || name.startsWith(STATE_PROPERTY + ".")
+          || name.equals(SHOWN_OFFSET_PROPERTY)) {
         properties.put(name, piece.isContentProperty(name) ? (Object)piece.getContentProperty(name) : piece.getProperty(name));
       }
     }
@@ -700,7 +757,8 @@ public final class HomeFurnitureStates {
     piece.setElevation(((Float)snapshot [9]).floatValue());
     Map<String, Object> properties = (Map<String, Object>)snapshot [13];
     for (String name : new ArrayList<String>(piece.getPropertyNames())) {
-      if ((name.equals(STATES_PROPERTY) || name.equals(STATE_PROPERTY) || name.startsWith(STATE_PROPERTY + "."))
+      if ((name.equals(STATES_PROPERTY) || name.equals(STATE_PROPERTY) || name.startsWith(STATE_PROPERTY + ".")
+           || name.equals(SHOWN_OFFSET_PROPERTY))
           && !properties.containsKey(name)) {
         piece.setProperty(name, (Object)null);
       }

@@ -430,6 +430,20 @@ public class FurnitureStatesTest {
     assertEquals(100, piece.getDepth(), 0.01f);
     assertEquals(300, piece.getY(), 0.01f);
     assertEquals(100, piece.getHeight(), 0.01f);
+    // A piece posed by hand keeps that pose under a name: the state it was in keeps its own shape
+    run("{\"action\":\"set_joints\",\"ids\":[\"" + id + "\"],\"hinges\":{\"1\":30}}");
+    summary = run("{\"action\":\"add_state\",\"id\":\"" + id + "\",\"name\":\"feet_up\",\"switch\":true}");
+    assertTrue(summary, summary.contains("as its state \"feet_up\""));
+    assertEquals(Arrays.asList("closed", "reclined", "feet_up"), HomeFurnitureStates.getStateNames(piece));
+    assertEquals("feet_up", HomeFurnitureStates.getCurrentState(piece));
+    assertEquals(30, piece.getModelTransformations() [0].getMatrix() [0][3], 0);
+    run("{\"action\":\"set_state\",\"ids\":[\"" + id + "\"],\"state\":\"reclined\"}");
+    assertEquals(90, piece.getModelTransformations() [0].getMatrix() [0][3], 0);
+    run("{\"action\":\"set_state\",\"ids\":[\"" + id + "\"],\"state\":\"feet_up\"}");
+    assertEquals(30, piece.getModelTransformations() [0].getMatrix() [0][3], 0);
+    run("{\"action\":\"set_state\",\"ids\":[\"" + id + "\"],\"state\":\"closed\"}");
+    assertNull(piece.getModelTransformations());
+    assertEquals(300, piece.getY(), 0.01f);
     // The models of the two poses are the one of the piece: no content is stored for them
     for (String name : piece.getPropertyNames()) {
       assertFalse(name, piece.isContentProperty(name));

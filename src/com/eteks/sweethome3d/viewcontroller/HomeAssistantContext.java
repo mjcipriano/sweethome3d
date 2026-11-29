@@ -352,6 +352,10 @@ public class HomeAssistantContext {
         if (piece.isDoorOrWindow()) {
           brief.append(" (door/window)");
         }
+        String state = HomeFurnitureStates.getCurrentState(piece);
+        if (state != null) {
+          brief.append(", state ").append(state).append(" of ").append(HomeFurnitureStates.getStateNames(piece));
+        }
         appendLevel(brief, piece.getLevel(), levels);
         if (!piece.isVisible()) {
           brief.append(" (hidden)");

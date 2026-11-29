@@ -104,7 +104,8 @@ class AssistantStateCommands {
         + "\"target_triangles\"; \"size\":[width,depth,height] gives its size in cm. Or \"hinges\":{\"1\":90,\"2\":25} and "
         + "\"rails\":{\"1\":30}, a pose of the model the piece has: the angle of its hinges in degrees and the distance of its "
         + "rails in cm, the other joints staying as they are (see set_joints). With neither, the state is a copy of what the piece "
-        + "shows. \"anchor\":\"back|front|left|right|center\" is the side of the piece that stays in place when the piece takes "
+        + "shows; with \"switch\":true too, the piece is then in this new state and the state it was in keeps the shape it had "
+        + "when the piece entered it, which keeps under a name a piece posed by hand. \"anchor\":\"back|front|left|right|center\" is the side of the piece that stays in place when the piece takes "
         + "this state: a recliner against a wall grows toward its front with \"back\". The shape the piece had becomes its first "
         + "state, named \"default\" or \"current_name\". \"switch\":true puts the piece in the new state. The states are saved "
         + "with the home, and a program that doesn't know them shows the piece in the state it was saved in)\n"
@@ -318,6 +319,20 @@ class AssistantStateCommands {
       throw new IOException("\"current_name\" is made of letters, digits, _ and -, 40 at most");
     }
     boolean replaced = HomeFurnitureStates.findState(piece, name) != null;
+    if (modelPath == null && !pose && command.getBoolean("switch", false)) {
+      // The shape shown gets a name of its own: the state the piece was in keeps the shape it had
+      if (size != null || anchor != null) {
+        throw new IOException("\"size\" and \"anchor\" belong to a state made of \"model\" or \"hinges\"");
+      }
+      HomeFurnitureStates.saveShownAsState(piece, name);
+      post("Furniture state", new ArrayList<HomePieceOfFurniture>(Arrays.asList(piece)),
+          new ArrayList<Object []>(Arrays.<Object []>asList(before)));
+      tally [4]++;
+      notes.add("Kept the shape that " + describe(piece) + " shows as its state \"" + HomeFurnitureStates.getCurrentState(piece)
+          + "\", which it is in now. Its states: " + HomeFurnitureStates.getStateNames(piece));
+      this.executor.warnUnknownKeys(command, ADD_STATE_KEYS);
+      return;
+    }
     HomeFurnitureStates.addState(piece, name, state, currentName);
     if (currentOffset != null) {
       // The state the piece is in knows where its center is too, to come back to the same place
@@ -726,15 +741,8 @@ class AssistantStateCommands {
           piece.setWidth(place [3]);
           piece.setDepth(place [4]);
           piece.setHeight(place [5]);
-          // The state the piece is in follows what it shows
-          String current = HomeFurnitureStates.getCurrentState(piece);
-          HomeFurnitureStates.State stored = current != null ? HomeFurnitureStates.getStoredState(piece, current) : null;
-          if (stored != null) {
-            HomeFurnitureStates.State shown = HomeFurnitureStates.capture(piece, stored.kind);
-            shown.anchor = stored.anchor;
-            shown.offset = offset;
-            HomeFurnitureStates.store(piece, current, shown);
-          }
+          // Where the pose is from the model at rest, for the state that will keep it
+          HomeFurnitureStates.setShownOffset(piece, offset);
           description = describeJoints(piece, pose.joints) + ", " + describeShape(piece);
         } else {
           description = "its joints are named " + getJointNames(piece);
