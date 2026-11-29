@@ -144,6 +144,23 @@ public class AssistantCutOutCommandsTest {
     HomeItemIds.ensureIds(this.home);
     answer = run("{\"action\":\"modify_room\",\"id\":\"" + HomeItemIds.getId(hallway) + "\",\"ceiling\":\"follow_roof\"}");
     assertTrue(answer, answer.contains("1.5 m2 of the room have no roof above them"));
+    // The hole follows the piece: moved by hand 100 cm to the right, it is cut again at the next command
+    this.stairs.setX(600);
+    answer = run("{\"action\":\"describe_item\",\"id\":\"$\"}");
+    assertTrue(answer, answer.contains("followed the openings of the pieces that cut them"));
+    spec = roof.getProperty("assistantRoofSpec");
+    assertTrue(spec, spec.contains("\"holes\":[[[550,250],[650,250],[650,400],[550,400]]]"));
+    // Set again, the opening replaces its hole; a piece that cuts nothing anymore leaves none
+    run("{\"action\":\"set_cutout\",\"id\":\"$\",\"rect\":{\"back\":0},\"cuts\":[\"floors\",\"ceilings\",\"roofs\"]}");
+    spec = roof.getProperty("assistantRoofSpec");
+    assertTrue(spec, spec.contains("\"holes\":[[[550,400],[650,400],[650,550],[550,550]]]"));
+    run("{\"action\":\"set_cutout\",\"id\":\"$\",\"mode\":\"none\"}");
+    spec = roof.getProperty("assistantRoofSpec");
+    assertTrue(spec, spec.contains("\"holes\":[]"));
+    this.homeController.undo();
+    assertTrue(roof.getProperty("assistantRoofSpec").contains("[550,400]"));
+    this.stairs.setX(500);
+    run("{\"action\":\"set_cutout\",\"id\":\"$\",\"rect\":{\"front\":0},\"cuts\":[\"floors\",\"ceilings\",\"roofs\"]}");
     // The holes of a roof are removed as they were given
     answer = run("{\"action\":\"modify_roof\",\"roof\":\"" + HomeItemIds.getId(roof) + "\",\"holes\":[]}");
     assertTrue(answer, answer.contains("Modified the roof"));
