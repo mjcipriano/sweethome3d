@@ -320,6 +320,8 @@ when you walk through the home in 3D. Each one names its items by id.
 | `railing_unsupported` | warning | A third or more of a railing built by `add_railing` stands over no floor, wall top nor piece top at the height of its foot (stair railings aren't checked) | No: bring the floor up to it |
 | `door_above_floor` | warning | The bottom of a door is more than 5 cm above the floors, the slabs and the ground at both of its sides | No: lower it |
 | `room_wall_gap` | warning | A side of a room runs along walls over most of its length and stops 2.5 to 8 cm short of the face of one over a fifth of it or more, as along a slanted wall: no floor nor ceiling is drawn in the wedge. Thinner wedges aren't reported | No: move the points of the room |
+| `stair_headroom` | warning | Steps of stairs made by `add_stairs` have less than 203.2 cm (6 ft 8 in) under the floor of a room of the level above, over 500 cm2 or more that the opening of the stairs leaves closed | No: `set_cutout` with `"mode":"headroom"` |
+| `cutout_empty` | info | A piece 150 cm high or more with an opening (a staircase) stands under rooms, and its opening cuts no floor and no ceiling, as one whose `top` stops under the floor | No |
 | `ceiling_above_roof` | warning | The ceiling of a room, or a slab used as a ceiling, passes the roof that covers it: it shows from outside | No |
 | `roof_at_ceiling` | info | A roof within 3 cm of a ceiling over a quarter of it or more: they show through each other | No |
 | `wall_outside_finish_indoors` | warning | A side of a wall that faces a room indoors has an outside material | No |

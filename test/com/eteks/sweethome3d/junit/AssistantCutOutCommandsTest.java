@@ -124,6 +124,64 @@ public class AssistantCutOutCommandsTest {
   }
 
   /**
+   * The opening computed from the steps: where the floor above is less than the headroom over them.
+   */
+  @Test
+  public void testHeadroomMode() {
+    this.home.setSelectedLevel(this.home.getLevels().get(0));
+    String added = run("{\"action\":\"add_stairs\",\"x\":250,\"y\":400,\"width\":100,\"shape\":\"straight\"}");
+    HomePieceOfFurniture newStairs = this.home.getFurniture().get(this.home.getFurniture().size() - 1);
+    assertNotNull(added, newStairs.getProperty("assistantStairsFlights"));
+    HomeItemIds.ensureIds(this.home);
+    String id = HomeItemIds.getId(newStairs);
+    // The only flight: its rectangle from the center of the piece, its direction and the heights of its ends
+    String flights = newStairs.getProperty("assistantStairsFlights");
+    String [] values = flights.substring(flights.indexOf('|') + 1).split(";") [0].split(",");
+    float [] flight = new float [8];
+    for (int i = 0; i < 8; i++) {
+      flight [i] = Float.parseFloat(values [i].trim());
+    }
+    double run = flight [4] != 0 ? Math.abs(flight [2] - flight [0]) : Math.abs(flight [3] - flight [1]);
+    // The underside of the floor upstairs is 250 cm above the floor: a step needs the opening from 250 - 203.2 = 46.8 cm
+    double start = (46.8 - flight [6]) / (flight [7] - flight [6]);
+    assertTrue(flights, start > 0.05 && start < 0.5);
+
+    String answer = this.executor.execute(AssistantCommandParser.parse("{\"commands\":[{\"action\":\"set_cutout\",\"id\":\""
+        + id + "\",\"mode\":\"headroom\"}]}").getCommands());
+    assertTrue(answer, answer.contains("leaves 203.2 cm over each step under the floor of Level 1"));
+    assertTrue(answer, answer.contains("it starts at the step 46.8 cm high"));
+    Rectangle2D bounds = ModelManager.getInstance().getAreaOnFloor(newStairs).getBounds2D();
+    double length = Math.cos(newStairs.getAngle()) * Math.cos(newStairs.getAngle()) > 0.5
+        ? (flight [4] != 0 ? bounds.getWidth() : bounds.getHeight())
+        : (flight [4] != 0 ? bounds.getHeight() : bounds.getWidth());
+    assertEquals(answer, (1 - start) * run, length, 2);
+    // A higher headroom opens more of the flight, and one that every step has opens nothing
+    answer = this.executor.execute(AssistantCommandParser.parse("{\"commands\":[{\"action\":\"set_cutout\",\"id\":\""
+        + id + "\",\"mode\":\"headroom\",\"headroom\":230}]}").getCommands());
+    Rectangle2D larger = ModelManager.getInstance().getAreaOnFloor(newStairs).getBounds2D();
+    assertTrue(answer, larger.getWidth() * larger.getHeight() > bounds.getWidth() * bounds.getHeight() + 100);
+    this.homeController.undo();
+    Rectangle2D undone = ModelManager.getInstance().getAreaOnFloor(newStairs).getBounds2D();
+    assertEquals(bounds.getWidth() * bounds.getHeight(), undone.getWidth() * undone.getHeight(), 1);
+
+    // With that opening every step has its headroom; with an opening of 40 x 40 cm, the steps under the floor are reported
+    String check = this.executor.execute(AssistantCommandParser.parse("{\"commands\":[{\"action\":\"check_home\"}]}").getCommands());
+    assertFalse(check, check.contains("[stair_headroom]"));
+    assertFalse(check, check.contains("[cutout_empty]"));
+    this.executor.execute(AssistantCommandParser.parse("{\"commands\":[{\"action\":\"set_cutout\",\"id\":\"" + id
+        + "\",\"rect\":{\"left\":20,\"right\":20,\"front\":20,\"back\":20}}]}").getCommands());
+    check = this.executor.execute(AssistantCommandParser.parse("{\"commands\":[{\"action\":\"check_home\"}]}").getCommands());
+    assertTrue(check, check.contains("warning [stair_headroom] " + id));
+    assertTrue(check, check.contains("has steps with less than 203.2 cm under the floor of R1 \"Upstairs hallway\" (Level 1)"));
+    assertTrue(check, check.contains("\"mode\":\"headroom\"} opens the floor over these steps"));
+    // An opening that stops under the floor cuts nothing
+    this.executor.execute(AssistantCommandParser.parse("{\"commands\":[{\"action\":\"set_cutout\",\"id\":\"" + id
+        + "\",\"top\":100}]}").getCommands());
+    check = this.executor.execute(AssistantCommandParser.parse("{\"commands\":[{\"action\":\"check_home\"}]}").getCommands());
+    assertTrue(check, check.contains("info [cutout_empty] " + id));
+  }
+
+  /**
    * The heights between which stairs cut, and what they cut, as the 3D view reads them.
    */
   @Test
@@ -251,6 +309,6 @@ public class AssistantCutOutCommandsTest {
     assertTrue(run("{\"action\":\"set_cutout\",\"id\":\"$\",\"rect\":{\"top\":3}}").contains("\"top\" isn't a key of \"rect\""));
     assertTrue(run("{\"action\":\"set_cutout\",\"id\":\"$\",\"rect\":{\"left\":-60}}").contains("the opening would be"));
     assertTrue(run("{\"action\":\"set_cutout\",\"id\":\"$\",\"points\":[[0,0],[10,0]]}").contains("3 points at least"));
-    assertTrue(run("{\"action\":\"set_cutout\",\"id\":\"$\",\"mode\":\"headroom\"}").contains("\"mode\" is footprint or none"));
+    assertTrue(run("{\"action\":\"set_cutout\",\"id\":\"$\",\"mode\":\"headroom\"}").contains("isn't a staircase made by add_stairs"));
   }
 }

@@ -121,7 +121,11 @@ public class HomeDiagnostics {
     /** A door is higher than the floors at both of its sides. */
     DOOR_ABOVE_FLOOR(false),
     /** A side of a room stops short of the face of the wall it runs along. */
-    ROOM_WALL_GAP(false);
+    ROOM_WALL_GAP(false),
+    /** Steps of stairs have too little height under a floor that their opening leaves closed. */
+    STAIR_HEADROOM(false),
+    /** The opening of a piece cuts no floor and no ceiling. */
+    CUTOUT_EMPTY(false);
 
     private final boolean fixable;
 
@@ -158,6 +162,7 @@ public class HomeDiagnostics {
         case UNNAMED_ROOM :
         case HEAVY_MODEL :
         case FLOOR_HIDDEN_OVER_ROOM :
+        case CUTOUT_EMPTY :
           return 0;
         default :
           return 1;
@@ -293,6 +298,7 @@ public class HomeDiagnostics {
     HomeCeilingGaps.check(home, furniture, walls, rooms, issues, counts);
     HomeVisibleDefects.check(home, furniture, walls, rooms, issues, counts);
     HomeStructureDefects.check(home, furniture, walls, rooms, issues, counts);
+    AssistantCutOutCommands.check(home, furniture, rooms, issues, counts);
     return issues;
   }
 

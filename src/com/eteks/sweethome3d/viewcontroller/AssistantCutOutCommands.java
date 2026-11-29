@@ -51,7 +51,9 @@ class AssistantCutOutCommands {
   private static final float MAX_EXTENT = 10;
 
   private static final List<String> SET_CUTOUT_KEYS = Arrays.asList("action", "id", "mode", "rect", "points", "plan_points",
-      "margins", "offset", "bottom", "top", "cuts");
+      "margins", "offset", "bottom", "top", "cuts", "headroom");
+  /** The headroom over the steps of stairs, in cm: 6 ft 8 in. */
+  static final float DEFAULT_HEADROOM = 203.2f;
   /** The properties read by the 3D view, where the opening of a piece starts and stops and what it cuts. */
   static final String CUT_OUT_BOTTOM_PROPERTY = "com.eteks.sweethome3d.cutOutBottom";
   static final String CUT_OUT_TOP_PROPERTY = "com.eteks.sweethome3d.cutOutTop";
@@ -87,7 +89,9 @@ class AssistantCutOutCommands {
         + "for a well longer or wider than the stairs; or \"points\":[[right,front],...] an outline in cm from the center, or "
         + "\"plan_points\":[[x,y],...] an outline in the coordinates of the plan, as the opening over the upper flight only. "
         + "\"margins\":{\"left\":N,...} grow each side of the outline, or shrink it when negative, and \"offset\":{\"right\":N,"
-        + "\"front\":N} moves it. \"mode\":\"footprint\" puts back the whole footprint, \"mode\":\"none\" stops the piece from "
+        + "\"front\":N} moves it. \"mode\":\"footprint\" puts back the whole footprint, \"mode\":\"headroom\" computes the opening of "
+        + "stairs made by add_stairs from their steps: the part where the floor above is less than \"headroom\":N cm (203.2) over "
+        + "a step; \"mode\":\"none\" stops the piece from "
         + "cutting anything. The outline turns, moves and stretches with the piece. \"bottom\":N and \"top\":N, in cm above "
         + "the bottom of the piece, limit the heights between which it cuts, which are its bottom and its top otherwise: a top "
         + "under the ceiling of a room open on two stories leaves that ceiling whole (null puts back the default); "
@@ -374,13 +378,21 @@ class AssistantCutOutCommands {
     String mode = command.getString("mode");
     mode = mode != null ? mode.trim().toLowerCase(Locale.ENGLISH) : null;
     int given = (command.has("rect") ? 1 : 0) + (command.has("points") ? 1 : 0) + (command.has("plan_points") ? 1 : 0);
-    if (mode != null && !Arrays.asList("footprint", "none", "custom").contains(mode)) {
-      throw new IOException("\"mode\" is footprint or none; \"rect\", \"points\" or \"plan_points\" give another outline");
-    } else if (given > 1 || given == 1 && ("none".equals(mode) || "footprint".equals(mode))) {
+    if (mode != null && !Arrays.asList("footprint", "none", "custom", "headroom").contains(mode)) {
+      throw new IOException("\"mode\" is footprint, headroom or none; \"rect\", \"points\" or \"plan_points\" give another outline");
+    } else if (given > 1 || given == 1 && ("none".equals(mode) || "footprint".equals(mode) || "headroom".equals(mode))) {
       throw new IOException("give one of \"rect\", \"points\", \"plan_points\" and \"mode\"");
     }
     List<float []> outline = new ArrayList<float []>();
-    if ("none".equals(mode)) {
+    String headroomDetail = null;
+    if ("headroom".equals(mode)) {
+      if (command.has("margins")) {
+        throw new IOException("\"margins\" grow a rectangle or the footprint, not the opening computed from the steps");
+      }
+      StringBuilder detail = new StringBuilder();
+      outline.addAll(getHeadroomOutline(piece, command.getDouble("headroom", DEFAULT_HEADROOM), detail));
+      headroomDetail = detail.toString();
+    } else if ("none".equals(mode)) {
       outline = null;
       if (command.has("margins") || command.has("offset")) {
         throw new IOException("\"margins\" and \"offset\" change an outline, and \"mode\":\"none\" has none");
@@ -504,7 +516,209 @@ class AssistantCutOutCommands {
     String id = this.executor.getId(piece);
     notes.add(newShape == null
         ? id + " \"" + piece.getName() + "\" cuts no floor and no ceiling anymore"
-        : id + " \"" + piece.getName() + "\" " + describeCutOut(piece));
+        : id + " \"" + piece.getName() + "\" " + describeCutOut(piece)
+            + (headroomDetail != null ? ". " + headroomDetail : ""));
     this.executor.warnUnknownKeys(command, SET_CUTOUT_KEYS);
+  }
+
+  /**
+   * Returns {the area in cm from the center of stairs made by <code>add_stairs</code> where the floor of
+   * the first level above their foot is less than <code>headroom</code> cm over their steps, that level,
+   * the height of the underside of its floor above the foot of the stairs}, or <code>null</code> if
+   * the steps of the piece aren't known or if no floor is over them.
+   */
+  static Object [] getHeadroomArea(Home home, HomePieceOfFurniture stairs, double headroom) {
+    String description = stairs.getProperty(AssistantGeneratedModel.STAIRS_FLIGHTS_PROPERTY);
+    if (description == null || description.indexOf('|') < 0) {
+      return null;
+    }
+    // The first floor over the foot of the stairs that they reach
+    float bottom = stairs.getGroundElevation();
+    float top = bottom + stairs.getHeight();
+    Level above = null;
+    for (Level level : home.getLevels()) {
+      if (level.isViewable() && level.getElevation() > bottom + 30 && level.getElevation() - level.getFloorThickness() <= top + 1
+          && (above == null || level.getElevation() < above.getElevation())) {
+        above = level;
+      }
+    }
+    if (above == null) {
+      return null;
+    }
+    // The height of the steps, from the foot of the stairs, over which the floor above is too low
+    double underside = above.getElevation() - above.getFloorThickness() - bottom;
+    double threshold = underside - headroom;
+    Area opening = new Area();
+    for (String text : description.substring(description.indexOf('|') + 1).split(";")) {
+      String [] values = text.split(",");
+      if (values.length < 8) {
+        continue;
+      }
+      float [] flight = new float [8];
+      try {
+        for (int i = 0; i < 8; i++) {
+          flight [i] = Float.parseFloat(values [i].trim());
+        }
+      } catch (NumberFormatException ex) {
+        continue;
+      }
+      float x1 = Math.min(flight [0], flight [2]);
+      float x2 = Math.max(flight [0], flight [2]);
+      float y1 = Math.min(flight [1], flight [3]);
+      float y2 = Math.max(flight [1], flight [3]);
+      if (flight [4] == 0 && flight [5] == 0) {
+        // A landing
+        if (flight [6] > threshold) {
+          opening.add(new Area(new java.awt.geom.Rectangle2D.Float(x1, y1, x2 - x1, y2 - y1)));
+        }
+        continue;
+      }
+      double low = Math.min(flight [6], flight [7]);
+      double high = Math.max(flight [6], flight [7]);
+      if (high <= threshold || high - low < 0.01) {
+        continue;
+      }
+      // The part of the flight from the first step that needs the opening up to its top
+      double start = Math.max(0, (threshold - flight [6]) / (flight [7] - flight [6]));
+      if (flight [4] > 0) {
+        x1 += (x2 - x1) * start;
+      } else if (flight [4] < 0) {
+        x2 -= (x2 - x1) * start;
+      } else if (flight [5] > 0) {
+        y1 += (y2 - y1) * start;
+      } else {
+        y2 -= (y2 - y1) * start;
+      }
+      opening.add(new Area(new java.awt.geom.Rectangle2D.Double(x1, y1, x2 - x1, y2 - y1)));
+    }
+    return new Object [] {opening, above, Double.valueOf(underside)};
+  }
+
+  /**
+   * Reports the stairs made by <code>add_stairs</code> whose steps have less than {@value #DEFAULT_HEADROOM} cm
+   * under a floor that their opening leaves closed, and the pieces whose opening cuts nothing.
+   */
+  static void check(Home home, List<HomePieceOfFurniture> furniture, List<Room> rooms,
+                    List<HomeDiagnostics.Issue> issues, int [] counts) {
+    for (int index = 0; index < furniture.size(); index++) {
+      HomePieceOfFurniture piece = furniture.get(index);
+      String shape = piece.getStaircaseCutOutShape();
+      if (shape == null || "false".equalsIgnoreCase(shape) || !piece.isVisible() || piece instanceof HomeFurnitureGroup
+          || piece.getLevel() != null && !piece.getLevel().isViewable()) {
+        continue;
+      }
+      String label = HomeDefects.name(HomeDefects.id(piece, "F", index), piece.getName());
+      float [][] outline = getPlanOutline(piece);
+      if (outline == null) {
+        continue;
+      }
+      Area opening = HomeDefects.getArea(outline);
+      float [] elevations = getElevations(piece);
+      String parts = piece.getProperty(CUT_OUT_PARTS_PROPERTY);
+      // What it opens, and whether a room is over it at all
+      boolean cuts = false;
+      boolean roomAbove = false;
+      for (Room room : rooms) {
+        Level level = room.getLevel();
+        if (level == null || !level.isViewable() || room.getPointCount() < 3
+            || !HomeDefects.getArea(room.getPoints()).getBounds2D().intersects(HomeDefects.getArea(piece.getPoints()).getBounds2D())) {
+          continue;
+        }
+        roomAbove |= level.getElevation() > piece.getGroundElevation() + 30;
+        Area common = HomeDefects.getArea(room.getPoints());
+        common.intersect(opening);
+        if (HomeDefects.getSurface(common) < 100) {
+          continue;
+        }
+        cuts |= room.isFloorVisible() && (parts == null || parts.indexOf("floor") >= 0)
+            && elevations [0] < level.getElevation() && elevations [1] >= level.getElevation() - level.getFloorThickness();
+        cuts |= room.isCeilingVisible() && (parts == null || parts.indexOf("ceiling") >= 0)
+            && elevations [0] < level.getElevation() + level.getHeight() && elevations [1] >= level.getElevation() + level.getHeight();
+      }
+      // A few steps never reach a floor
+      if (!cuts && roomAbove && piece.getHeight() >= 150) {
+        HomeDiagnostics.add(issues, counts, new HomeDiagnostics.Issue(HomeDiagnostics.Type.CUTOUT_EMPTY, label
+            + " has an opening that cuts no floor and no ceiling, between " + format(elevations [0]) + " and "
+            + format(elevations [1]) + " cm: rooms are over it and stay closed. set_cutout changes its outline and its heights",
+            piece, null));
+      }
+      Object [] needed = getHeadroomArea(home, piece, DEFAULT_HEADROOM);
+      if (needed == null) {
+        continue;
+      }
+      // The steps that need an opening, in the plan, where the opening of the stairs leaves a floor over them
+      Level above = (Level)needed [1];
+      java.awt.geom.AffineTransform toPlan = java.awt.geom.AffineTransform.getTranslateInstance(piece.getX(), piece.getY());
+      toPlan.rotate(piece.getAngle());
+      Area low = ((Area)needed [0]).createTransformedArea(toPlan);
+      if (elevations [0] < above.getElevation() && elevations [1] >= above.getElevation() - above.getFloorThickness()
+          && (parts == null || parts.indexOf("floor") >= 0)) {
+        low.subtract(opening);
+      }
+      Area floors = new Area();
+      Room over = null;
+      for (Room room : rooms) {
+        if (room.getLevel() == above && room.isFloorVisible() && room.getPointCount() >= 3
+            && !HomeCeilingGaps.isCeilingOnly(room)) {
+          Area floor = HomeDefects.getArea(room.getPoints());
+          floor.intersect(low);
+          if (!floor.isEmpty()) {
+            floors.add(floor);
+            over = over == null ? room : over;
+          }
+        }
+      }
+      double surface = HomeDefects.getSurface(floors);
+      if (surface >= 500 && over != null) {
+        java.awt.geom.Rectangle2D bounds = floors.getBounds2D();
+        HomeDiagnostics.add(issues, counts, new HomeDiagnostics.Issue(HomeDiagnostics.Type.STAIR_HEADROOM, label + " has steps with less than "
+            + format(DEFAULT_HEADROOM) + " cm under the floor of " + HomeDefects.name(HomeDefects.id(over, "R", rooms.indexOf(over)), over.getName())
+            + " (" + above.getName() + "), over " + HomeDefects.format(Math.round(surface / 100.) / 100.) + " m2 at x "
+            + Math.round(bounds.getMinX()) + "-" + Math.round(bounds.getMaxX()) + ", y " + Math.round(bounds.getMinY()) + "-"
+            + Math.round(bounds.getMaxY()) + ": the opening of the stairs doesn't reach there. {\"action\":\"set_cutout\",\"id\":\""
+            + HomeDefects.id(piece, "F", index) + "\",\"mode\":\"headroom\"} opens the floor over these steps", piece, over));
+      }
+    }
+  }
+
+  /**
+   * Returns the outline, in cm from the center of stairs made by <code>add_stairs</code>, of the part
+   * of their flights and landings where the floor of the level above is less than <code>headroom</code>
+   * cm over the steps.
+   * @param detail filled with what was computed
+   */
+  private List<float []> getHeadroomOutline(HomePieceOfFurniture stairs, double headroom, StringBuilder detail) throws IOException {
+    if (!(headroom >= 100 && headroom <= 400)) {
+      throw new IOException("\"headroom\" is the height in cm kept free over the steps, from 100 to 400 (203.2 by default, 6 ft 8 in)");
+    }
+    String description = stairs.getProperty(AssistantGeneratedModel.STAIRS_FLIGHTS_PROPERTY);
+    if (description == null || description.indexOf('|') < 0) {
+      throw new IOException(this.executor.getId(stairs) + " isn't a staircase made by add_stairs, whose steps are known: "
+          + "give its opening with \"rect\", \"points\" or \"plan_points\"");
+    }
+    Object [] needed = getHeadroomArea(this.home, stairs, headroom);
+    if (needed == null) {
+      throw new IOException("no level has its floor between the foot and the top of " + this.executor.getId(stairs));
+    }
+    Area opening = (Area)needed [0];
+    Level above = (Level)needed [1];
+    double underside = ((Double)needed [2]).doubleValue();
+    double threshold = underside - headroom;
+    List<float [][]> outlines = HomeCeilingGaps.getOutlines(opening);
+    if (outlines.isEmpty()) {
+      throw new IOException("every step of " + this.executor.getId(stairs) + " has " + format(headroom)
+          + " cm under the floor of " + above.getName() + ": they need no opening (\"mode\":\"none\" removes it)");
+    } else if (outlines.size() > 1) {
+      throw new IOException("the steps that need an opening are in " + outlines.size() + " parts: give its outline with \"points\"");
+    }
+    detail.append("The opening leaves ").append(format(headroom)).append(" cm over each step under the floor of ")
+        .append(above.getName()).append(", whose underside is ").append(format(underside))
+        .append(" cm above the foot of the stairs: it starts at the step ").append(format(Math.max(0, threshold)))
+        .append(" cm high. It is kept as an outline that set_cutout changes");
+    List<float []> outline = new ArrayList<float []>();
+    for (float [] point : outlines.get(0)) {
+      outline.add(new float [] {point [0], point [1]});
+    }
+    return outline;
   }
 }
