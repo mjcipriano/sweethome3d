@@ -51,7 +51,10 @@ class AssistantStateCommands {
   private static final List<String> SET_STATE_KEYS = Arrays.asList("action", "id", "ids", "names", "where", "target", "state");
   private static final List<String> ADD_STATE_KEYS = Arrays.asList("action", "id", "name", "state", "model", "path", "hinges", "rails",
       "size", "anchor", "current_name", "switch", "front", "length", "width", "depth", "height", "materials",
-      "target_triangles", "triangle_budget", "keep_helpers");
+      "target_triangles", "triangle_budget", "keep_helpers", "offset", "angle", "elevation", "x", "y", "position",
+      "absolute", "from_current");
+  private static final List<String> MODIFY_STATE_KEYS = Arrays.asList("action", "id", "name", "state", "anchor", "offset", "angle",
+      "elevation", "x", "y", "position", "absolute", "reference");
   private static final List<String> REMOVE_STATE_KEYS = Arrays.asList("action", "id", "state", "name");
   private static final List<String> RENAME_STATE_KEYS = Arrays.asList("action", "id", "state", "name", "new_name");
   private static final List<String> SET_JOINTS_KEYS = Arrays.asList("action", "id", "ids", "names", "where", "target", "hinges", "rails",
@@ -79,6 +82,8 @@ class AssistantStateCommands {
         addState(command, tally, notes);
       } else if ("remove_state".equals(action) || "delete_state".equals(action)) {
         removeState(command, tally, notes);
+      } else if ("modify_state".equals(action)) {
+        modifyState(command, tally, notes);
       } else if ("rename_state".equals(action)) {
         renameState(command, tally, notes);
       } else if ("set_joints".equals(action) || "set_hinges".equals(action)) {
@@ -106,13 +111,27 @@ class AssistantStateCommands {
         + "rails in cm, the other joints staying as they are (see set_joints). With neither, the state is a copy of what the piece "
         + "shows; with \"switch\":true too, the piece is then in this new state and the state it was in keeps the shape it had "
         + "when the piece entered it, which keeps under a name a piece posed by hand. \"anchor\":\"back|front|left|right|center\" is the side of the piece that stays in place when the piece takes "
-        + "this state: a recliner against a wall grows toward its front with \"back\". The shape the piece had becomes its first "
+        + "this state: a recliner against a wall grows toward its front with \"back\"; \"back,top\" keeps the top of the piece at "
+        + "its height too (\"top\", \"middle\" or \"bottom\", the default), for a piece hung from the ceiling. A state may also put "
+        + "the piece elsewhere: \"offset\":{\"right\":N,\"front\":N,\"up\":N} in cm (or left, back, down) from the place of reference "
+        + "of the piece, which is its place in its first state, in the directions of the piece itself, and \"angle\":N degrees added "
+        + "to its angle. Such a state is relative: the piece moved, turned or raised in any state is moved the same in the others. "
+        + "\"position\":\"absolute\" with \"x\", \"y\", \"angle\", \"elevation\" (by default where the piece is) is a fixed place that "
+        + "doesn't follow the piece, as a folding table put away in a closet; \"elevation\":N alone or \"absolute\":[\"elevation\"] "
+        + "fixes only the elevation. The anchor applies first, then the offset. \"from_current\":true keeps what the piece shows and "
+        + "where it is now as the new state, which it is in then: move a piece by hand, then name where it is, and the state it was "
+        + "in is back where the piece entered it. The shape the piece had becomes its first "
         + "state, named \"default\" or \"current_name\". \"switch\":true puts the piece in the new state. The states are saved "
         + "with the home, and a program that doesn't know them shows the piece in the state it was saved in)\n"
         + "  {\"action\":\"set_state\",\"ids\":[\"F1\"],\"state\":\"reclined\"}  "
         + "(puts pieces in one of their states, in one undo step: the id, the name, the tags, the level and the angle of a piece "
-        + "don't change. The answer gives the new size and the corners of each piece. A group puts in that state its pieces "
+        + "don't change, but the angle in a state that turns the piece. The answer gives the new size and the corners of each "
+        + "piece, and its elevation when its states move it. A group puts in that state its pieces "
         + "that have it. What was changed in a piece since it entered its state, as its size or its materials, stays in that state)\n"
+        + "  {\"action\":\"modify_state\",\"id\":\"F1\",\"state\":\"raised\",\"offset\":{\"up\":71.1}}  "
+        + "(changes where a state puts the piece, with the keys \"offset\", \"angle\", \"elevation\", \"x\", \"y\", \"position\", "
+        + "\"absolute\" and \"anchor\" of add_state; a piece in this state moves with it. \"reference\":true makes the place of "
+        + "this state the place of reference: the other states are told from it and nothing moves)\n"
         + "  {\"action\":\"rename_state\",\"id\":\"F1\",\"state\":\"default\",\"new_name\":\"closed\"}  "
         + "{\"action\":\"remove_state\",\"id\":\"F1\",\"state\":\"reclined\"}  "
         + "(removing the state a piece is in leaves the piece as it is, in the first of its other states; "
@@ -191,7 +210,225 @@ class AssistantStateCommands {
     for (float [] point : piece.getPoints()) {
       text.append(" [").append(format(point [0])).append(",").append(format(point [1])).append("]");
     }
+    for (String name : HomeFurnitureStates.getStateNames(piece)) {
+      HomeFurnitureStates.State state = HomeFurnitureStates.getStoredState(piece, name);
+      if (state != null && state.hasPosition()) {
+        // A piece that its states move tells where it is in height too
+        text.append(", elevation ").append(format(piece.getElevation())).append(" cm, its bottom ")
+            .append(format(piece.getGroundElevation())).append(" and its top ")
+            .append(format(piece.getGroundElevation() + piece.getHeight())).append(" cm above the ground, angle ")
+            .append(format(Math.toDegrees(piece.getAngle()))).append(" degrees");
+        break;
+      }
+    }
     return text.toString();
+  }
+
+  // ---- Position of a state ----
+
+  private static float getNumber(Map<?, ?> map, String key, String oppositeKey) throws IOException {
+    float value = 0;
+    for (int i = 0; i < 2; i++) {
+      Object number = map.get(i == 0 ? key : oppositeKey);
+      if (number != null) {
+        if (!(number instanceof Number) || Math.abs(((Number)number).doubleValue()) > 1E5) {
+          throw new IOException("\"offset\" is {\"right\":N,\"front\":N,\"up\":N} in cm (or left, back and down)");
+        }
+        value += i == 0 ? ((Number)number).floatValue() : -((Number)number).floatValue();
+      }
+    }
+    return value;
+  }
+
+  /**
+   * Reads the anchors and the position that a command gives to a state.
+   * @param position the anchors and the position that the state has, changed by the keys of the command
+   * @return what was understood, or an empty text if the command gives nothing of this
+   */
+  private String readPosition(AssistantCommand command, HomePieceOfFurniture piece,
+                              HomeFurnitureStates.State position) throws IOException {
+    List<String> details = new ArrayList<String>();
+    String anchor = command.getString("anchor");
+    if (anchor != null) {
+      String [] anchors = HomeFurnitureStates.parseAnchors(anchor);
+      if (anchors == null) {
+        throw new IOException("\"anchor\" is one of " + HomeFurnitureStates.ANCHORS + ", one of "
+            + HomeFurnitureStates.VERTICAL_ANCHORS + ", or both as \"back,top\"");
+      }
+      position.anchor = anchors [0];
+      position.verticalAnchor = "bottom".equals(anchors [1]) ? null : anchors [1];
+      details.add("its " + (anchors [0] != null ? anchors [0] : "")
+          + (anchors [0] != null && anchors [1] != null ? " and its " : "") + (anchors [1] != null ? anchors [1] : "")
+          + " kept in place");
+    }
+    List<String> absolute = new ArrayList<String>();
+    for (String group : command.getStringList("absolute")) {
+      group = group.trim().toLowerCase(Locale.ENGLISH);
+      if ("elevation".equals(group) || "place".equals(group)) {
+        absolute.add(group);
+      } else {
+        throw new IOException("\"absolute\" lists \"place\" (x, y and angle) and / or \"elevation\"");
+      }
+    }
+    String mode = command.getString("position");
+    if (mode != null) {
+      mode = mode.trim().toLowerCase(Locale.ENGLISH);
+      if ("absolute".equals(mode) || "fixed".equals(mode)) {
+        absolute = Arrays.asList("place", "elevation");
+      } else if (!"relative".equals(mode)) {
+        throw new IOException("\"position\" is relative or absolute");
+      } else if (!absolute.isEmpty()) {
+        throw new IOException("give \"position\":\"relative\" or \"absolute\":[...], not both");
+      } else {
+        position.fixedPlace = false;
+        position.fixedElevation = false;
+      }
+    }
+    Object offset = command.getParameters().get("offset");
+    boolean up = false;
+    if (offset != null) {
+      if (!(offset instanceof Map)) {
+        throw new IOException("\"offset\" is {\"right\":N,\"front\":N,\"up\":N} in cm (or left, back and down)");
+      }
+      Map<?, ?> map = (Map<?, ?>)offset;
+      for (Object key : map.keySet()) {
+        if (!Arrays.asList("right", "left", "front", "back", "up", "down").contains(String.valueOf(key))) {
+          throw new IOException("\"offset\" is {\"right\":N,\"front\":N,\"up\":N} in cm (or left, back and down): \""
+              + key + "\" isn't one of its keys");
+        }
+      }
+      up = map.get("up") != null || map.get("down") != null;
+      position.move = new float [] {getNumber(map, "right", "left"), getNumber(map, "front", "back"), getNumber(map, "up", "down")};
+    }
+    double elevation = command.getDouble("elevation", Double.NaN);
+    double x = command.getDouble("x", Double.NaN);
+    double y = command.getDouble("y", Double.NaN);
+    double angle = command.getDouble("angle", Double.NaN);
+    if (!AssistantCommandExecutor.coordinateSane(x) || !AssistantCommandExecutor.coordinateSane(y)
+        || !AssistantCommandExecutor.coordinateSane(elevation) || !Double.isNaN(angle) && Math.abs(angle) > 3600) {
+      throw new IOException("out-of-range values");
+    }
+    if (!Double.isNaN(elevation) && !absolute.contains("elevation")) {
+      if (up) {
+        throw new IOException("\"offset\":{\"up\":N} moves the piece from its place of reference and \"elevation\" puts it "
+            + "at a fixed elevation: give one of them, or \"absolute\":[\"elevation\"] for the elevation to win");
+      }
+      absolute = new ArrayList<String>(absolute);
+      absolute.add("elevation");
+    }
+    if ((!Double.isNaN(x) || !Double.isNaN(y)) && !absolute.contains("place")) {
+      throw new IOException("\"x\" and \"y\" are the fixed place of a state with \"position\":\"absolute\" or "
+          + "\"absolute\":[\"place\"]; \"offset\" moves a state from the place of reference of the piece");
+    }
+    if (absolute.contains("place")) {
+      if (position.move != null && (position.move [0] != 0 || position.move [1] != 0)) {
+        throw new IOException("a state with a fixed place has no \"offset\" to the right or to the front");
+      }
+      float [] oldPlace = position.fixedPlace ? position.place : null;
+      position.fixedPlace = true;
+      position.place = new float [] {
+          !Double.isNaN(x) ? (float)x : oldPlace != null ? oldPlace [0] : piece.getX(),
+          !Double.isNaN(y) ? (float)y : oldPlace != null ? oldPlace [1] : piece.getY(),
+          !Double.isNaN(angle) ? (float)angle : oldPlace != null ? oldPlace [2] : (float)Math.toDegrees(piece.getAngle())};
+      position.turn = 0;
+      details.add("at the fixed place " + format(position.place [0]) + "," + format(position.place [1]) + ", angle "
+          + format(position.place [2]) + " degrees");
+    } else if (!Double.isNaN(angle)) {
+      position.turn = (float)angle;
+      details.add("turned by " + format(angle) + " degrees");
+    }
+    if (absolute.contains("elevation")) {
+      Float oldElevation = position.fixedElevation ? position.elevation : null;
+      position.fixedElevation = true;
+      position.elevation = Float.valueOf(!Double.isNaN(elevation) ? (float)elevation
+          : oldElevation != null ? oldElevation.floatValue() : piece.getElevation());
+      if (position.move != null) {
+        position.move [2] = 0;
+      }
+      details.add("at the fixed elevation " + format(position.elevation.floatValue()) + " cm"
+          + (up ? " (\"up\" was ignored)" : ""));
+    }
+    if (position.move != null && (position.move [0] != 0 || position.move [1] != 0 || position.move [2] != 0)) {
+      details.add("moved from the place of reference of the piece by " + describeMove(position.move));
+    } else if (offset != null && !absolute.contains("place")) {
+      details.add("at the place of reference of the piece");
+    }
+    return details.toString().replace("[", "").replace("]", "");
+  }
+
+  private static String describeMove(float [] move) {
+    List<String> parts = new ArrayList<String>();
+    if (move [0] != 0) {
+      parts.add(format(Math.abs(move [0])) + " cm to its " + (move [0] > 0 ? "right" : "left"));
+    }
+    if (move [1] != 0) {
+      parts.add(format(Math.abs(move [1])) + " cm to its " + (move [1] > 0 ? "front" : "back"));
+    }
+    if (move [2] != 0) {
+      parts.add(format(Math.abs(move [2])) + " cm " + (move [2] > 0 ? "up" : "down"));
+    }
+    return parts.toString().replace("[", "").replace("]", "");
+  }
+
+  /**
+   * Returns where a state puts a piece, or an empty text for a state at the place of reference.
+   */
+  static String describePosition(HomeFurnitureStates.State state) {
+    List<String> parts = new ArrayList<String>();
+    if (state.move != null && (state.move [0] != 0 || state.move [1] != 0 || state.move [2] != 0)) {
+      parts.add(describeMove(state.move) + " (relative)");
+    }
+    if (state.turn != 0) {
+      parts.add("turned by " + format(state.turn) + " degrees");
+    }
+    if (state.fixedPlace) {
+      parts.add("fixed place " + format(state.place [0]) + "," + format(state.place [1]) + ", angle " + format(state.place [2]));
+    }
+    if (state.fixedElevation) {
+      parts.add("fixed elevation " + format(state.elevation.floatValue()) + " cm");
+    }
+    return parts.toString().replace("[", "").replace("]", "");
+  }
+
+  private void modifyState(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
+    HomePieceOfFurniture piece = getPiece(command);
+    String name = command.getString("state") != null ? command.getString("state") : command.getString("name");
+    String state = HomeFurnitureStates.findState(piece, name);
+    if (state == null) {
+      throw new IOException(describe(piece) + " has no state \"" + name + "\"; its states: " + HomeFurnitureStates.getStateNames(piece));
+    }
+    HomeFurnitureStates.State stored = HomeFurnitureStates.getStoredState(piece, state);
+    if (stored == null) {
+      throw new IOException("the state \"" + state + "\" of " + describe(piece) + " is incomplete");
+    }
+    boolean current = state.equals(HomeFurnitureStates.getCurrentState(piece));
+    if (current && stored.fixedPlace) {
+      stored.place = new float [] {piece.getX(), piece.getY(), (float)Math.toDegrees(piece.getAngle())};
+    }
+    if (current && stored.fixedElevation) {
+      stored.elevation = Float.valueOf(piece.getElevation());
+    }
+    Object [] before = HomeFurnitureStates.snapshot(piece);
+    String detail = readPosition(command, piece, stored);
+    boolean reference = command.getBoolean("reference", false);
+    if (detail.length() == 0 && !reference) {
+      throw new IOException("give what changes in the state: \"offset\", \"angle\", \"elevation\", \"anchor\", "
+          + "\"position\", \"absolute\" or \"reference\":true");
+    }
+    if (detail.length() > 0) {
+      HomeFurnitureStates.setPosition(piece, state, stored);
+    }
+    if (reference && !HomeFurnitureStates.setReference(piece, state)) {
+      throw new IOException("a state with a fixed place can't be the place of reference of the piece");
+    }
+    post("Furniture state", new ArrayList<HomePieceOfFurniture>(Arrays.asList(piece)),
+        new ArrayList<Object []>(Arrays.<Object []>asList(before)));
+    tally [4]++;
+    notes.add("Changed the state \"" + state + "\" of " + describe(piece) + (detail.length() > 0 ? ": " + detail : "")
+        + (reference ? ". Its place is now the place of reference of the piece: the other states are told from it, and none moved" : "")
+        + (current && detail.length() > 0 ? ". The piece is in this state: " + describeShape(piece) : "")
+        + ". " + describeStates(piece));
+    this.executor.warnUnknownKeys(command, MODIFY_STATE_KEYS);
   }
 
   // ---- set_state ----
@@ -273,12 +510,9 @@ class AssistantStateCommands {
     }
     name = name.trim();
     String anchor = command.getString("anchor");
-    if (anchor != null) {
-      anchor = anchor.trim().toLowerCase(Locale.ENGLISH);
-      if (!HomeFurnitureStates.ANCHORS.contains(anchor)) {
-        throw new IOException("\"anchor\" is one of " + HomeFurnitureStates.ANCHORS);
-      }
-    }
+    HomeFurnitureStates.State position = new HomeFurnitureStates.State();
+    String positionDetail = readPosition(command, piece, position);
+    boolean fromCurrent = command.getBoolean("from_current", false);
     String modelPath = command.getString("model") != null ? command.getString("model") : command.getString("path");
     boolean pose = command.has("hinges") || command.has("rails");
     if (pose && modelPath != null) {
@@ -312,17 +546,46 @@ class AssistantStateCommands {
       state.depth = size [1];
       state.height = size [2];
     }
-    state.anchor = anchor;
+    state.copyPosition(position);
     Object [] before = HomeFurnitureStates.snapshot(piece);
     String currentName = command.getString("current_name") != null ? command.getString("current_name").trim() : null;
     if (currentName != null && !HomeFurnitureStates.isValidName(currentName)) {
       throw new IOException("\"current_name\" is made of letters, digits, _ and -, 40 at most");
     }
     boolean replaced = HomeFurnitureStates.findState(piece, name) != null;
-    if (modelPath == null && !pose && command.getBoolean("switch", false)) {
+    if (fromCurrent) {
+      // The shape shown and the place of the piece get a name of their own
+      if (modelPath != null || pose || size != null || anchor != null || command.has("offset") || command.has("angle")
+          || command.has("elevation") || command.has("x") || command.has("y")) {
+        throw new IOException("\"from_current\":true keeps what the piece shows and where it is: only \"position\" "
+            + "and \"absolute\" go with it");
+      }
+      float [] entered = HomeFurnitureStates.getEnteredPlace(piece);
+      String left = hadStates ? HomeFurnitureStates.getCurrentState(piece) : null;
+      boolean known = HomeFurnitureStates.savePlaceAsState(piece, name, position.fixedPlace, position.fixedElevation);
+      post("Furniture state", new ArrayList<HomePieceOfFurniture>(Arrays.asList(piece)),
+          new ArrayList<Object []>(Arrays.<Object []>asList(before)));
+      tally [4]++;
+      String current = HomeFurnitureStates.getCurrentState(piece);
+      HomeFurnitureStates.State stored = HomeFurnitureStates.getStoredState(piece, current);
+      String place = stored != null ? describePosition(stored) : "";
+      notes.add("Kept what " + describe(piece) + " shows and where it is as its state \"" + current + "\", which it is in now"
+          + (place.length() > 0 ? ": " + place : left != null ? ": at the same place as its state \"" + left + "\"" : "")
+          + (left != null && known && entered != null
+              ? ". Its state \"" + left + "\" is where the piece entered it, at " + format(entered [0]) + "," + format(entered [1])
+                + ", elevation " + format(entered [3]) + " cm"
+              : left != null && !known
+                  ? ". Where the piece entered its state \"" + left + "\" isn't known, so the two states are at the same place: "
+                    + "modify_state with \"offset\" moves one of them"
+                  : "")
+          + ". Its states: " + HomeFurnitureStates.getStateNames(piece));
+      this.executor.warnUnknownKeys(command, ADD_STATE_KEYS);
+      return;
+    }
+    if (modelPath == null && !pose && command.getBoolean("switch", false) && positionDetail.length() == 0) {
       // The shape shown gets a name of its own: the state the piece was in keeps the shape it had
-      if (size != null || anchor != null) {
-        throw new IOException("\"size\" and \"anchor\" belong to a state made of \"model\" or \"hinges\"");
+      if (size != null) {
+        throw new IOException("\"size\" belongs to a state made of \"model\" or \"hinges\"");
       }
       HomeFurnitureStates.saveShownAsState(piece, name);
       post("Furniture state", new ArrayList<HomePieceOfFurniture>(Arrays.asList(piece)),
@@ -351,7 +614,7 @@ class AssistantStateCommands {
     notes.add((replaced ? "Replaced the state \"" : "Added the state \"") + HomeFurnitureStates.findState(piece, name) + "\" of "
         + describe(piece) + ": " + detail
         + (stored != null && !entered ? ", " + format(stored.width) + " x " + format(stored.depth) + " x " + format(stored.height) + " cm" : "")
-        + (anchor != null ? ", its " + anchor + " kept in place" : "")
+        + (positionDetail.length() > 0 ? ", " + positionDetail : "")
         + (hadStates ? "" : ". The shape it had is its state \"" + (entered ? getOtherState(piece, name) : HomeFurnitureStates.getCurrentState(piece)) + "\"")
         + ". Its states: " + HomeFurnitureStates.getStateNames(piece) + ", current \"" + HomeFurnitureStates.getCurrentState(piece) + "\""
         + (entered ? ", " + describeShape(piece) : " (set_state puts the piece in a state)"));
@@ -798,12 +1061,20 @@ class AssistantStateCommands {
     List<String> names = HomeFurnitureStates.getStateNames(piece);
     if (!names.isEmpty()) {
       String current = HomeFurnitureStates.getCurrentState(piece);
+      // Where each state puts the piece is told once one of them moves it
+      boolean moving = false;
+      for (String name : names) {
+        HomeFurnitureStates.State state = HomeFurnitureStates.getStoredState(piece, name);
+        moving |= state != null && state.hasPosition();
+      }
       text.append("states: ");
       for (int i = 0; i < names.size(); i++) {
         String name = names.get(i);
         text.append(i > 0 ? ", " : "").append(name);
         if (name.equals(current)) {
-          text.append(" (current)");
+          HomeFurnitureStates.State state = HomeFurnitureStates.getStoredState(piece, name);
+          String position = state != null ? describePosition(state) : "";
+          text.append(" (current").append(position.length() > 0 ? ", " + position : "").append(")");
         } else {
           HomeFurnitureStates.State state = HomeFurnitureStates.getStoredState(piece, name);
           if (state == null) {
@@ -812,7 +1083,19 @@ class AssistantStateCommands {
             text.append(" (").append(HomeFurnitureStates.KIND_MODEL.equals(state.kind) && !state.model.equals(piece.getModel())
                     ? "another model, " : "a pose, ")
                 .append(format(state.width)).append(" x ").append(format(state.depth)).append(" x ").append(format(state.height))
-                .append(" cm").append(state.anchor != null ? ", " + state.anchor + " kept in place" : "").append(")");
+                .append(" cm").append(state.anchor != null ? ", " + state.anchor + " kept in place" : "")
+                .append(state.verticalAnchor != null ? ", " + state.verticalAnchor + " kept at its height" : "");
+            if (moving) {
+              String position = describePosition(state);
+              HomePieceOfFurniture moved = HomeFurnitureStates.getPieceInState(piece, name);
+              text.append(position.length() > 0 ? ", " + position : "");
+              if (moved != null) {
+                text.append(" - there at ").append(format(moved.getX())).append(",").append(format(moved.getY()))
+                    .append(", elevation ").append(format(moved.getElevation())).append(" cm")
+                    .append(moved.getAngle() != piece.getAngle() ? ", angle " + format(Math.toDegrees(moved.getAngle())) : "");
+              }
+            }
+            text.append(")");
           }
         }
       }
@@ -871,13 +1154,10 @@ class AssistantStateCommands {
           continue;
         }
         stateCount++;
-        HomePieceOfFurniture copy = piece.clone();
-        HomeFurnitureStates.State previous = HomeFurnitureStates.capture(piece, shown != null ? shown.kind : state.kind);
-        if (shown != null) {
-          previous.anchor = shown.anchor;
-          previous.offset = shown.offset;
+        HomePieceOfFurniture copy = HomeFurnitureStates.getPieceInState(piece, name);
+        if (copy == null) {
+          continue;
         }
-        HomeFurnitureStates.applyState(copy, state, previous);
         Area area = getArea(copy.getPoints());
         double surface = Math.max(1, copy.getWidth() * copy.getDepth());
         float bottom = copy.getGroundElevation();

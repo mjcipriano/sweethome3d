@@ -860,9 +860,8 @@ class AssistantStructureCommands {
       if (value != null && !HomeItemIds.ID_PROPERTY.equals(name) && !HomeItemTags.TAGS_PROPERTY.equals(name)
           && !AssistantCommandExecutor.CREATED_BY_PROPERTY.equals(name)
           // The states of a piece are told in words
-          && !HomeFurnitureStates.STATES_PROPERTY.equals(name) && !HomeFurnitureStates.STATE_PROPERTY.equals(name)
-          && !name.startsWith(HomeFurnitureStates.STATE_PROPERTY + ".") && !AssistantStateCommands.JOINT_NAMES_PROPERTY.equals(name)
-          && !HomeFurnitureStates.SHOWN_OFFSET_PROPERTY.equals(name)) {
+          && !HomeFurnitureStates.isStateProperty(name) && !AssistantStateCommands.JOINT_NAMES_PROPERTY.equals(name)
+) {
         text.append(text.length() == 0 ? ", properties: " : ", ").append(name).append('=')
             .append(value.length() > 60 ? value.substring(0, 60) + "..." : value);
       }
