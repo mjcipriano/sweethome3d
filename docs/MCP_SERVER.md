@@ -311,6 +311,14 @@ when you walk through the home in 3D. Each one names its items by id.
 | `wall_below_ceiling` | warning | A straight wall between two rooms of its level that stops 2 to 60 cm under their ceilings: the rooms are open to each other over it. Also the wall of one room whose top slopes down under its ceiling. Not reported: a wall more than 60 cm under the ceiling (a low wall), a partition inside one room, a wall of a room outdoors or of a room higher than its level (see `open_two_story_room`) | Yes: the wall is raised to the lower ceiling |
 | `floor_underside_visible` | warning | A part of a room higher than its level (0.05 m2 or more) lies under the floor of a room of a level above: the underside of that floor shows there in place of the ceiling of the tall room | No: take that part out of one of the two rooms |
 | `plant_in_room` | warning | The crown of a tree or a shrub that stands outdoors (about a third of its width around its trunk) comes 0.2 m2 or more into a room indoors, at the heights of that room | No: move it or make it narrower |
+| `wall_end_unjoined` | warning | The free end of a straight wall stops 0.5 to 12 cm short of the side of the wall it runs to: the face of its end and the gap show | Yes: the wall is lengthened into that wall |
+| `stale_join` | warning | An end of a wall is joined to a wall more than 1 cm from it, so the corner drawn between them is wrong. Two walls joined to each other are reported once | Yes: the join is dropped |
+| `wall_top_in_floor` | warning | The top of a level wall is between 0.5 cm under and 3 cm above the floor of a room of another level, over 300 cm2 or more where no wall of that level stands on it: it shows as a stripe across the floor | Yes: the wall is lowered 1 cm under the floor |
+| `floor_hidden_over_room` | info | A room hides its floor over 1 m2 or more of rooms of a level below whose ceiling is under it: those rooms show from it. Not over a room open on two stories | No: show the floor |
+| `furniture_through_ceiling` | warning | A piece of a level hangs 2 to 60 cm under the ceiling of a room of a level below, over 200 cm2 or more of it, as a chimney box. A piece tagged `roof` counts when 40 % of its box is over the room | No: raise it |
+| `under_floor_outdoors` | warning | A piece that isn't part of the structure stands under the floor of a deck or a porch and comes through it | No: put it on that floor |
+| `railing_unsupported` | warning | A third or more of a railing built by `add_railing` stands over no floor, wall top nor piece top at the height of its foot (stair railings aren't checked) | No: bring the floor up to it |
+| `door_above_floor` | warning | The bottom of a door is more than 5 cm above the floors, the slabs and the ground at both of its sides | No: lower it |
 | `ceiling_above_roof` | warning | The ceiling of a room, or a slab used as a ceiling, passes the roof that covers it: it shows from outside | No |
 | `roof_at_ceiling` | info | A roof within 3 cm of a ceiling over a quarter of it or more: they show through each other | No |
 | `wall_outside_finish_indoors` | warning | A side of a wall that faces a room indoors has an outside material | No |
@@ -651,6 +659,14 @@ part, and the point of the home it shows:
 [400,250]: W1 wall, its right side (color #3355AA), at x 590, y 8, elevation 57 cm, 6.28 m from the camera
 [400,30]: R1 room "Living", its ceiling, at x 312, y 193, elevation 250 cm, 2.99 m from the camera
 ```
+
+A face that is drawn from one side only and is seen from its other side, as
+a ceiling seen from the attic over it, isn't in the picture: the item named is
+the one behind it, which the picture shows.
+
+Every picture drawn by the OpenGL renderer also tells when its camera stands
+in an item or against it: `The camera is in F548 "Ceiling" or against it`,
+when that item fills the picture from less than 12 cm.
 
 | Item | Part told |
 | --- | --- |

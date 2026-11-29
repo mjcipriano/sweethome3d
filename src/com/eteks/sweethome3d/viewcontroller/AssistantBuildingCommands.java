@@ -1645,6 +1645,10 @@ class AssistantBuildingCommands {
         case CEILING_GAP :
           // Closed by a ceiling of its own
           break;
+        case STALE_JOIN :
+          addOnce(modifiedItems, issue.getItem());
+          addOnce(modifiedItems, issue.getOtherItem());
+          break;
         default :
           addOnce(modifiedItems, issue.getItem());
           break;
@@ -1681,6 +1685,34 @@ class AssistantBuildingCommands {
                   wall.setHeight(Float.valueOf(issue.getValue()));
                 }
                 if (wall.getHeightAtEnd() != null && issue.getValue() > wall.getHeightAtEnd().floatValue()) {
+                  wall.setHeightAtEnd(Float.valueOf(issue.getValue()));
+                }
+                fixed [0]++;
+              } else if (issue.getType() == HomeDiagnostics.Type.WALL_END_UNJOINED && issue.getData() instanceof float []) {
+                Wall wall = (Wall)issue.getItem();
+                float [] end = (float [])issue.getData();
+                if (issue.getValue() == 0) {
+                  wall.setXStart(end [0]);
+                  wall.setYStart(end [1]);
+                } else {
+                  wall.setXEnd(end [0]);
+                  wall.setYEnd(end [1]);
+                }
+                fixed [0]++;
+              } else if (issue.getType() == HomeDiagnostics.Type.STALE_JOIN) {
+                Wall wall = (Wall)issue.getItem();
+                Wall joined = (Wall)issue.getOtherItem();
+                if (issue.getValue() == 0 && wall.getWallAtStart() == joined) {
+                  wall.setWallAtStart(null);
+                  fixed [0]++;
+                } else if (issue.getValue() == 1 && wall.getWallAtEnd() == joined) {
+                  wall.setWallAtEnd(null);
+                  fixed [0]++;
+                }
+              } else if (issue.getType() == HomeDiagnostics.Type.WALL_TOP_IN_FLOOR && issue.getValue() >= 1) {
+                Wall wall = (Wall)issue.getItem();
+                wall.setHeight(Float.valueOf(issue.getValue()));
+                if (wall.getHeightAtEnd() != null) {
                   wall.setHeightAtEnd(Float.valueOf(issue.getValue()));
                 }
                 fixed [0]++;

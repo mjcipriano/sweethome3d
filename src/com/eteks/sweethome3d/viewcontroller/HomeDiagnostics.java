@@ -103,7 +103,23 @@ public class HomeDiagnostics {
     /** A part of a room higher than its level lies under the floor of a room above. */
     FLOOR_UNDERSIDE_VISIBLE(false),
     /** The crown of a plant outdoors comes into a room. */
-    PLANT_IN_ROOM(false);
+    PLANT_IN_ROOM(false),
+    /** The free end of a wall stops short of the wall it runs to. */
+    WALL_END_UNJOINED(true),
+    /** An end of a wall is joined to a wall that isn't there. */
+    STALE_JOIN(true),
+    /** The top of a wall is level with the floor of a room above. */
+    WALL_TOP_IN_FLOOR(true),
+    /** A room hides its floor over the rooms of the level below. */
+    FLOOR_HIDDEN_OVER_ROOM(false),
+    /** A piece of a level hangs under the ceiling of a room below. */
+    FURNITURE_THROUGH_CEILING(false),
+    /** A piece under the floor of a deck comes through it. */
+    UNDER_FLOOR_OUTDOORS(false),
+    /** A railing stands over no floor. */
+    RAILING_UNSUPPORTED(false),
+    /** A door is higher than the floors at both of its sides. */
+    DOOR_ABOVE_FLOOR(false);
 
     private final boolean fixable;
 
@@ -139,6 +155,7 @@ public class HomeDiagnostics {
         case FURNITURE_OUTSIDE_ROOMS :
         case UNNAMED_ROOM :
         case HEAVY_MODEL :
+        case FLOOR_HIDDEN_OVER_ROOM :
           return 0;
         default :
           return 1;
@@ -273,6 +290,7 @@ public class HomeDiagnostics {
     HomeDefects.checkWallFinishes(home, walls, rooms, issues, counts);
     HomeCeilingGaps.check(home, furniture, walls, rooms, issues, counts);
     HomeVisibleDefects.check(home, furniture, walls, rooms, issues, counts);
+    HomeStructureDefects.check(home, furniture, walls, rooms, issues, counts);
     return issues;
   }
 

@@ -326,6 +326,7 @@ its end.
 | `fit_walls_to_roof` | Gives the walls under a roof the height of its underside |
 | `headroom` | The height of the ceiling of the rooms under a roof |
 | `auto_roof` | A simple roof over the walls of the selected level, on a level named `Roof` above them (the older command) |
+| `convert_roof` | Makes a roof built by `auto_roof` a roof as `add_roof` builds them, with the same top |
 
 ```json
 {"action":"add_roof","level":"First floor",
@@ -461,6 +462,24 @@ beside it. `"force":true` fits it anyway. The answers of `modify_roof`,
 `add_dormer`, `modify_dormer` and `remove_dormer` name the walls left above
 the roof by the same rule.
 
+`fit_walls_to_roof` works on a roof built by `auto_roof` too. Such a roof is
+full from its base to its top, so the walls go up to 1 cm under that top. Its
+shape is read from its model, at the size, the place and the angle the piece
+has now.
+
+```json
+{"action":"convert_roof","roof":"F12"}
+{"action":"convert_roof","roof":"F12","thickness":20,"color":"#6B4A3A","gable_walls":false}
+```
+
+`convert_roof` makes a roof built by `auto_roof` a roof as `add_roof` builds
+them, which `modify_roof`, `add_dormer` and `set_gutters` change. Its top
+doesn't move. It gets the corners of the old roof as its points, without
+overhang nor gutters, and one edge per side: an eave with its pitch where the
+old roof sloped up, a gable elsewhere. It is `thickness` cm thick (15 by
+default) and open under its slopes, where the old one was full. It can be
+undone.
+
 ### Ceilings under a roof
 
 ```json
@@ -477,9 +496,18 @@ middle. `"ceiling":"flat"` gives back the flat ceiling of the level. The
 ceiling is a piece of the home named after the room; it is built again when
 the roof, its dormers or the room change, and isn't drawn in the plan.
 
-`headroom` reports, for the rooms given by `ids` or for every room under a
-roof, the lowest and the highest height of the ceiling and the floor area
-at least 213 cm (7 ft) high. `describe_item` on a room gives the same.
+`headroom` reports, for the rooms given by `ids` or for every room, the
+lowest and the highest height of the ceiling and the floor area at least
+213 cm (7 ft) high. `describe_item` on a room gives the same. A room that
+shows a ceiling of its own also gets what is over it: the least distance from
+that ceiling to the underside of a roof built by `add_roof`, with the place,
+and to the underside of the floor of a room above. A ceiling above the
+underside of a roof is one the roof comes through:
+
+```
+- R5 "Hallway": 250 cm high; its ceiling at 250 cm is 4.2 cm under the underside of the roof F12 where they are the closest, at (312, 905)
+- R4 "Bedroom": headroom from 202 to 240 cm, ...; its ceiling at 240 cm is 37 cm ABOVE the underside of the roof F3 where they are the closest, at (5, 595): the roof comes through that ceiling
+```
 
 In the plan, slabs and pieces made of parts are drawn seen from the top,
 whatever the preference for furniture icons. A roof is a thin dashed outline at its own level and at the
@@ -2008,7 +2036,14 @@ between ceilings that shows the roof (`ceiling_gap`, closed by `fix_home`
 with a ceiling as `add_ceiling` adds), a wall that stops a little under
 the ceilings beside it (`wall_below_ceiling`, raised by `fix_home`), a tall
 room partly under the floor of a room above (`floor_underside_visible`), a
-tree whose crown comes into a room (`plant_in_room`) and the
+tree whose crown comes into a room (`plant_in_room`), the free end of a wall
+that stops short of the wall it runs to (`wall_end_unjoined`, lengthened by
+`fix_home`), an end joined to a wall that isn't there (`stale_join`), a wall
+top in the floor of a room above (`wall_top_in_floor`), a hidden floor over
+the rooms below (`floor_hidden_over_room`), a piece that hangs through a
+ceiling (`furniture_through_ceiling`) or comes through the floor of a deck
+(`under_floor_outdoors`), a railing over no floor (`railing_unsupported`), a
+door above the floors at its sides (`door_above_floor`) and the
 finishes of wall sides (`wall_outside_finish_indoors`,
 `wall_inside_finish_outdoors`, `wall_side_unpainted`). A porch, a deck or a
 yard counts as the outside; `modify_room` with `"outdoor":true` or `false`
