@@ -365,12 +365,26 @@ public class HomePane extends JRootPane implements HomeView {
         public void ancestorAdded(javax.swing.event.AncestorEvent ev) {
           removeAncestorListener(this);
           try {
-            if (HomeMCPServer.isAutoStart(OperatingSystem.getDefaultApplicationFolder())
+            File applicationFolder = OperatingSystem.getDefaultApplicationFolder();
+            // The permissions this home had before a restart asked by a client, given once, or the ones the user keeps
+            AppSession.Permissions permissions = AppSession.takeRestoredPermissions(home.getName());
+            boolean restored = permissions != null;
+            if (permissions == null) {
+              permissions = AppSession.getRememberedPermissions(applicationFolder, home.getName());
+            }
+            if ((HomeMCPServer.isAutoStart(applicationFolder) || AppSession.isAutoStartForced() || restored)
                 && mcpServer == null
                 // A scratch home doesn't take over the connection of the clients
                 && home.getProperty(HomeController.SCRATCH_HOME_PROPERTY) == null) {
               startMCPServer();
             }
+            if (permissions != null && home.getProperty(HomeController.SCRATCH_HOME_PROPERTY) == null) {
+              HomeMCPHandler handler = getMCPHandler();
+              handler.setEditingAllowed(permissions.editing);
+              handler.setSavingAllowed(permissions.editing && permissions.saving);
+              handler.setWebAccessAllowed(permissions.webAccess);
+            }
+            showUpdateNotice(AppSession.takeNotice(applicationFolder));
           } catch (IOException ex) {
             // The server can still be started from the menu
           } catch (RuntimeException ex) {
@@ -5390,6 +5404,26 @@ public class HomePane extends JRootPane implements HomeView {
   }
 
   /**
+   * Shows what the program that supervises the application left to tell the user about an update,
+   * in a window that doesn't stop the application: the MCP server must answer while it's shown.
+   */
+  private void showUpdateNotice(final String notice) {
+    if (notice == null) {
+      return;
+    }
+    EventQueue.invokeLater(new Runnable() {
+        public void run() {
+          JOptionPane optionPane = new JOptionPane("<html><body style='width: 380px'>"
+              + notice.replace("&", "&amp;").replace("<", "&lt;").replace("\n", "<br>") + "</body></html>",
+              JOptionPane.INFORMATION_MESSAGE);
+          javax.swing.JDialog dialog = optionPane.createDialog(SwingUtilities.getRootPane(HomePane.this), "Sweet Home 3D");
+          dialog.setModal(false);
+          dialog.setVisible(true);
+        }
+      });
+  }
+
+  /**
    * Returns the handler of the requests of MCP clients for this home.
    */
   private HomeMCPHandler getMCPHandler() {
@@ -5563,6 +5597,19 @@ public class HomePane extends JRootPane implements HomeView {
 
           public String startVisit(String mode) throws Exception {
             return startVisitForMCP(mode);
+          }
+
+          public boolean isShutdownAllowed() {
+            try {
+              return AppSession.isUpdateAllowed(OperatingSystem.getDefaultApplicationFolder());
+            } catch (IOException ex) {
+              return false;
+            }
+          }
+
+          public boolean isServed(Home otherHome) {
+            HomePane otherPane = HOME_PANES.get(otherHome);
+            return otherPane != null && otherPane.mcpServer != null && otherPane.mcpServer.isRunning();
           }
 
           public HomeMCPHandler getHandler(Home otherHome) throws Exception {
