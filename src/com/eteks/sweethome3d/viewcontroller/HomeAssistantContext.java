@@ -846,6 +846,7 @@ public class HomeAssistantContext {
         + AssistantRailingCommands.getReference()
         + AssistantStateCommands.getReference()
         + AssistantWallSplitCommands.getReference()
+        + AssistantCutOutCommands.getReference()
         + "  {\"action\":\"duplicate\",\"id\":\"F1\",\"dx\":N,\"dy\":N,\"count\":N}  (copies of furniture, each shifted by dx,dy)\n"
         + "  {\"action\":\"set_camera\",\"x\":N,\"y\":N,\"height\":N,\"look_at_x\":N,\"look_at_y\":N,\"look_at_height\":N,"
         + "\"fov\":N,\"mode\":\"visitor|aerial\"}  "
