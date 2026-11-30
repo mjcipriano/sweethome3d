@@ -1450,7 +1450,8 @@ public class HomeMCPHandler {
         + "Nothing is drawn: the views are only looked at, in a few seconds for a large home"));
     checkProperties.put("quality", enumProperty("With visual: how closely the views are looked at. fast identifies 48 pixels of "
         + "each view of a room, seen from one place, and 3072 of each view from outside; normal (default) 192 and 6912, from "
-        + "five places of each room; high 1200 and 19200, which takes longer and finds thinner slots", "fast", "normal", "high"));
+        + "five places of each room at most, with each roof seen from above its sides; high 1200 and 19200 from nine places "
+        + "at most, which takes longer and finds thinner slots", "fast", "normal", "high"));
     Map<String, Object> sweepRoomsProperty = property("array", "With visual: only these rooms, by id");
     sweepRoomsProperty.put("items", property("string", "The id of a room"));
     checkProperties.put("rooms", sweepRoomsProperty);

@@ -452,6 +452,8 @@ class AssistantBuildingCommands {
     }
     // Whether the rooms are outdoors, for the checks of the finishes of the walls around them
     wallFinish |= setRoomsOutdoor(command, rooms, tally, notes);
+    // Whether they are spaces left as they were built, as an attic or a crawl space
+    wallFinish |= setRoomsUnfinished(command, rooms, tally, notes);
     if (wallFinish && !command.has("points") && ceilingShown == null && !command.has("floor_visible")
         && !command.has("area_visible") && name == null && !floorOffset && !ceiling && !ceilingHeight) {
       return;
@@ -1451,6 +1453,73 @@ class AssistantBuildingCommands {
         : text + (rooms.size() == 1 ? " is" : " are") + " now "
             + (Boolean.parseBoolean(outdoor) ? "outdoors: an outside material on the walls around is right there"
                 : "indoors: an outside material on the walls that face it is reported"));
+    return true;
+  }
+
+  /**
+   * Handles the parameter <code>unfinished</code> of <code>modify_room</code>: <code>true</code> for an attic or
+   * a crawl space left as it was built, <code>false</code> for a room people stay in, <code>null</code> to let
+   * the checks tell from its name.
+   * @return <code>true</code> if the command has this parameter
+   */
+  private boolean setRoomsUnfinished(AssistantCommand command, final List<Selectable> rooms, int [] tally, List<String> notes) {
+    if (!command.getParameters().containsKey("unfinished")) {
+      return false;
+    }
+    Object value = command.getParameters().get("unfinished");
+    final String unfinished;
+    if (value == null || "auto".equalsIgnoreCase(value.toString().trim())) {
+      unfinished = null;
+    } else if (value instanceof Boolean || "true".equalsIgnoreCase(value.toString().trim())
+               || "false".equalsIgnoreCase(value.toString().trim())) {
+      unfinished = String.valueOf(Boolean.parseBoolean(value.toString().trim()));
+    } else {
+      notes.add("Ignored \"unfinished\" in modify_room: it is true for a space left as it was built (an attic, a crawl "
+          + "space), false for a room people stay in, or null to let check_home tell from the name of the room");
+      return true;
+    }
+    final List<String> oldValues = new ArrayList<String>();
+    int changed = 0;
+    for (Selectable room : rooms) {
+      String oldValue = ((Room)room).getProperty(HomeDefects.ROOM_UNFINISHED_PROPERTY);
+      oldValues.add(oldValue);
+      if (unfinished == null ? oldValue != null : !unfinished.equals(oldValue)) {
+        changed++;
+        ((Room)room).setProperty(HomeDefects.ROOM_UNFINISHED_PROPERTY, unfinished);
+      }
+    }
+    if (changed > 0) {
+      this.executor.beginTurnUpdate();
+      this.homeController.getUndoableEditSupport().postEdit(new javax.swing.undo.AbstractUndoableEdit() {
+          @Override
+          public void undo() {
+            super.undo();
+            for (int i = 0; i < rooms.size(); i++) {
+              ((Room)rooms.get(i)).setProperty(HomeDefects.ROOM_UNFINISHED_PROPERTY, oldValues.get(i));
+            }
+          }
+
+          @Override
+          public void redo() {
+            super.redo();
+            for (Selectable room : rooms) {
+              ((Room)room).setProperty(HomeDefects.ROOM_UNFINISHED_PROPERTY, unfinished);
+            }
+          }
+        });
+      tally [4] += changed;
+    }
+    StringBuilder text = new StringBuilder();
+    for (Selectable room : rooms) {
+      text.append(text.length() > 0 ? ", " : "").append(this.executor.getId(room));
+    }
+    notes.add(unfinished == null
+        ? "check_home tells from " + (rooms.size() == 1 ? "its name" : "their names") + " whether " + text
+            + (rooms.size() == 1 ? " is" : " are") + " left unfinished"
+        : text + (rooms.size() == 1 ? " is" : " are") + " now "
+            + (Boolean.parseBoolean(unfinished)
+                ? "a space left as it was built: an outside material on the walls that face it isn't reported"
+                : "a room people stay in: an outside material on the walls that face it is reported"));
     return true;
   }
 

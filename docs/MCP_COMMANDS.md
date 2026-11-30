@@ -2089,7 +2089,10 @@ finishes of wall sides (`wall_outside_finish_indoors`,
 `wall_inside_finish_outdoors`, `wall_side_unpainted`). A porch, a deck or a
 yard counts as the outside; `modify_room` with `"outdoor":true` or `false`
 tells it for a room that its ceiling and its open sides don't tell, and
-`null` lets the check decide again. `"crossings":true`
+`null` lets the check decide again. An attic or a crawl space left as it was
+built may have the outside material on the walls that face it: a room that
+shows no ceiling and whose name has "attic" or "crawl space" is one, and
+`modify_room` with `"unfinished":true` or `false` tells it for another room. `"crossings":true`
 lists the items that cross another item, level by level; a fireplace, a
 chimney or a piece with the tag `built_in` is set in its wall on purpose and
 isn't listed as suspect.
