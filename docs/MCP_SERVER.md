@@ -894,11 +894,36 @@ stays allowed after an update.
 
 An installation made by 7.38.0 or older has no `app` folder. The first
 `app_launch`, `app_restart` or `app_update` run by a program of `supervisor`
-of a newer version moves the current version there, and says so once. The
-program of `supervisor` isn't replaced by an update: click **Install again for
-automatic updates...** (the button has this name when the program of
-`supervisor` is older than the version that runs), with Claude closed, to
-renew it.
+of a newer version moves the current version there, and says so once.
+
+#### The program of `supervisor` is renewed by the application
+
+An update is run by the program of `supervisor`, which can't replace itself.
+So each version of the application renews it when it starts, if it's older:
+
+- When nothing runs from `supervisor`, the whole copy is replaced.
+- When a client runs it, as Claude Desktop does under Windows, the JAR file of
+  the new version is put beside the one in use and the settings of the
+  launchers (`app\*.cfg`) are changed to run it. The path of the program
+  doesn't change, so the configuration of the client stays as it is.
+- The clients that run keep the previous program until they are quit and
+  started again. The answer of the next tool says so once, `updates.log`
+  keeps it, and `app_status` tells the version of the program that answers
+  and whether a newer one waits for a restart of the client.
+
+From an installation made by 7.38.0 or older, this gives, after one
+`app_update`:
+
+1. Sweet Home 3D starts in the new version, from `versions\<version>`, and
+   renews the program of `supervisor`.
+2. Quit and start Claude Desktop again: it runs the new program.
+3. `app_restart` moves the version to `app`. Allow `app\Sweet Home 3D.exe`
+   once in Controlled folder access: the later updates keep that path.
+
+**Install again for automatic updates...** (the button has this name when the
+program of `supervisor` is older than the version that runs, or when the
+installation is in the folder of a package) still renews it by hand, with
+Claude closed.
 
 ### Windows: Controlled folder access
 
@@ -1001,9 +1026,15 @@ normal windows on your desktop.
   installation has a version that holds the new key.
 - At most 3 restarts in 10 minutes; then the tools refuse.
 - Updates are never made without a request.
-- The program in `supervisor` stays the one of the version that was installed
-  for updates. Click **Install again for automatic updates...** from a newer
-  version, with Claude closed, to renew it.
+- The program in `supervisor` is renewed by the application when it starts,
+  not by the update itself: the clients that run keep the previous one until
+  they are started again. Renewed in place, it keeps the Java runtime of the
+  version that was installed for updates. An application run from a JAR file
+  doesn't renew it.
+- The renewal in place was run under Windows with a release, a client
+  program running from `supervisor` and a newer JAR file; the whole sequence
+  with Claude Desktop, from `app_update` to a save in a protected folder,
+  wasn't.
 - The real folder of an installation made from a packaged application, and a
   save blocked by Controlled folder access, were tested with folders that
   imitate them, not on Windows with Claude Desktop and Defender.

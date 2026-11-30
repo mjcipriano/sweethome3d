@@ -261,6 +261,65 @@ public class AppSupervisorTest {
     return answer;
   }
 
+  /**
+   * Creates a folder as a packaged application of a version: its launchers, its JAR file and their settings.
+   */
+  private static File createImage(File folder, String version) throws IOException {
+    File app = new File(folder, "app");
+    assertTrue(app.mkdirs());
+    Files.write(new File(folder, "Sweet Home 3D.exe").toPath(), new byte [] {1});
+    Files.write(new File(folder, "sweethome3d-mcp.exe").toPath(), new byte [] {2});
+    Files.write(new File(app, "SweetHome3D-" + version + ".jar").toPath(), ("jar " + version).getBytes("UTF-8"));
+    Files.write(new File(app, "sweethome3d-mcp.cfg").toPath(),
+        ("[Application]\napp.classpath=$APPDIR\\SweetHome3D-" + version + ".jar\n").getBytes("UTF-8"));
+    Files.write(new File(app, "Sweet Home 3D.cfg").toPath(),
+        ("[Application]\napp.classpath=$APPDIR\\SweetHome3D-" + version + ".jar\n").getBytes("UTF-8"));
+    return folder;
+  }
+
+  /**
+   * The program that clients launch, which no update replaces, is renewed by the application of a newer
+   * version: as a whole when nothing runs from it, in place when a client runs it.
+   */
+  @Test
+  public void testUpdaterIsRenewed() throws Exception {
+    File supervisorFolder = createImage(new File(this.root, "supervisor"), "7.36.0");
+    File image = createImage(new File(this.root.getParentFile(), "image"), "7.41.0");
+    Files.write(new File(image, "added.txt").toPath(), new byte [] {3});
+
+    // In place: the new JAR file beside the old one would be in use, and the settings run the new one
+    String done = AppSupervisor.renewSupervisor(this.root, image, "7.41.0", false);
+    assertTrue(done, done.contains("renewed from an older version to 7.41.0"));
+    assertTrue(done, done.contains("keep the previous one until they are quit and started again"));
+    assertTrue(new File(supervisorFolder, "app/SweetHome3D-7.41.0.jar").isFile());
+    assertTrue(read(new File(supervisorFolder, "app"), "sweethome3d-mcp.cfg").contains("SweetHome3D-7.41.0.jar"));
+    assertTrue(read(new File(supervisorFolder, "app"), "Sweet Home 3D.cfg").contains("SweetHome3D-7.41.0.jar"));
+    assertFalse("Not the whole copy", new File(supervisorFolder, "added.txt").exists());
+    assertFalse(new File(supervisorFolder, "app/SweetHome3D-7.36.0.jar").exists());
+    assertFalse(new File(supervisorFolder, "app/sweethome3d-mcp.cfg.new").exists());
+    assertEquals("7.41.0", read(this.root, "supervisor.txt").trim());
+    // Up to date from then on, for the same version and for an older one
+    assertNull(AppSupervisor.renewSupervisor(this.root, image, "7.41.0"));
+    assertNull(AppSupervisor.renewSupervisor(this.root, image, "7.40.0"));
+
+    // As a whole
+    File newerImage = createImage(new File(this.root.getParentFile(), "newer"), "7.42.0");
+    Files.write(new File(newerImage, "added.txt").toPath(), new byte [] {3});
+    done = AppSupervisor.renewSupervisor(this.root, newerImage, "7.42.0");
+    assertTrue(done, done.contains("renewed from 7.41.0 to 7.42.0"));
+    assertFalse(done, done.contains("keep the previous one"));
+    assertTrue(new File(supervisorFolder, "added.txt").isFile());
+    assertTrue(new File(supervisorFolder, "app/SweetHome3D-7.42.0.jar").isFile());
+    assertFalse(new File(supervisorFolder, "app/SweetHome3D-7.41.0.jar").exists());
+    assertFalse(new File(this.root, "supervisor.old").exists());
+    assertFalse(new File(this.root, "supervisor.new").exists());
+    assertEquals("7.42.0", read(this.root, "supervisor.txt").trim());
+
+    // An application that isn't a packaged one, or no program to renew
+    assertNull(AppSupervisor.renewSupervisor(this.root, new File(image, "app/SweetHome3D-7.41.0.jar"), "7.43.0"));
+    assertNull(AppSupervisor.renewSupervisor(new File(this.root, "versions"), newerImage, "7.43.0"));
+  }
+
   @Test
   public void testVersions() {
     assertTrue(AppReleases.isVersion("7.35.1"));
