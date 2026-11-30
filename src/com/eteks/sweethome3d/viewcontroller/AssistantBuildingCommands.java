@@ -2229,6 +2229,32 @@ class AssistantBuildingCommands {
     }
     float x = bestOtherEnd == 0 ? other.getXStart() : other.getXEnd();
     float y = bestOtherEnd == 0 ? other.getYStart() : other.getYEnd();
+    // Walls that make a corner meet where their lines cross: each one stays on its line, where moving
+    // the end of one to the end of the other would push it sideways, through what it stands against
+    double dx = wall.getXEnd() - wall.getXStart();
+    double dy = wall.getYEnd() - wall.getYStart();
+    double otherDx = other.getXEnd() - other.getXStart();
+    double otherDy = other.getYEnd() - other.getYStart();
+    double cross = dx * otherDy - dy * otherDx;
+    if (Math.abs(cross) > 0.26 * Math.hypot(dx, dy) * Math.hypot(otherDx, otherDy)) {
+      double t = ((other.getXStart() - wall.getXStart()) * otherDy - (other.getYStart() - wall.getYStart()) * otherDx) / cross;
+      float crossX = (float)(wall.getXStart() + dx * t);
+      float crossY = (float)(wall.getYStart() + dy * t);
+      float wallX = bestEnd == 0 ? wall.getXStart() : wall.getXEnd();
+      float wallY = bestEnd == 0 ? wall.getYStart() : wall.getYEnd();
+      if (Math.hypot(crossX - x, crossY - y) <= HomeDiagnostics.WALL_GAP_TOLERANCE
+          && Math.hypot(crossX - wallX, crossY - wallY) <= HomeDiagnostics.WALL_GAP_TOLERANCE) {
+        x = crossX;
+        y = crossY;
+        if (bestOtherEnd == 0) {
+          other.setXStart(x);
+          other.setYStart(y);
+        } else {
+          other.setXEnd(x);
+          other.setYEnd(y);
+        }
+      }
+    }
     if (bestEnd == 0) {
       wall.setXStart(x);
       wall.setYStart(y);
