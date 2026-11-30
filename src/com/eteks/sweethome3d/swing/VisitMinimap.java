@@ -77,6 +77,12 @@ public class VisitMinimap {
   private static final String ON_PREFERENCE = "visitMinimap";
   private static final String CORNER_PREFERENCE = "visitMinimapCorner";
   private static final String SIZE_PREFERENCE = "visitMinimapSize";
+  private static final String ROTATED_PREFERENCE = "visitMinimapRotated";
+  private static final String FURNITURE_PREFERENCE = "visitMinimapFurniture";
+  private static final String OPACITY_PREFERENCE = "visitMinimapOpacity";
+  private static final String INFORMATION_PREFERENCE = "visitInformation";
+  /** The opacities of the map that its menu item goes through. */
+  private static final float [] OPACITIES = {0.88f, 1f, 0.6f};
 
   private final Home       home;
   private final JComponent view3D;
@@ -85,7 +91,12 @@ public class VisitMinimap {
   private String           size = SIZES.get(1);
   /** The width of the plan that the map shows, in centimeters. */
   private float            span = 1400;
+  private boolean          rotated;
+  private boolean          furnitureShown;
+  private float            opacity = OPACITIES [0];
+  private boolean          informationShown;
   private JWindow          window;
+  private JWindow          informationWindow;
   private Timer            timer;
   private int              ticksOutOfWindow;
 
@@ -106,10 +117,14 @@ public class VisitMinimap {
       if (SIZES.contains(size)) {
         this.size = size;
       }
+      this.rotated = preferences.getBoolean(ROTATED_PREFERENCE, false);
+      this.furnitureShown = preferences.getBoolean(FURNITURE_PREFERENCE, false);
+      this.opacity = Math.max(0.3f, Math.min(1, preferences.getFloat(OPACITY_PREFERENCE, this.opacity)));
+      this.informationShown = preferences.getBoolean(INFORMATION_PREFERENCE, false);
     } catch (RuntimeException ex) {
       // Preferences that can't be read: the map is off
     }
-    if (this.on) {
+    if (this.on || this.informationShown) {
       start();
     }
   }
@@ -120,6 +135,10 @@ public class VisitMinimap {
       preferences.putBoolean(ON_PREFERENCE, this.on);
       preferences.put(CORNER_PREFERENCE, this.corner);
       preferences.put(SIZE_PREFERENCE, this.size);
+      preferences.putBoolean(ROTATED_PREFERENCE, this.rotated);
+      preferences.putBoolean(FURNITURE_PREFERENCE, this.furnitureShown);
+      preferences.putFloat(OPACITY_PREFERENCE, this.opacity);
+      preferences.putBoolean(INFORMATION_PREFERENCE, this.informationShown);
     } catch (RuntimeException ex) {
       // Kept for this session only
     }
@@ -136,8 +155,95 @@ public class VisitMinimap {
     if (on != this.on) {
       this.on = on;
       save();
-      if (on) {
+      if (on || this.informationShown) {
         start();
+        update();
+      } else {
+        stop();
+      }
+    }
+  }
+
+  public boolean isRotated() {
+    return this.rotated;
+  }
+
+  /**
+   * Chooses whether the map turns with the visitor, what they look at up, or keeps the top of the plan up.
+   */
+  public void setRotated(boolean rotated) {
+    if (rotated != this.rotated) {
+      this.rotated = rotated;
+      save();
+      update();
+    }
+  }
+
+  public boolean isFurnitureShown() {
+    return this.furnitureShown;
+  }
+
+  /**
+   * Chooses whether the furniture of the level shows on the map, in light gray.
+   */
+  public void setFurnitureShown(boolean furnitureShown) {
+    if (furnitureShown != this.furnitureShown) {
+      this.furnitureShown = furnitureShown;
+      save();
+      update();
+    }
+  }
+
+  public float getOpacity() {
+    return this.opacity;
+  }
+
+  /**
+   * Sets the opacity of the map, from 0.3 to 1.
+   */
+  public void setOpacity(float opacity) {
+    opacity = Math.max(0.3f, Math.min(1, opacity));
+    if (opacity != this.opacity) {
+      this.opacity = opacity;
+      save();
+      if (this.window != null) {
+        try {
+          this.window.setOpacity(opacity);
+        } catch (RuntimeException ex) {
+          // No translucent windows on this screen
+        }
+      }
+    }
+  }
+
+  /**
+   * Gives the map its next opacity: 88 %, 100 %, then 60 %.
+   */
+  public void cycleOpacity() {
+    int index = 0;
+    for (int i = 0; i < OPACITIES.length; i++) {
+      if (Math.abs(OPACITIES [i] - this.opacity) < 0.02f) {
+        index = (i + 1) % OPACITIES.length;
+      }
+    }
+    setOpacity(OPACITIES [index]);
+  }
+
+  public boolean isInformationShown() {
+    return this.informationShown;
+  }
+
+  /**
+   * Shows or hides the line at the bottom of the 3D view that tells the level and the room of the visitor,
+   * and the height of their eyes.
+   */
+  public void setInformationShown(boolean informationShown) {
+    if (informationShown != this.informationShown) {
+      this.informationShown = informationShown;
+      save();
+      if (informationShown || this.on) {
+        start();
+        update();
       } else {
         stop();
       }
@@ -185,7 +291,16 @@ public class VisitMinimap {
    * Returns the state of the map, as the tools tell it.
    */
   public String describe() {
-    return this.on ? "on (" + this.corner + ", " + this.size + ")" : "off";
+    return (this.on ? "on (" + this.corner + ", " + this.size + (this.rotated ? ", turns with the view" : ", top of the plan up")
+            + (this.furnitureShown ? ", with furniture" : "") + ", opacity " + Math.round(this.opacity * 100) + " %)"
+        : "off") + "; line of information of the visit: " + (this.informationShown ? "on" : "off");
+  }
+
+  /**
+   * Returns the width of the plan that the map shows, in centimeters.
+   */
+  public float getSpan() {
+    return this.span;
   }
 
   /**
@@ -217,6 +332,10 @@ public class VisitMinimap {
       this.window.dispose();
       this.window = null;
     }
+    if (this.informationWindow != null) {
+      this.informationWindow.dispose();
+      this.informationWindow = null;
+    }
   }
 
   /**
@@ -244,20 +363,66 @@ public class VisitMinimap {
    * @param span the width of the plan it shows in centimeters
    */
   static float [] getPlanPoint(Camera camera, int side, float span, int x, int y) {
+    return getPlanPoint(camera, side, span, x, y, false);
+  }
+
+  /**
+   * Returns the point of the plan drawn at a pixel of a map centered on a camera.
+   * @param rotated <code>true</code> if what the camera looks at is up the map
+   */
+  static float [] getPlanPoint(Camera camera, int side, float span, int x, int y, boolean rotated) {
     float scale = span / side;
-    return new float [] {camera.getX() + (x - side / 2f) * scale, camera.getY() + (y - side / 2f) * scale};
+    double dx = (x - side / 2f) * scale;
+    double dy = (y - side / 2f) * scale;
+    if (rotated) {
+      // Back from the map to the plan
+      double angle = -getRotation(camera);
+      double rotatedX = dx * Math.cos(angle) - dy * Math.sin(angle);
+      dy = dx * Math.sin(angle) + dy * Math.cos(angle);
+      dx = rotatedX;
+    }
+    return new float [] {(float)(camera.getX() + dx), (float)(camera.getY() + dy)};
+  }
+
+  /**
+   * Returns the angle the plan is turned by on a map where what a camera looks at is up.
+   */
+  static double getRotation(Camera camera) {
+    // The direction of the look in the plan, where y grows down
+    double direction = Math.atan2(Math.cos(camera.getYaw()), -Math.sin(camera.getYaw()));
+    return -Math.PI / 2 - direction;
+  }
+
+  /**
+   * Returns the line that tells where a visitor is: the level, the room, and the height of their eyes.
+   */
+  static String getInformation(Home home, Camera camera) {
+    Level level = home.getSelectedLevel();
+    Room visitedRoom = null;
+    for (Room room : home.getRooms()) {
+      if (room.getPointCount() >= 3 && room.isFloorVisible() && (level == null || room.isAtLevel(level))
+          && room.containsPoint(camera.getX(), camera.getY(), 0)) {
+        visitedRoom = room;
+      }
+    }
+    return (level != null ? level.getName() + " - " : "")
+        + (visitedRoom != null && visitedRoom.getName() != null ? visitedRoom.getName() + " - " : "")
+        + "eyes " + Math.round(camera.getZ() - (level != null ? level.getElevation() : 0)) + " cm";
   }
 
   /**
    * Shows the map at its place if a virtual visit is under way in a 3D view that shows, and hides it otherwise.
    */
   private void update() {
-    boolean visit = this.on && this.view3D.isShowing() && this.home.getCamera() == this.home.getObserverCamera()
+    boolean visit = (this.on || this.informationShown) && this.view3D.isShowing() && this.home.getCamera() == this.home.getObserverCamera()
         // Not above the windows of the other programs
         && KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow() != null;
     if (!visit) {
       if (this.window != null && this.window.isVisible()) {
         this.window.setVisible(false);
+      }
+      if (this.informationWindow != null && this.informationWindow.isVisible()) {
+        this.informationWindow.setVisible(false);
       }
       // A 3D view out of any window for a while is the one of a home that was closed
       this.ticksOutOfWindow = SwingUtilities.getWindowAncestor(this.view3D) == null ? this.ticksOutOfWindow + 1 : 0;
@@ -273,32 +438,69 @@ public class VisitMinimap {
     }
     this.ticksOutOfWindow = 0;
     Window owner = SwingUtilities.getWindowAncestor(this.view3D);
-    if (this.window != null && this.window.getOwner() != owner) {
+    Point location = this.view3D.getLocationOnScreen();
+    Rectangle viewBounds = new Rectangle(location.x, location.y, this.view3D.getWidth(), this.view3D.getHeight());
+    if (this.window != null && (this.window.getOwner() != owner || !this.on)) {
       // The 3D view changed of window
       this.window.dispose();
       this.window = null;
     }
-    if (this.window == null) {
-      this.window = new JWindow(owner);
-      this.window.setFocusableWindowState(false);
-      MapComponent map = new MapComponent();
-      this.window.setContentPane(map);
-      try {
-        this.window.setOpacity(0.88f);
-      } catch (RuntimeException ex) {
-        // No translucent windows on this screen
+    if (this.on) {
+      if (this.window == null) {
+        this.window = new JWindow(owner);
+        this.window.setFocusableWindowState(false);
+        this.window.setContentPane(new MapComponent());
+        try {
+          this.window.setOpacity(this.opacity);
+        } catch (RuntimeException ex) {
+          // No translucent windows on this screen
+        }
+      }
+      Rectangle bounds = getBounds(viewBounds, this.corner, this.size);
+      if (!bounds.equals(this.window.getBounds())) {
+        this.window.setBounds(bounds);
+      }
+      if (!this.window.isVisible()) {
+        this.window.setVisible(true);
+      }
+      this.window.getContentPane().repaint();
+    }
+    if (this.informationWindow != null && (this.informationWindow.getOwner() != owner || !this.informationShown)) {
+      this.informationWindow.dispose();
+      this.informationWindow = null;
+    }
+    if (this.informationShown) {
+      String information = getInformation(this.home, this.home.getObserverCamera());
+      if (this.informationWindow == null) {
+        this.informationWindow = new JWindow(owner);
+        this.informationWindow.setFocusableWindowState(false);
+        javax.swing.JLabel label = new javax.swing.JLabel(information);
+        label.setOpaque(true);
+        label.setBackground(new Color(0x202020));
+        label.setForeground(Color.WHITE);
+        label.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 12));
+        label.setBorder(javax.swing.BorderFactory.createEmptyBorder(3, 8, 3, 8));
+        this.informationWindow.setContentPane(label);
+        try {
+          this.informationWindow.setOpacity(0.8f);
+        } catch (RuntimeException ex) {
+          // No translucent windows on this screen
+        }
+      }
+      javax.swing.JLabel label = (javax.swing.JLabel)this.informationWindow.getContentPane();
+      if (!information.equals(label.getText())) {
+        label.setText(information);
+      }
+      Dimension size = label.getPreferredSize();
+      Rectangle bounds = new Rectangle(viewBounds.x + (viewBounds.width - size.width) / 2,
+          viewBounds.y + viewBounds.height - size.height - 8, size.width, size.height);
+      if (!bounds.equals(this.informationWindow.getBounds())) {
+        this.informationWindow.setBounds(bounds);
+      }
+      if (!this.informationWindow.isVisible()) {
+        this.informationWindow.setVisible(true);
       }
     }
-    Point location = this.view3D.getLocationOnScreen();
-    Rectangle bounds = getBounds(new Rectangle(location.x, location.y, this.view3D.getWidth(), this.view3D.getHeight()),
-        this.corner, this.size);
-    if (!bounds.equals(this.window.getBounds())) {
-      this.window.setBounds(bounds);
-    }
-    if (!this.window.isVisible()) {
-      this.window.setVisible(true);
-    }
-    this.window.getContentPane().repaint();
   }
 
   /**
@@ -307,7 +509,16 @@ public class VisitMinimap {
    * @param span the width of the plan it shows in centimeters
    */
   static void paintMap(Graphics2D g2D, Home home, int side, float span) {
-    Camera camera = home.getObserverCamera();
+    paintMap(g2D, home, home.getObserverCamera(), side, span, false, false);
+  }
+
+  /**
+   * Paints the map of the level of a home where a visitor stands, centered on the visitor.
+   * @param camera    the visitor
+   * @param rotated   <code>true</code> to draw what the visitor looks at up the map, <code>false</code> for the top of the plan
+   * @param furniture <code>true</code> to draw the furniture of the level
+   */
+  static void paintMap(Graphics2D g2D, Home home, Camera camera, int side, float span, boolean rotated, boolean furniture) {
     Level level = home.getSelectedLevel();
     g2D.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
     g2D.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
@@ -316,9 +527,14 @@ public class VisitMinimap {
     Graphics2D map = (Graphics2D)g2D.create();
     float scale = side / span;
     map.translate(side / 2., side / 2.);
+    if (rotated) {
+      map.rotate(getRotation(camera));
+    }
     map.scale(scale, scale);
     map.translate(-camera.getX(), -camera.getY());
-    Rectangle2D shown = new Rectangle2D.Float(camera.getX() - span / 2, camera.getY() - span / 2, span, span);
+    // Turned, the map shows what is in the circle around its square
+    float shownSpan = rotated ? span * 1.42f : span;
+    Rectangle2D shown = new Rectangle2D.Float(camera.getX() - shownSpan / 2, camera.getY() - shownSpan / 2, shownSpan, shownSpan);
     Font nameFont = new Font(Font.SANS_SERIF, Font.PLAIN, 1).deriveFont(10 / scale);
     Room visitedRoom = null;
     for (Room room : home.getRooms()) {
@@ -330,6 +546,20 @@ public class VisitMinimap {
         if (path.intersects(shown) && room.isFloorVisible()) {
           map.setColor(new Color(0xE2E6EA));
           map.fill(path);
+        }
+      }
+    }
+    if (furniture) {
+      map.setColor(new Color(0xCDD1D6));
+      for (HomePieceOfFurniture piece : home.getFurniture()) {
+        // What stands on the floor, not a roof nor a ceiling
+        if (piece.isVisible() && (level == null || piece.isAtLevel(level)) && !piece.isDoorOrWindow()
+            && piece.getStaircaseCutOutShape() == null && piece.getElevation() < 150
+            && piece.getWidth() < 500 && piece.getDepth() < 500) {
+          Path2D path = getPath(piece.getPoints());
+          if (path.intersects(shown)) {
+            map.fill(path);
+          }
         }
       }
     }
@@ -371,8 +601,16 @@ public class VisitMinimap {
       if (room.getName() != null && room.getPointCount() >= 3 && room.isFloorVisible() && (level == null || room.isAtLevel(level))) {
         Rectangle2D bounds = getPath(room.getPoints()).getBounds2D();
         Rectangle2D nameBounds = metrics.getStringBounds(room.getName(), map);
-        if (nameBounds.getWidth() <= bounds.getWidth() - 10 && shown.contains(room.getXCenter(), room.getYCenter())) {
-          map.drawString(room.getName(), (float)(room.getXCenter() - nameBounds.getWidth() / 2), room.getYCenter());
+        if (nameBounds.getWidth() <= Math.max(bounds.getWidth(), rotated ? bounds.getHeight() : 0) - 10
+            && shown.contains(room.getXCenter(), room.getYCenter())) {
+          Graphics2D text = (Graphics2D)map.create();
+          text.translate(room.getXCenter(), room.getYCenter());
+          if (rotated) {
+            // Names stay upright
+            text.rotate(-getRotation(camera));
+          }
+          text.drawString(room.getName(), (float)(-nameBounds.getWidth() / 2), 0);
+          text.dispose();
         }
       }
     }
@@ -380,7 +618,7 @@ public class VisitMinimap {
 
     // What the visitor sees, then the visitor
     float center = side / 2f;
-    double direction = Math.toDegrees(Math.atan2(-Math.cos(camera.getYaw()), -Math.sin(camera.getYaw())));
+    double direction = rotated ? 90 : Math.toDegrees(Math.atan2(-Math.cos(camera.getYaw()), -Math.sin(camera.getYaw())));
     double fieldOfView = Math.toDegrees(camera.getFieldOfView());
     float reach = side * 0.3f;
     g2D.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.35f));
@@ -448,7 +686,7 @@ public class VisitMinimap {
               // The visitor turns toward the pointer
               dragged = true;
               Camera camera = home.getObserverCamera();
-              float [] target = getPlanPoint(camera, getWidth(), span, ev.getX(), ev.getY());
+              float [] target = getPlanPoint(camera, getWidth(), span, ev.getX(), ev.getY(), rotated);
               if (Math.hypot(target [0] - camera.getX(), target [1] - camera.getY()) > 1) {
                 camera.setYaw(getYaw(camera.getX(), camera.getY(), target [0], target [1]));
                 repaint();
@@ -460,7 +698,7 @@ public class VisitMinimap {
           public void mouseReleased(MouseEvent ev) {
             if (pressPoint != null && !dragged) {
               Camera camera = home.getObserverCamera();
-              float [] target = getPlanPoint(camera, getWidth(), span, ev.getX(), ev.getY());
+              float [] target = getPlanPoint(camera, getWidth(), span, ev.getX(), ev.getY(), rotated);
               if (SwingUtilities.isRightMouseButton(ev)) {
                 // The visitor looks at that point
                 camera.setYaw(getYaw(camera.getX(), camera.getY(), target [0], target [1]));
@@ -488,7 +726,7 @@ public class VisitMinimap {
     @Override
     protected void paintComponent(Graphics g) {
       Graphics2D g2D = (Graphics2D)g.create();
-      paintMap(g2D, home, Math.min(getWidth(), getHeight()), span);
+      paintMap(g2D, home, home.getObserverCamera(), Math.min(getWidth(), getHeight()), span, rotated, furnitureShown);
       g2D.dispose();
     }
   }

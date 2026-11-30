@@ -125,6 +125,67 @@ public class VisitMinimapTest {
     assertTrue(!isReddish(image.getRGB(130, 100)));
   }
 
+  @Test
+  public void testMapTurnedWithTheView() {
+    Home home = new Home();
+    Level ground = new Level("Ground", 0, 12, 250);
+    home.addLevel(ground);
+    Wall wall = new Wall(-300, -200, -300, 200, 10, 250);
+    home.addWall(wall);
+    wall.setLevel(ground);
+    Room room = new Room(new float [][] {{-300, -200}, {200, -200}, {200, 200}, {-300, 200}});
+    room.setName("Den");
+    home.addRoom(room);
+    room.setLevel(ground);
+    home.setSelectedLevel(ground);
+    home.setCamera(home.getObserverCamera());
+    home.getObserverCamera().setX(0);
+    home.getObserverCamera().setY(0);
+    home.getObserverCamera().setZ(160);
+    // The visitor looks to the left of the plan, at the wall 3 m from them
+    home.getObserverCamera().setYaw((float)Math.PI / 2);
+    home.getObserverCamera().setFieldOfView((float)Math.toRadians(60));
+    BufferedImage image = new BufferedImage(200, 200, BufferedImage.TYPE_INT_RGB);
+    Graphics2D g2D = image.createGraphics();
+    VisitMinimap.paintMap(g2D, home, home.getObserverCamera(), 200, 1000, true, false);
+    g2D.dispose();
+    // What they look at is up the map: the wall 60 pixels above the center, and the cone up
+    assertEquals(0x4A4E55, image.getRGB(62, 40) & 0xFFFFFF);
+    assertEquals(0x4A4E55, image.getRGB(138, 40) & 0xFFFFFF);
+    assertTrue(isReddish(image.getRGB(100, 75)));
+    assertTrue(!isReddish(image.getRGB(100, 125)));
+    assertTrue(!isReddish(image.getRGB(70, 100)));
+    // A click above the center is a point to the left of the visitor in the plan
+    float [] point = VisitMinimap.getPlanPoint(home.getObserverCamera(), 200, 1000, 100, 40, true);
+    assertEquals(-300f, point [0], 0.5f);
+    assertEquals(0f, point [1], 0.5f);
+    point = VisitMinimap.getPlanPoint(home.getObserverCamera(), 200, 1000, 140, 100, true);
+    assertEquals(0f, point [0], 0.5f);
+    assertEquals(-200f, point [1], 0.5f);
+    // Where the visitor is
+    assertEquals("Ground - Den - eyes 160 cm", VisitMinimap.getInformation(home, home.getObserverCamera()));
+    home.getObserverCamera().setX(900);
+    assertEquals("Ground - eyes 160 cm", VisitMinimap.getInformation(home, home.getObserverCamera()));
+
+    // The furniture shows when it is asked
+    com.eteks.sweethome3d.model.HomePieceOfFurniture piece = new com.eteks.sweethome3d.model.HomePieceOfFurniture(
+        new com.eteks.sweethome3d.model.CatalogPieceOfFurniture("Table", null, null, 100, 100, 75, true, false));
+    piece.setX(0);
+    piece.setY(150);
+    home.addPieceOfFurniture(piece);
+    piece.setLevel(ground);
+    home.getObserverCamera().setX(0);
+    home.getObserverCamera().setYaw(0);
+    g2D = image.createGraphics();
+    VisitMinimap.paintMap(g2D, home, home.getObserverCamera(), 200, 1000, false, true);
+    g2D.dispose();
+    int withFurniture = image.getRGB(108, 138) & 0xFFFFFF;
+    g2D = image.createGraphics();
+    VisitMinimap.paintMap(g2D, home, home.getObserverCamera(), 200, 1000, false, false);
+    g2D.dispose();
+    assertTrue("The table shows only when asked", withFurniture != (image.getRGB(108, 138) & 0xFFFFFF));
+  }
+
   private static BufferedImage paint(Home home) {
     BufferedImage image = new BufferedImage(200, 200, BufferedImage.TYPE_INT_RGB);
     Graphics2D g2D = image.createGraphics();

@@ -66,8 +66,36 @@ public final class HomeScreenshots {
    * its file, or <code>null</code> if the home has no file yet.
    */
   public static File getFolder(Home home) {
+    String folder = home.getProperty(FOLDER_PROPERTY);
+    if (folder != null && folder.trim().length() > 0 && new File(folder).isAbsolute()) {
+      return new File(folder);
+    }
     String name = home.getName();
     return name != null ? new File(name + ".screenshots") : null;
+  }
+
+  /** The property of a home that holds the folder chosen for its screenshots, instead of the one beside its file. */
+  public static final String FOLDER_PROPERTY = "com.eteks.sweethome3d.screenshotFolder";
+
+  /**
+   * Returns the camera of a screenshot as the <code>camera</code> of <code>get_3d_image</code>, with its level.
+   */
+  public static String getCameraJson(Home home) {
+    Camera camera = home.getCamera();
+    Map<String, Object> values = new LinkedHashMap<String, Object>();
+    values.put("x", round(camera.getX()));
+    values.put("y", round(camera.getY()));
+    values.put("z", round(camera.getZ()));
+    values.put("yaw", round(Math.toDegrees(camera.getYaw())));
+    values.put("pitch", round(Math.toDegrees(camera.getPitch())));
+    values.put("fov", round(Math.toDegrees(camera.getFieldOfView())));
+    Map<String, Object> json = new LinkedHashMap<String, Object>();
+    json.put("camera", values);
+    if (home.getSelectedLevel() != null) {
+      json.put("level", home.getSelectedLevel().getName());
+    }
+    json.put("mode", camera == home.getTopCamera() ? "aerial" : "virtual_visitor");
+    return AssistantShapeCommands.toJson(json);
   }
 
   /**
