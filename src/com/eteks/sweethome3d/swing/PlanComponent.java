@@ -3084,6 +3084,27 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
    * @throws InterruptedIOException if painting was interrupted (may happen only
    *           if <code>paintMode</code> is equal to <code>PaintMode.EXPORT</code>).
    */
+  /**
+   * What is drawn over the plan on screen, as marks that aren't items of the home.
+   */
+  public interface Overlay {
+    /**
+     * Paints marks over the plan of a level, in the centimeters of the plan.
+     * @param planScale the count of pixels by centimeter
+     */
+    void paint(Graphics2D g2D, Level level, float planScale);
+  }
+
+  private Overlay overlay;
+
+  /**
+   * Sets what is drawn over the plan on screen, or <code>null</code>.
+   */
+  public void setOverlay(Overlay overlay) {
+    this.overlay = overlay;
+    repaint();
+  }
+
   private void paintContent(Graphics2D g2D, Level level, float planScale, PaintMode paintMode) throws InterruptedIOException {
     Color backgroundColor = getBackgroundColor(paintMode);
     Color foregroundColor = getForegroundColor(paintMode);
@@ -3122,6 +3143,11 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
       if (!this.observerCameraHidden) {
         paintCamera(g2D, selectedItems, selectionOutlinePaint, selectionOutlineStroke, selectionColor,
             planScale, backgroundColor, foregroundColor);
+      }
+      if (this.overlay != null) {
+        Graphics2D overlayGraphics = (Graphics2D)g2D.create();
+        this.overlay.paint(overlayGraphics, level, planScale);
+        overlayGraphics.dispose();
       }
 
       // Paint alignment feedback depending on aligned object class

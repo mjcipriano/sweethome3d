@@ -1672,7 +1672,11 @@ public class HomeMCPHandler {
         + "window (the user leaves it with Escape or F11), false to bring it back"));
     setViewProperties.put("minimap", property("object", "The map of the level where the visitor stands, shown in a corner of the "
         + "3D view during a virtual visit: {\"on\":true,\"corner\":\"top_right\",\"size\":\"medium\"} (corner top_right or "
-        + "top_left; size small, medium or large), or true / false"));
+        + "top_left; size small, medium or large), or true / false. Also \"rotate\":true to turn it with the view (false keeps "
+        + "the top of the plan up), \"furniture\":true to draw the furniture, \"opacity\":0.3 to 1"));
+    setViewProperties.put("screen", property("number", "With fullscreen: the number of the screen, from 0 (default: the one of the window of the home)"));
+    setViewProperties.put("information", property("boolean", "true to show at the bottom of the 3D view the level and the room "
+        + "of the visitor and the height of their eyes"));
     tools.add(tool("set_view", "3D view of the user", "Changes how the 3D view shows on the screen of the user, to start a "
         + "walkthrough for them: the 3D view on the whole screen, and the minimap of the virtual visit, which shows the plan of "
         + "the level of the visitor with their place and the direction they look at. Nothing of the home changes. "
@@ -2115,7 +2119,7 @@ public class HomeMCPHandler {
       Object minimap = arguments.get("minimap");
       if (arguments.get("fullscreen") != null && !(arguments.get("fullscreen") instanceof Boolean)
           || minimap != null && !(minimap instanceof Boolean) && !(minimap instanceof Map)
-          || arguments.get("fullscreen") == null && minimap == null) {
+          || arguments.get("fullscreen") == null && minimap == null && !(arguments.get("information") instanceof Boolean)) {
         return toolResult("Give \"fullscreen\":true or false, and/or \"minimap\":true, false or "
             + "{\"on\":true,\"corner\":\"top_right|top_left\",\"size\":\"small|medium|large\"}.", true);
       } else if (minimap instanceof Map) {

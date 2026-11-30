@@ -326,6 +326,7 @@ public class HomeMCPPictureToolsTest {
     // The stand-in renderer of this test has no window
     String text = text("set_view", "{\"fullscreen\":true,\"minimap\":{\"on\":true,\"corner\":\"top_left\",\"size\":\"large\"}}");
     assertTrue(text, text.contains("The 3D view of the user can't be changed here"));
+    assertTrue(text("set_view", "{\"information\":true}").contains("can't be changed here"));
   }
 
   /**
@@ -378,6 +379,9 @@ public class HomeMCPPictureToolsTest {
     assertEquals("[520, 300]", String.valueOf(((Map<String, Object>)read.get("clicked")).get("pixel")).replace(".0", ""));
     assertEquals("W1", ((Map<String, Object>)read.get("center")).get("id"));
     assertEquals("the table leg", read.get("note"));
+    // The camera alone, to paste in a ticket
+    assertEquals("{\"camera\":{\"x\":120,\"y\":350,\"z\":165,\"yaw\":200,\"pitch\":12,\"fov\":70},\"mode\":\"virtual_visitor\"}",
+        com.eteks.sweethome3d.viewcontroller.HomeScreenshots.getCameraJson(this.home));
     // Another one in the same second gets an id of its own
     File second = com.eteks.sweethome3d.viewcontroller.HomeScreenshots.save(folder, createPNG(40, 30),
         com.eteks.sweethome3d.viewcontroller.HomeScreenshots.describe(this.home, null, 40, 30, null, null, null, null, null, date));
@@ -414,6 +418,13 @@ public class HomeMCPPictureToolsTest {
     String described = text("describe_image", "{\"path\":\"" + path("copy.png") + "\"}");
     assertTrue(described, described.contains("Located screenshot 2026-11-30-102305: "));
     assertTrue(described, described.contains("\"yaw\":200"));
+    // The user may choose another folder for the screenshots of a home
+    File otherFolder = new File(this.folder, "shots");
+    this.home.setProperty(com.eteks.sweethome3d.viewcontroller.HomeScreenshots.FOLDER_PROPERTY, otherFolder.getPath());
+    assertEquals(otherFolder, com.eteks.sweethome3d.viewcontroller.HomeScreenshots.getFolder(this.home));
+    assertTrue(text("list_screenshots", "{}").contains("No located screenshot of this home yet"));
+    this.home.setProperty(com.eteks.sweethome3d.viewcontroller.HomeScreenshots.FOLDER_PROPERTY, null);
+    assertTrue(text("list_screenshots", "{}").contains("2 located screenshots in "));
     // A program that edits a picture may drop its text
     ImageIO.write(image, "png", picture);
     assertEquals("2026-11-30-102305", com.eteks.sweethome3d.viewcontroller.HomeScreenshots.read(picture).get("id"));

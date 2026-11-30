@@ -1646,12 +1646,22 @@ public class HomePane extends JRootPane implements HomeView {
     preview3DMenu.add(createVisitMenuItem("visitMinimap", 1));
     preview3DMenu.add(createVisitMenuItem("visitMinimapCorner", 2));
     preview3DMenu.add(createVisitMenuItem("visitMinimapSize", 3));
+    preview3DMenu.add(createVisitMenuItem("visitMinimapRotated", 4));
+    preview3DMenu.add(createVisitMenuItem("visitMinimapFurniture", 5));
+    preview3DMenu.add(createVisitMenuItem("visitMinimapOpacity", 6));
+    preview3DMenu.add(createVisitMenuItem("visitInformation", 7));
+    preview3DMenu.add(createVisitMenuItem("visitKeys", 8));
     preview3DMenu.addSeparator();
     // A picture of the 3D view kept with the place it was taken from
     JMenuItem locatedScreenshotMenuItem = createLocatedScreenshotMenuItem(
         preferences.getLocalizedString(HomePane.class, "locatedScreenshot"), false);
     locatedScreenshotMenuItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F9, 0));
     preview3DMenu.add(locatedScreenshotMenuItem);
+    preview3DMenu.add(new JMenuItem(new AbstractAction(preferences.getLocalizedString(HomePane.class, "locatedScreenshotOptions")) {
+        public void actionPerformed(ActionEvent ev) {
+          showLocatedScreenshotOptions();
+        }
+      }));
     addActionToMenu(ActionType.CREATE_PHOTO, preview3DMenu);
     addActionToMenu(ActionType.CREATE_PHOTOS_AT_POINTS_OF_VIEW, preview3DMenu);
     addActionToMenu(ActionType.CREATE_VIDEO, preview3DMenu);
@@ -3094,9 +3104,22 @@ public class HomePane extends JRootPane implements HomeView {
               }
             } else if (choice == 2) {
               visitMinimap.cycleCorner();
-            } else {
+            } else if (choice == 3) {
               visitMinimap.setSize(VisitMinimap.SIZES.get(
                   (VisitMinimap.SIZES.indexOf(visitMinimap.getSize()) + 1) % VisitMinimap.SIZES.size()));
+            } else if (choice == 4) {
+              visitMinimap.setRotated(!visitMinimap.isRotated());
+            } else if (choice == 5) {
+              visitMinimap.setFurnitureShown(!visitMinimap.isFurnitureShown());
+            } else if (choice == 6) {
+              visitMinimap.cycleOpacity();
+            } else if (choice == 7) {
+              visitMinimap.setInformationShown(!visitMinimap.isInformationShown());
+            } else {
+              View view3D = controller.getHomeController3D().getView();
+              if (view3D instanceof JComponent) {
+                showTransientMessage((JComponent)view3D, preferences.getLocalizedString(HomePane.class, "visitKeys.text"), 9000);
+              }
             }
           }
         }
@@ -3116,6 +3139,14 @@ public class HomePane extends JRootPane implements HomeView {
    * Escape and F11 leave the full screen.
    */
   public void setFullScreenView3D(boolean fullScreen) {
+    setFullScreenView3D(fullScreen, -1);
+  }
+
+  /**
+   * Shows the 3D view on the whole of a screen, or brings it back where it was.
+   * @param screen the number of the screen from 0, or -1 for the one of the window of this home
+   */
+  public void setFullScreenView3D(boolean fullScreen, int screen) {
     final View view = this.controller.getHomeController3D().getView();
     if (!(view instanceof JComponent) || fullScreen == this.fullScreenView3D) {
       return;
@@ -3127,6 +3158,14 @@ public class HomePane extends JRootPane implements HomeView {
         return;
       }
       Rectangle screenBounds = mainWindow.getGraphicsConfiguration().getBounds();
+      try {
+        GraphicsDevice [] devices = GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices();
+        if (screen >= 0 && screen < devices.length) {
+          screenBounds = devices [screen].getDefaultConfiguration().getBounds();
+        }
+      } catch (RuntimeException ex) {
+        // The screen of the window
+      }
       this.fullScreenViewWasDetached = Boolean.parseBoolean(this.home.getProperty(view.getClass().getName() + DETACHED_VIEW_VISUAL_PROPERTY));
       // From now on, the window of the view doesn't record its place
       this.fullScreenView3D = true;
@@ -3195,7 +3234,11 @@ public class HomePane extends JRootPane implements HomeView {
    */
   private String setView3DOptions(Map<String, Object> options) {
     if (options.get("fullscreen") instanceof Boolean) {
-      setFullScreenView3D(((Boolean)options.get("fullscreen")).booleanValue());
+      setFullScreenView3D(((Boolean)options.get("fullscreen")).booleanValue(),
+          options.get("screen") instanceof Number ? ((Number)options.get("screen")).intValue() : -1);
+    }
+    if (this.visitMinimap != null && options.get("information") instanceof Boolean) {
+      this.visitMinimap.setInformationShown(((Boolean)options.get("information")).booleanValue());
     }
     Object minimap = options.get("minimap");
     if (this.visitMinimap != null && minimap != null) {
@@ -3208,6 +3251,15 @@ public class HomePane extends JRootPane implements HomeView {
         }
         if (minimapOptions.get("size") != null) {
           this.visitMinimap.setSize(String.valueOf(minimapOptions.get("size")));
+        }
+        if (minimapOptions.get("rotate") instanceof Boolean) {
+          this.visitMinimap.setRotated(((Boolean)minimapOptions.get("rotate")).booleanValue());
+        }
+        if (minimapOptions.get("furniture") instanceof Boolean) {
+          this.visitMinimap.setFurnitureShown(((Boolean)minimapOptions.get("furniture")).booleanValue());
+        }
+        if (minimapOptions.get("opacity") instanceof Number) {
+          this.visitMinimap.setOpacity(((Number)minimapOptions.get("opacity")).floatValue());
         }
         if (minimapOptions.get("on") instanceof Boolean) {
           this.visitMinimap.setOn(((Boolean)minimapOptions.get("on")).booleanValue());
@@ -3250,11 +3302,22 @@ public class HomePane extends JRootPane implements HomeView {
           this.preferences.getLocalizedString(HomePane.class, "locatedScreenshot.title"), JOptionPane.INFORMATION_MESSAGE);
       return;
     }
+    // A few words of the user about what the picture shows
+    String typedNote = null;
+    if (getScreenshotOption(SCREENSHOT_NOTE_OPTION, false)) {
+      typedNote = JOptionPane.showInputDialog(this, this.preferences.getLocalizedString(HomePane.class, "locatedScreenshot.note"),
+          this.preferences.getLocalizedString(HomePane.class, "locatedScreenshot.title"), JOptionPane.QUESTION_MESSAGE);
+      if (typedNote == null) {
+        return;
+      }
+    }
+    final String note = typedNote;
     JComponent component = (JComponent)view3D;
     int viewWidth = Math.max(160, component.getWidth());
     int viewHeight = Math.max(120, component.getHeight());
-    // At the size of the view, 1920 pixels wide at most
-    float scale = Math.min(1, 1920f / viewWidth);
+    // At the size of the view or at twice that size, 1920 or 3840 pixels wide at most
+    boolean twice = getScreenshotOption(SCREENSHOT_TWICE_OPTION, false);
+    float scale = Math.min(twice ? 2 : 1, (twice ? 3840f : 1920f) / viewWidth);
     int width = Math.round(viewWidth * scale);
     int height = Math.round(viewHeight * scale);
     List<int []> pixels = new ArrayList<int []>();
@@ -3285,7 +3348,7 @@ public class HomePane extends JRootPane implements HomeView {
           final HomeMCPHandler.Image3D image = create3DImage(request);
           EventQueue.invokeLater(new Runnable() {
               public void run() {
-                saveLocatedScreenshot(image, camera, aerial, pictureWidth, pictureHeight, clicked, screenshotFolder, view, date);
+                saveLocatedScreenshot(image, camera, aerial, pictureWidth, pictureHeight, clicked, screenshotFolder, view, date, note);
               }
             });
         }
@@ -3298,7 +3361,7 @@ public class HomePane extends JRootPane implements HomeView {
    * Saves the picture of a located screenshot with its description, and tells it in the 3D view.
    */
   private void saveLocatedScreenshot(HomeMCPHandler.Image3D image, Camera camera, boolean aerial, int width, int height,
-                                     int [] clickedPixel, File folder, JComponent component, Date date) {
+                                     int [] clickedPixel, File folder, JComponent component, Date date, String note) {
     String title = this.preferences.getLocalizedString(HomePane.class, "locatedScreenshot.title");
     if (image == null || image.getImage() == null) {
       JOptionPane.showMessageDialog(this, image != null && image.getDescription() != null ? image.getDescription()
@@ -3311,19 +3374,226 @@ public class HomePane extends JRootPane implements HomeView {
         ? getHomeItem(identified.get(1)) : null;
     Map<String, Object> description = HomeScreenshots.describe(this.home, camera, aerial,
         this.controller != null ? this.controller.getVersion() : null, width, height,
-        image.getDescription(), center, clicked, clickedPixel, null, date);
+        image.getDescription(), center, clicked, clickedPixel, note, date);
     try {
       byte [] picture = image.getImage();
-      if (!"false".equals(this.home.getProperty(LOCATED_SCREENSHOT_STRIP_PROPERTY))) {
+      // The map of the visit in its corner, as on the screen
+      boolean map = !aerial && this.visitMinimap != null && this.visitMinimap.isOn()
+          && getScreenshotOption(SCREENSHOT_MINIMAP_OPTION, true);
+      if (map) {
+        picture = addScreenshotMinimap(picture, camera);
+        description.put("minimap", Boolean.TRUE);
+      }
+      if (!"false".equals(this.home.getProperty(LOCATED_SCREENSHOT_STRIP_PROPERTY))
+          && getScreenshotOption(SCREENSHOT_STRIP_OPTION, true)) {
         picture = addScreenshotStrip(picture, HomeScreenshots.getSummary(description), clickedPixel);
       }
       File file = HomeScreenshots.save(folder, picture, description);
+      if (getScreenshotOption(SCREENSHOT_CLIPBOARD_OPTION, false)) {
+        copyImageToClipboard(picture);
+      }
+      if (getScreenshotOption(SCREENSHOT_POINT_OF_VIEW_OPTION, false)) {
+        // Among the points of view of the home, to come back there with one click
+        Camera storedCamera = camera.clone();
+        storedCamera.setName("Screenshot " + new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(date));
+        List<Camera> storedCameras = new ArrayList<Camera>(this.home.getStoredCameras());
+        storedCameras.add(0, storedCamera);
+        this.home.setStoredCameras(storedCameras);
+      }
+      updateScreenshotGlyphs();
       showTransientMessage(component, this.preferences.getLocalizedString(HomePane.class, "locatedScreenshot.saved", file.getPath()));
     } catch (IOException ex) {
       JOptionPane.showMessageDialog(this, this.preferences.getLocalizedString(HomePane.class, "locatedScreenshot.error")
           + "\n" + com.eteks.sweethome3d.tools.SavingAccess.describeFailure(ex, new File(folder, "screenshot.png")),
           title, JOptionPane.ERROR_MESSAGE);
     }
+  }
+
+  private static final String SCREENSHOT_STRIP_OPTION = "screenshotStrip";
+  private static final String SCREENSHOT_TWICE_OPTION = "screenshotTwice";
+  private static final String SCREENSHOT_CLIPBOARD_OPTION = "screenshotClipboard";
+  private static final String SCREENSHOT_NOTE_OPTION = "screenshotNote";
+  private static final String SCREENSHOT_POINT_OF_VIEW_OPTION = "screenshotPointOfView";
+  private static final String SCREENSHOT_MINIMAP_OPTION = "screenshotMinimap";
+  private static final String SCREENSHOT_GLYPHS_OPTION = "screenshotGlyphs";
+
+  private static boolean getScreenshotOption(String option, boolean defaultValue) {
+    try {
+      return java.util.prefs.Preferences.userNodeForPackage(HomePane.class).getBoolean(option, defaultValue);
+    } catch (RuntimeException ex) {
+      return defaultValue;
+    }
+  }
+
+  private static void setScreenshotOption(String option, boolean value) {
+    try {
+      java.util.prefs.Preferences.userNodeForPackage(HomePane.class).putBoolean(option, value);
+    } catch (RuntimeException ex) {
+      // Kept for nothing
+    }
+  }
+
+  /**
+   * Shows the options of the located screenshots: where they are saved, their size and what goes with them.
+   */
+  private void showLocatedScreenshotOptions() {
+    File defaultFolder = this.home.getName() != null ? new File(this.home.getName() + ".screenshots") : null;
+    File folder = HomeScreenshots.getFolder(this.home);
+    final JTextField folderField = new JTextField(folder != null ? folder.getPath() : "", 34);
+    JButton browseButton = new JButton(this.preferences.getLocalizedString(HomePane.class, "locatedScreenshotOptions.browse"));
+    browseButton.addActionListener(new ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          javax.swing.JFileChooser chooser = new javax.swing.JFileChooser(folderField.getText());
+          chooser.setFileSelectionMode(javax.swing.JFileChooser.DIRECTORIES_ONLY);
+          if (chooser.showOpenDialog(HomePane.this) == javax.swing.JFileChooser.APPROVE_OPTION) {
+            folderField.setText(chooser.getSelectedFile().getPath());
+          }
+        }
+      });
+    JPanel folderPanel = new JPanel(new java.awt.BorderLayout(5, 0));
+    folderPanel.add(folderField, java.awt.BorderLayout.CENTER);
+    folderPanel.add(browseButton, java.awt.BorderLayout.EAST);
+    String [] keys = {SCREENSHOT_TWICE_OPTION, SCREENSHOT_STRIP_OPTION, SCREENSHOT_MINIMAP_OPTION, SCREENSHOT_NOTE_OPTION,
+        SCREENSHOT_CLIPBOARD_OPTION, SCREENSHOT_POINT_OF_VIEW_OPTION, SCREENSHOT_GLYPHS_OPTION};
+    boolean [] defaults = {false, true, true, false, false, false, false};
+    javax.swing.JCheckBox [] boxes = new javax.swing.JCheckBox [keys.length];
+    JPanel panel = new JPanel(new java.awt.GridLayout(0, 1, 0, 3));
+    panel.add(new JLabel(this.preferences.getLocalizedString(HomePane.class, "locatedScreenshotOptions.folder")));
+    panel.add(folderPanel);
+    for (int i = 0; i < keys.length; i++) {
+      boxes [i] = new javax.swing.JCheckBox(this.preferences.getLocalizedString(HomePane.class, "locatedScreenshotOptions." + keys [i]),
+          getScreenshotOption(keys [i], defaults [i]));
+      panel.add(boxes [i]);
+    }
+    if (JOptionPane.showConfirmDialog(this, panel, this.preferences.getLocalizedString(HomePane.class, "locatedScreenshot.title"),
+            JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
+      for (int i = 0; i < keys.length; i++) {
+        setScreenshotOption(keys [i], boxes [i].isSelected());
+      }
+      String chosen = folderField.getText().trim();
+      // The folder beside the file of the home isn't a choice to keep
+      boolean custom = chosen.length() > 0 && new File(chosen).isAbsolute()
+          && (defaultFolder == null || !new File(chosen).equals(defaultFolder));
+      String current = this.home.getProperty(HomeScreenshots.FOLDER_PROPERTY);
+      if (custom ? !chosen.equals(current) : current != null) {
+        this.controller.setHomeProperty(HomeScreenshots.FOLDER_PROPERTY, custom ? chosen : null);
+      }
+      updateScreenshotGlyphs();
+    }
+  }
+
+  /**
+   * Shows in the plan where the located screenshots of the home were taken from, if the user asked for it.
+   * A double click on one of these marks opens its picture.
+   */
+  private void updateScreenshotGlyphs() {
+    View planView = this.controller.getPlanController().getView();
+    if (!(planView instanceof PlanComponent)) {
+      return;
+    }
+    final PlanComponent plan = (PlanComponent)planView;
+    if (!getScreenshotOption(SCREENSHOT_GLYPHS_OPTION, false)) {
+      plan.setOverlay(null);
+      return;
+    }
+    final List<Map<String, Object>> screenshots = HomeScreenshots.list(this.home);
+    plan.setOverlay(new PlanComponent.Overlay() {
+        public void paint(Graphics2D g2D, Level level, float planScale) {
+          g2D.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+          for (Map<String, Object> screenshot : screenshots) {
+            if (level != null && screenshot.get("level") != null && !level.getName().equals(screenshot.get("level"))) {
+              continue;
+            }
+            com.eteks.sweethome3d.viewcontroller.HomeViewpoints.Pose pose = HomeScreenshots.getPose(screenshot);
+            if (pose != null) {
+              // A camera: a body, and the direction it looked at
+              float size = 9 / planScale;
+              double directionX = -Math.sin(pose.getYaw());
+              double directionY = Math.cos(pose.getYaw());
+              g2D.setColor(new Color(0x2F6FE0));
+              g2D.setStroke(new BasicStroke(2 / planScale));
+              g2D.draw(new java.awt.geom.Line2D.Double(pose.getX(), pose.getY(),
+                  pose.getX() + directionX * size * 2.2, pose.getY() + directionY * size * 2.2));
+              g2D.fill(new java.awt.geom.Ellipse2D.Double(pose.getX() - size / 2, pose.getY() - size / 2, size, size));
+              g2D.setColor(Color.WHITE);
+              g2D.setStroke(new BasicStroke(1 / planScale));
+              g2D.draw(new java.awt.geom.Ellipse2D.Double(pose.getX() - size / 2, pose.getY() - size / 2, size, size));
+            }
+          }
+        }
+      });
+    if (!Boolean.TRUE.equals(plan.getClientProperty("screenshotGlyphsListener"))) {
+      plan.putClientProperty("screenshotGlyphsListener", Boolean.TRUE);
+      plan.addMouseListener(new MouseAdapter() {
+          @Override
+          public void mouseClicked(MouseEvent ev) {
+            if (ev.getClickCount() == 2 && getScreenshotOption(SCREENSHOT_GLYPHS_OPTION, false)) {
+              float x = plan.convertXPixelToModel(ev.getX());
+              float y = plan.convertYPixelToModel(ev.getY());
+              float reach = 9 / plan.getScale();
+              for (Map<String, Object> screenshot : HomeScreenshots.list(home)) {
+                com.eteks.sweethome3d.viewcontroller.HomeViewpoints.Pose pose = HomeScreenshots.getPose(screenshot);
+                Level level = home.getSelectedLevel();
+                if (pose != null && Math.hypot(pose.getX() - x, pose.getY() - y) <= reach
+                    && (level == null || screenshot.get("level") == null || level.getName().equals(screenshot.get("level")))) {
+                  try {
+                    java.awt.Desktop.getDesktop().open(HomeScreenshots.getPictureFile(home, screenshot));
+                  } catch (Exception ex) {
+                    // No program opens pictures here
+                  }
+                  break;
+                }
+              }
+            }
+          }
+        });
+    }
+  }
+
+  private static void copyImageToClipboard(byte [] png) {
+    try {
+      final BufferedImage image = ImageIO.read(new java.io.ByteArrayInputStream(png));
+      Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.Transferable() {
+          public java.awt.datatransfer.DataFlavor [] getTransferDataFlavors() {
+            return new java.awt.datatransfer.DataFlavor [] {java.awt.datatransfer.DataFlavor.imageFlavor};
+          }
+
+          public boolean isDataFlavorSupported(java.awt.datatransfer.DataFlavor flavor) {
+            return java.awt.datatransfer.DataFlavor.imageFlavor.equals(flavor);
+          }
+
+          public Object getTransferData(java.awt.datatransfer.DataFlavor flavor) throws java.awt.datatransfer.UnsupportedFlavorException {
+            if (!isDataFlavorSupported(flavor)) {
+              throw new java.awt.datatransfer.UnsupportedFlavorException(flavor);
+            }
+            return image;
+          }
+        }, null);
+    } catch (IOException ex) {
+      // The picture is in its file
+    } catch (RuntimeException ex) {
+      // No clipboard here
+    }
+  }
+
+  /**
+   * Returns a PNG picture of a virtual visit with the map of the visit drawn in its corner.
+   */
+  private byte [] addScreenshotMinimap(byte [] png, Camera camera) throws IOException {
+    BufferedImage image = ImageIO.read(new java.io.ByteArrayInputStream(png));
+    if (image == null) {
+      return png;
+    }
+    Rectangle bounds = VisitMinimap.getBounds(new Rectangle(0, 0, image.getWidth(), image.getHeight()),
+        this.visitMinimap.getCorner(), this.visitMinimap.getSize());
+    Graphics2D g2D = image.createGraphics();
+    g2D.translate(bounds.x, bounds.y);
+    VisitMinimap.paintMap(g2D, this.home, camera, bounds.width, this.visitMinimap.getSpan(),
+        this.visitMinimap.isRotated(), this.visitMinimap.isFurnitureShown());
+    g2D.dispose();
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    ImageIO.write(image, "png", out);
+    return out.toByteArray();
   }
 
   /** The property of a home set to <code>false</code> to save its screenshots without the strip that tells their place. */
@@ -3384,6 +3654,10 @@ public class HomePane extends JRootPane implements HomeView {
    * Shows a message for a few seconds at the bottom of a component, without taking the focus.
    */
   private static void showTransientMessage(JComponent component, String message) {
+    showTransientMessage(component, message, 3500);
+  }
+
+  private static void showTransientMessage(JComponent component, String message, int duration) {
     if (!component.isShowing()) {
       return;
     }
@@ -3399,7 +3673,7 @@ public class HomePane extends JRootPane implements HomeView {
     Point location = component.getLocationOnScreen();
     window.setLocation(location.x + 8, location.y + component.getHeight() - window.getHeight() - 8);
     window.setVisible(true);
-    Timer timer = new Timer(3500, new ActionListener() {
+    Timer timer = new Timer(duration, new ActionListener() {
         public void actionPerformed(ActionEvent ev) {
           window.dispose();
         }
@@ -4603,6 +4877,7 @@ public class HomePane extends JRootPane implements HomeView {
       view3DPopup.add(createVisitMenuItem("visitMinimap", 1));
       // The map of the level where the visitor stands, as the user left it
       this.visitMinimap = new VisitMinimap(home, view3D);
+      updateScreenshotGlyphs();
       view3D.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(KeyEvent.VK_P, 0), "visitMinimap");
       view3D.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(
           KeyStroke.getKeyStroke(KeyEvent.VK_P, KeyEvent.SHIFT_DOWN_MASK), "visitMinimapCorner");
@@ -4610,10 +4885,26 @@ public class HomePane extends JRootPane implements HomeView {
       view3D.getActionMap().put("visitMinimap", createVisitMenuItem("visitMinimap", 1).getAction());
       view3D.getActionMap().put("visitMinimapCorner", createVisitMenuItem("visitMinimapCorner", 2).getAction());
       view3D.getActionMap().put("fullScreen3D", createVisitMenuItem("fullScreen3D", 0).getAction());
+      view3D.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(KeyEvent.VK_H, 0), "visitInformation");
+      view3D.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(
+          KeyStroke.getKeyStroke(KeyEvent.VK_SLASH, KeyEvent.SHIFT_DOWN_MASK), "visitKeys");
+      view3D.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(KeyEvent.VK_F1, 0), "visitKeys");
+      view3D.getActionMap().put("visitInformation", createVisitMenuItem("visitInformation", 7).getAction());
+      view3D.getActionMap().put("visitKeys", createVisitMenuItem("visitKeys", 8).getAction());
       view3DPopup.addSeparator();
       // A picture of the 3D view that tells what is at the place of the click
       view3DPopup.add(createLocatedScreenshotMenuItem(
           this.preferences.getLocalizedString(HomePane.class, "locatedScreenshotHere"), true));
+      view3DPopup.add(new JMenuItem(new AbstractAction(this.preferences.getLocalizedString(HomePane.class, "copyCameraAsJson")) {
+          public void actionPerformed(ActionEvent ev) {
+            try {
+              Toolkit.getDefaultToolkit().getSystemClipboard().setContents(
+                  new java.awt.datatransfer.StringSelection(HomeScreenshots.getCameraJson(home)), null);
+            } catch (RuntimeException ex) {
+              // No clipboard here
+            }
+          }
+        }));
       final JComponent screenshotView = view3D;
       view3DPopup.addPopupMenuListener(new PopupMenuListener() {
           public void popupMenuWillBecomeVisible(PopupMenuEvent ev) {

@@ -299,16 +299,25 @@ whole screen:
 
 **Move the map to the other corner** (Shift+P) puts it at the top right or at
 the top left, and **Change the size of the map** draws it small, medium or
-large: 15, 22 or 30 % of the height of the view. Choosing the map during an
+large: 15, 22 or 30 % of the height of the view. Three more items of the
+3D view menu change it: **Turn the map with the view** draws what the visitor
+looks at up the map, the names of the rooms upright; **Show or hide the
+furniture on the map** draws the pieces that stand on the floor in light
+gray; **Change the opacity of the map** goes through 88, 100 and 60 %.
+
+**Level, room and eye height of the visit** (H) shows a line at the bottom of
+the 3D view, as "Level 1 - Upstairs Hallway - eyes 160 cm". **Keys of the
+visit** (? or F1) lists the keys of the 3D view for a few seconds. Choosing the map during an
 aerial view starts the virtual visit. Whether it shows, its corner and its
 size are kept for the next homes and the next launches.
 
 The map is a window of its own above the 3D view, drawn in 2D: it adds
 nothing to the 3D scene. It hides when another program is in front.
 
-Through the [MCP server](MCP_SERVER.md), `set_view` sets both
-(`{"fullscreen":true,"minimap":{"on":true,"corner":"top_right","size":"medium"}}`)
-and `get_3d_info` tells their state.
+Through the [MCP server](MCP_SERVER.md), `set_view` sets all of it
+(`{"fullscreen":true,"screen":0,"information":true,"minimap":{"on":true,"corner":"top_right","size":"medium","rotate":false,"furniture":true,"opacity":0.88}}`;
+`screen` is the number of the screen that the view fills, the one of the
+window of the home by default) and `get_3d_info` tells its state.
 
 ## Located screenshots
 
@@ -333,9 +342,25 @@ the same name:
 | `2026-11-30-102305.json` | The description: `home`, `version` (the label of the latest saved version), `application`, `camera` (`mode`, `x`, `y`, `z` from the elevation 0, `height` above the selected level, `yaw`, `pitch`, `fov`, and `look_at`, the point at the center of the picture), `level`, `all_levels`, `width`, `height`, `renderer`, and `center` and `clicked`: the `id`, the `name`, the `part`, the `material` and the `point` of what is drawn there |
 
 A program that edits the picture may drop its text chunk: the JSON file
-beside it still tells its place. The property
-`com.eteks.sweethome3d.screenshotStrip` of a home set to `false` saves its
-pictures without the strip.
+beside it still tells its place.
+
+**3D view > Located screenshot options...** chooses:
+
+| Option | Does |
+| --- | --- |
+| Folder | Another folder for the screenshots of this home, kept with the home. The tools of the MCP server read it too |
+| Twice the size of the 3D view | A picture 3840 pixels wide at most |
+| Strip under the picture | On by default |
+| Map of the virtual visit in the picture | Draws the map in its corner when it shows on the screen, on by default; the description gets `"minimap":true` |
+| Ask for a note | A few words typed for each screenshot, kept as `note` and listed by `list_screenshots` |
+| Copy the picture to the clipboard | |
+| Add its camera to the points of view | "Screenshot 2026-11-30 10:23:05", at the top of the points of view of the home |
+| Show where the screenshots were taken in the plan | A blue dot with the direction of the look, on the level of each screenshot. A double click on one opens its picture |
+
+**Copy camera as JSON**, in the menu of a right click in the 3D view, copies
+the camera without taking a picture, as
+`{"camera":{"x":120,"y":350,"z":165,"yaw":200,"pitch":12,"fov":70},"level":"Level 1","mode":"virtual_visitor"}`:
+its `camera` is the one `get_3d_image` takes.
 
 Through the [MCP server](MCP_SERVER.md), `list_screenshots` lists them,
 `get_screenshot` returns one with its description, `describe_image` reads the
