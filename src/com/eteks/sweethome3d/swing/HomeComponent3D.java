@@ -3504,8 +3504,11 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
         // Turning around the home is done with the mouse dragged
         return;
       }
-      if (this.mouseLookCapture == null) {
-        this.mouseLookCapture = new MouseLookCapture(component3D != null ? component3D : HomeComponent3D.this,
+      // The component that draws the home is created again when the view changes of window, as it does to fill
+      // the screen: the pointer is kept in the one that shows now
+      Component lookView = component3D != null ? component3D : HomeComponent3D.this;
+      if (this.mouseLookCapture == null || this.mouseLookCapture.getView() != lookView) {
+        this.mouseLookCapture = new MouseLookCapture(lookView,
             new MouseLookCapture.Listener() {
               public void pointerMoved(int dx, int dy) {
                 if (!isNavigationPossible() || home.getCamera() == home.getTopCamera()) {
