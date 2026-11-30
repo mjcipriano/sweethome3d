@@ -59,7 +59,7 @@ class AssistantShapeCommands {
   static final String ROOF_SPEC_PROPERTY = "assistantRoofSpec";
   /** The property of a roof that tells how its model was built: 2 since its downspouts come down against the walls. */
   static final String ROOF_BUILD_PROPERTY = "assistantRoofBuild";
-  static final String ROOF_BUILD = "2";
+  static final String ROOF_BUILD = "3";
   /** The property of the ceiling of a room under a roof that tells how it was built: 2 since it's closed down to low walls. */
   static final String CEILING_BUILD_PROPERTY = "assistantCeilingBuild";
   /** Property of the window of a dormer storing the id of its roof. */
@@ -2900,6 +2900,59 @@ class AssistantShapeCommands {
               addCeiling(mesh, flat, flatPlane, material);
             }
           }
+        }
+      }
+      // Under a valley between the roof and the thinner roof of a dormer, the ceiling steps from an underside
+      // to the other one: a band closes the step
+      for (double [] step : AssistantRoofGeometry.getUndersideSteps(roof.model.getGeometry().getCeilingCells())) {
+        double stepLength = Math.hypot(step [2] - step [0], step [3] - step [1]);
+        int count = (int)Math.max(1, Math.ceil(stepLength / 10));
+        java.util.TreeSet<Double> limits = new java.util.TreeSet<Double>();
+        for (int i = 0; i <= count; i++) {
+          limits.add((double)i / count);
+        }
+        if (!Double.isNaN(flatHeight) && Math.abs(step [5] - step [4]) > 1E-6) {
+          // Cut where each underside reaches the flat part of the ceiling
+          for (int k = 6; k <= 7; k++) {
+            double t = (flatHeight - (roof.elevation - roomElevation - CEILING_GAP) + step [k] + (k == 6 ? -0.3 : 0.3) - step [4])
+                / (step [5] - step [4]);
+            if (t > 0 && t < 1) {
+              limits.add(t);
+            }
+          }
+        }
+        Double [] ts = limits.toArray(new Double [limits.size()]);
+        for (int i = 0; i + 1 < ts.length; i++) {
+          double t1 = ts [i];
+          double t2 = ts [i + 1];
+          double x1 = step [0] + (step [2] - step [0]) * t1;
+          double y1 = step [1] + (step [3] - step [1]) * t1;
+          double x2 = step [0] + (step [2] - step [0]) * t2;
+          double y2 = step [1] + (step [3] - step [1]) * t2;
+          if (!roomArea.contains((x1 + x2) / 2, (y1 + y2) / 2)) {
+            continue;
+          }
+          double base = roof.elevation - roomElevation - CEILING_GAP;
+          double top1 = step [4] + (step [5] - step [4]) * t1 + base;
+          double top2 = step [4] + (step [5] - step [4]) * t2 + base;
+          double low1 = top1 - step [7] - 0.3;
+          double low2 = top2 - step [7] - 0.3;
+          double high1 = top1 - step [6] + 0.3;
+          double high2 = top2 - step [6] + 0.3;
+          if (!Double.isNaN(flatHeight)) {
+            // Under the flat part of the ceiling only
+            low1 = Math.min(low1, flatHeight);
+            low2 = Math.min(low2, flatHeight);
+            high1 = Math.min(high1, flatHeight);
+            high2 = Math.min(high2, flatHeight);
+          }
+          if (high1 - low1 < 0.05 && high2 - low2 < 0.05) {
+            continue;
+          }
+          float [][] band = {{(float)x1, (float)low1, (float)y1}, {(float)x2, (float)low2, (float)y2},
+                             {(float)x2, (float)high2, (float)y2}, {(float)x1, (float)high1, (float)y1}};
+          mesh.addPolygon(band, material, (float)step [8], 0, (float)step [9]);
+          mesh.addPolygon(band, material, (float)-step [8], 0, (float)-step [9]);
         }
       }
     }

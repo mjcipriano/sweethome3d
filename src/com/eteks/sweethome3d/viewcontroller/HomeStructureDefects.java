@@ -126,6 +126,34 @@ final class HomeStructureDefects {
       if (!isViewable(roof.piece.getLevel()) || roof.model.getDormerCount() == 0) {
         continue;
       }
+      // The models built before the build 3 leave the step between the underside of the roof and the
+      // thinner one of a dormer open, along the valleys where their tops meet
+      String build = roof.piece.getProperty(AssistantShapeCommands.ROOF_BUILD_PROPERTY);
+      int buildNumber = 0;
+      try {
+        buildNumber = build != null ? Integer.parseInt(build) : 0;
+      } catch (NumberFormatException ex) {
+        // As a model without number
+      }
+      if (buildNumber < 3) {
+        double thickness = Double.NaN;
+        boolean thinner = false;
+        for (AssistantRoofGeometry.Part part : roof.model.getGeometry().getParts()) {
+          if (!part.isDormer()) {
+            thickness = part.getThickness();
+          }
+        }
+        for (AssistantRoofGeometry.Part part : roof.model.getGeometry().getParts()) {
+          thinner |= part.isDormer() && part.getThickness() < thickness - 0.05;
+        }
+        if (thinner) {
+          HomeDiagnostics.add(issues, counts, new Issue(Type.ROOF_SEAM, "The roof "
+              + HomeDefects.name(HomeItemIds.getId(roof.piece) != null ? HomeItemIds.getId(roof.piece) : "", roof.piece.getName())
+              + " was built by a version that left a slit under the valleys where the roofs of its dormers meet it: the "
+              + "sky shows from the rooms under them. Build it again (modify_roof with \"rebuild\":true, or fix_home)",
+              roof.piece, null));
+        }
+      }
       List<GeneratedModelFaces.Face> faces = GeneratedModelFaces.getFaces(roof.piece, 200000);
       if (faces == null) {
         continue;

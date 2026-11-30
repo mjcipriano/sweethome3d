@@ -1732,6 +1732,7 @@ class AssistantBuildingCommands {
           addOnce(modifiedItems, issue.getOtherItem());
           break;
         case DORMER_SEAM :
+        case ROOF_SEAM :
           addOnce(seamedRoofs, issue.getItem());
           break;
         case DOWNSPOUT_OFF_WALL :
