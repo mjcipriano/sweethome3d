@@ -1,5 +1,23 @@
 # Changelog
 
+## [7.41.0](https://github.com/mjcipriano/sweethome3d/compare/v7.40.0...v7.41.0) (2026-11-30)
+
+
+### Features
+
+* check_home and its visual sweep find see-through openings ([c8c6190](https://github.com/mjcipriano/sweethome3d/commit/c8c619095b5ca912b67a3cadd542f6a139ccf38e))
+* check_home finds open sides of rooms, rooms that overlap and slots between walls ([85f3107](https://github.com/mjcipriano/sweethome3d/commit/85f31072d92ba8b4d676e4de085da18970fc685c))
+* the visual sweep finds the outside seen where no door nor window opens ([02ec970](https://github.com/mjcipriano/sweethome3d/commit/02ec970ea2be097ed030a170b3faf3e54bb5369c))
+
+
+### Bug Fixes
+
+* a roof and its dormers are closed under their valleys ([c33b41e](https://github.com/mjcipriano/sweethome3d/commit/c33b41e55c06c8a24e12c80a62a40e0aefb1ed20)), closes [#246](https://github.com/mjcipriano/sweethome3d/issues/246)
+* add_wall honors its level, fix_home keeps the walls of a corner on their line ([89f7d28](https://github.com/mjcipriano/sweethome3d/commit/89f7d28772af688aa132b5de2c2f88b6b2b753ae)), closes [#246](https://github.com/mjcipriano/sweethome3d/issues/246)
+* roof valleys closed under dormers, add_wall level, corner joins and T-junctions ([2d31c77](https://github.com/mjcipriano/sweethome3d/commit/2d31c770438b347befadc9d5f817c328eab4e15e))
+* the application renews the program that clients launch ([007e32f](https://github.com/mjcipriano/sweethome3d/commit/007e32fe75463289314d655b631fe79fd5363459))
+* the application renews the program that clients launch ([e12fae3](https://github.com/mjcipriano/sweethome3d/commit/e12fae35f8ce8560c6e39e26e63a18b32182c2bc)), closes [#244](https://github.com/mjcipriano/sweethome3d/issues/244)
+
 ## [7.40.0](https://github.com/mjcipriano/sweethome3d/compare/v7.39.0...v7.40.0) (2026-11-30)
 
 
