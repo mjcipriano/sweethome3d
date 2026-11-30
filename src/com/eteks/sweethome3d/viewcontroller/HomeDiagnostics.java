@@ -132,6 +132,8 @@ public class HomeDiagnostics {
     DORMER_OPEN_BELOW(false),
     /** The walls of a dormer of a roof built by an earlier version don't meet at its corners. */
     DORMER_SEAM(true),
+    /** The undersides of a roof and of its dormers, built by an earlier version, leave a slit along their valleys. */
+    ROOF_SEAM(true),
     /** A finish of a wall side stops above or under the line where a lower roof meets the wall. */
     FINISH_BAND_CROSSES_ROOF(false),
     /** The ceiling of a room under a roof leaves slits over the walls that stop under it. */
@@ -465,7 +467,8 @@ public class HomeDiagnostics {
             float distance = (float)Math.hypot(
                 x - (otherEnd == 0 ? other.getXStart() : other.getXEnd()),
                 y - (otherEnd == 0 ? other.getYStart() : other.getYEnd()));
-            if (distance <= closestDistance) {
+            if (distance <= closestDistance
+                && !isEndAgainstSide(wall, end, other, otherEnd) && !isEndAgainstSide(other, otherEnd, wall, end)) {
               closestDistance = distance;
               closest = other;
               closestIndex = j;
@@ -481,6 +484,29 @@ public class HomeDiagnostics {
         }
       }
     }
+  }
+
+  /**
+   * Returns <code>true</code> if an end of <code>wall</code> stands against the side of <code>other</code>,
+   * which goes on beyond the whole thickness of <code>wall</code> up to its own end: the T junction of
+   * a wall that stops at a wall running by, where no corner is left open.
+   */
+  static boolean isEndAgainstSide(Wall wall, int end, Wall other, int otherEnd) {
+    float x = end == 0 ? wall.getXStart() : wall.getXEnd();
+    float y = end == 0 ? wall.getYStart() : wall.getYEnd();
+    double dx = wall.getXEnd() - wall.getXStart();
+    double dy = wall.getYEnd() - wall.getYStart();
+    double otherDx = other.getXEnd() - other.getXStart();
+    double otherDy = other.getYEnd() - other.getYStart();
+    double lengths = Math.hypot(dx, dy) * Math.hypot(otherDx, otherDy);
+    if (lengths == 0 || Math.abs(dx * otherDy - dy * otherDx) < 0.5 * lengths) {
+      // Walls in line, or close to it
+      return false;
+    }
+    double distance = java.awt.geom.Line2D.ptSegDist(other.getXStart(), other.getYStart(), other.getXEnd(), other.getYEnd(), x, y);
+    double endsDistance = Math.hypot(x - (otherEnd == 0 ? other.getXStart() : other.getXEnd()),
+        y - (otherEnd == 0 ? other.getYStart() : other.getYEnd()));
+    return distance <= other.getThickness() / 2 + 0.5 && endsDistance >= wall.getThickness() / 2 - 0.1;
   }
 
   private static void checkRooms(Home home, List<Room> rooms, List<Issue> issues) {

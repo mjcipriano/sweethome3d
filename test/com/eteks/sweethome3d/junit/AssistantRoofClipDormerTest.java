@@ -600,4 +600,101 @@ public class AssistantRoofClipDormerTest {
       setClosedDormerCorners(true);
     }
   }
+
+  /**
+   * Returns the number of looks from a point under a roof, towards everything above its eaves, that
+   * no face of its model turned to that point stops: the sky shows there.
+   */
+  private static int countLooksAtSky(List<float [][]> faces, float eyeX, float eyeY, float minX, float minY, float maxX, float maxY) {
+    float low = Float.MAX_VALUE;
+    for (float [][] face : faces) {
+      for (float [] vertex : face) {
+        low = Math.min(low, vertex [1]);
+      }
+    }
+    double [] eye = {eyeX, low + 5, eyeY};
+    int sky = 0;
+    for (double azimuth = 0; azimuth < 360; azimuth += 0.25) {
+      for (double elevation = 15; elevation < 90; elevation += 0.25) {
+        double cos = Math.cos(Math.toRadians(elevation));
+        double [] direction = {cos * Math.cos(Math.toRadians(azimuth)), Math.sin(Math.toRadians(elevation)),
+                               cos * Math.sin(Math.toRadians(azimuth))};
+        // Where the look is 40 cm above the eye, over the underside of the eaves
+        double reach = 40 / direction [1];
+        double x = eye [0] + direction [0] * reach;
+        double y = eye [2] + direction [2] * reach;
+        if (x < minX || x > maxX || y < minY || y > maxY) {
+          continue;
+        }
+        boolean stopped = false;
+        for (int f = 0; f < faces.size() && !stopped; f++) {
+          float [][] face = faces.get(f);
+          for (int i = 1; i + 1 < face.length && !stopped; i++) {
+            float [] a = face [0];
+            float [] b = face [i];
+            float [] c = face [i + 1];
+            double e1x = b [0] - a [0], e1y = b [1] - a [1], e1z = b [2] - a [2];
+            double e2x = c [0] - a [0], e2y = c [1] - a [1], e2z = c [2] - a [2];
+            double nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+            double facing = nx * direction [0] + ny * direction [1] + nz * direction [2];
+            if (facing >= 0) {
+              // Seen from behind
+              continue;
+            }
+            double px = direction [1] * e2z - direction [2] * e2y;
+            double py = direction [2] * e2x - direction [0] * e2z;
+            double pz = direction [0] * e2y - direction [1] * e2x;
+            double determinant = e1x * px + e1y * py + e1z * pz;
+            if (Math.abs(determinant) < 1E-12) {
+              continue;
+            }
+            double tx = eye [0] - a [0], ty = eye [1] - a [1], tz = eye [2] - a [2];
+            double u = (tx * px + ty * py + tz * pz) / determinant;
+            double qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x;
+            double v = (direction [0] * qx + direction [1] * qy + direction [2] * qz) / determinant;
+            double t = (e2x * qx + e2y * qy + e2z * qz) / determinant;
+            stopped = u >= -1E-9 && v >= -1E-9 && u + v <= 1 + 1E-9 && t > 0;
+          }
+        }
+        if (!stopped) {
+          sky++;
+        }
+      }
+    }
+    return sky;
+  }
+
+  /**
+   * The underside of a roof and the thinner one of the roof of a dormer are joined along their valleys;
+   * the roofs built without it are reported, and built again by fix_home.
+   */
+  @Test
+  public void testValleysOfDormersAreClosed() throws Exception {
+    run("{\"action\":\"add_rectangular_room\",\"name\":\"Attic\",\"x\":0,\"y\":0,\"width\":1000,\"depth\":600,"
+        + "\"thickness\":20,\"height\":250}");
+    for (String dormer : new String [] {"\"type\":\"gable\",\"width\":160,\"height\":100,\"setback\":25",
+                                         "\"type\":\"gable\",\"width\":400,\"height\":20,\"setback\":0,\"ridge\":\"match\"",
+                                         "\"type\":\"hip\",\"width\":160,\"height\":100,\"setback\":25",
+                                         "\"type\":\"shed\",\"width\":200,\"height\":100,\"setback\":25"}) {
+      String summary = run("{\"action\":\"add_roof\",\"points\":[[-10,-10],[1010,-10],[1010,610],[-10,610]],\"eave_height\":120,"
+          + "\"pitch\":40,\"overhang\":30,\"type\":\"gable\",\"dormers\":[{\"side\":\"south\",\"offset\":500," + dormer + "}]}");
+      assertFalse(summary, summary.contains("NOT BUILT"));
+      HomePieceOfFurniture roof = getRoof();
+      assertEquals(dormer, 0, countLooksAtSky(getModelFaces(roof), 500, 300, 0, 0, 1000, 600));
+      assertEquals(dormer, 0, countLooksAtSky(getModelFaces(roof), 300, 200, 0, 0, 1000, 600));
+      assertFalse(run("{\"action\":\"check_home\"}").contains("[roof_seam]"));
+      // A roof with the number of an earlier build is to build again
+      roof.setProperty("assistantRoofBuild", "2");
+      String check = run("{\"action\":\"check_home\"}");
+      assertTrue(check, check.contains("[roof_seam] The roof " + HomeItemIds.getId(roof)));
+      run("{\"action\":\"fix_home\"}");
+      assertEquals("3", getRoof().getProperty("assistantRoofBuild"));
+      assertFalse(run("{\"action\":\"check_home\"}").contains("[roof_seam]"));
+      this.home.deletePieceOfFurniture(getRoof());
+    }
+    // A roof without dormer has nothing to join
+    run("{\"action\":\"add_roof\",\"points\":[[-10,-10],[1010,-10],[1010,610],[-10,610]],\"eave_height\":120,\"pitch\":40}");
+    getRoof().setProperty("assistantRoofBuild", "2");
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[roof_seam]"));
+  }
 }

@@ -2594,10 +2594,27 @@ public class AssistantCommandExecutor {
     if (!(height > 0) || !sizeSane(height)) {
       height = this.preferences.getNewWallHeight();
     }
+    Level level = this.home.getSelectedLevel();
+    if (command.getString("level") != null) {
+      List<Level> levels = HomeItemIds.findLevels(this.home, command.getString("level"));
+      if (levels.isEmpty()) {
+        notes.add("Ignored add_wall: there is no level \"" + command.getString("level") + "\"");
+        return;
+      }
+      level = levels.get(0);
+    }
     Wall wall = new Wall(xStart, yStart, xEnd, yEnd, thickness, height);
-    wall.setLevel(this.home.getSelectedLevel());
+    wall.setLevel(level);
     beginTurnUpdate();
+    // A wall is added on the selected level
+    Level selectedLevel = this.home.getSelectedLevel();
+    if (level != selectedLevel) {
+      this.home.setSelectedLevel(level);
+    }
     this.homeController.getPlanController().addWalls(Collections.singletonList(wall));
+    if (level != selectedLevel) {
+      this.home.setSelectedLevel(selectedLevel);
+    }
     tally [3]++;
   }
 

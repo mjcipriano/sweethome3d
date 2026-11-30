@@ -334,8 +334,11 @@ public class AssistantBuildingCommandsTest {
     assertEquals("Duplicate and tiny walls removed", 2, this.home.getWalls().size());
     assertEquals(wall1, wall2.getWallAtStart());
     assertEquals(wall2, wall1.getWallAtEnd());
-    assertEquals("The end of the second wall moved to the end of the first", 400f, wall2.getXStart(), 0);
-    assertEquals(0f, wall2.getYStart(), 0);
+    // Both walls stay on their line and meet where these lines cross
+    assertEquals(405f, wall2.getXStart(), 0.001f);
+    assertEquals(0f, wall2.getYStart(), 0.001f);
+    assertEquals(405f, wall1.getXEnd(), 0.001f);
+    assertEquals(0f, wall1.getYEnd(), 0.001f);
     assertTrue(this.home.getRooms().isEmpty());
     assertEquals(1, this.home.getFurniture().size());
     assertEquals(0f, sofa.getElevation(), 0);

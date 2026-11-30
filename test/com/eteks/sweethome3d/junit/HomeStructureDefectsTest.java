@@ -184,6 +184,61 @@ public class HomeStructureDefectsTest {
   }
 
   /**
+   * A wall that stops against the side of a wall running by isn't a gap, the walls of a corner are joined
+   * where their lines cross, and add_wall puts a wall on the level it's told.
+   */
+  @Test
+  public void testWallJunctionsAndLevels() {
+    // The start of a wall on the line of a wall that goes on 12.6 cm beyond it
+    Wall through = addWall(1000, 1000, 1300, 1000, 274);
+    Wall branch = addWall(1287.4f, 1000, 1287.4f, 1200, 274);
+    String check = run("{\"action\":\"check_home\"}");
+    String branchId = com.eteks.sweethome3d.viewcontroller.HomeItemIds.getId(branch);
+    assertFalse(check, check.contains("[wall_gap] " + branchId + " "));
+    assertNull(branch.getWallAtStart());
+    assertNull(through.getWallAtEnd());
+
+    // A knee wall whose end is covered by the wall of the side of an alcove, which goes on up to its far face
+    Wall knee = new Wall(441, 1582, 441, 1758, 8, 90);
+    this.home.addWall(knee);
+    knee.setLevel(this.ground);
+    Wall side = addWall(615, 1758, 437, 1758, 274);
+    check = run("{\"action\":\"check_home\"}");
+    assertFalse(check, check.contains("[wall_gap] " + com.eteks.sweethome3d.viewcontroller.HomeItemIds.getId(side) + " "));
+    // The same wall 2 cm shorter leaves a part of that end open
+    side.setXEnd(439);
+    check = run("{\"action\":\"check_home\"}");
+    String sideId = com.eteks.sweethome3d.viewcontroller.HomeItemIds.getId(side);
+    assertTrue(check, check.contains("[wall_gap] " + sideId + " "));
+    String fix = run("{\"action\":\"fix_home\",\"types\":[\"wall_gap\"]}");
+    // Both walls stay on their line and meet where these lines cross
+    assertEquals(fix, 441, knee.getXStart(), 0.01f);
+    assertEquals(fix, 441, knee.getXEnd(), 0.01f);
+    assertEquals(1758, knee.getYEnd(), 0.01f);
+    assertEquals(441, side.getXEnd(), 0.01f);
+    assertEquals(1758, side.getYEnd(), 0.01f);
+    assertSame(side, knee.getWallAtEnd());
+    assertSame(knee, side.getWallAtEnd());
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[wall_gap]"));
+    assertNull(branch.getWallAtStart());
+
+    // A wall added on a level that isn't the selected one
+    int count = this.home.getWalls().size();
+    run("{\"action\":\"add_wall\",\"x1\":2000,\"y1\":0,\"x2\":2300,\"y2\":0,\"level\":\"Level 1\"}");
+    assertEquals(count + 1, this.home.getWalls().size());
+    Wall added = null;
+    for (Wall wall : this.home.getWalls()) {
+      if (wall.getXStart() == 2000) {
+        added = wall;
+      }
+    }
+    assertSame(this.upstairs, added.getLevel());
+    String summary = run("{\"action\":\"add_wall\",\"x1\":2000,\"y1\":100,\"x2\":2300,\"y2\":100,\"level\":\"Level 7\"}");
+    assertTrue(summary, summary.contains("Ignored add_wall: there is no level \"Level 7\""));
+    assertEquals(count + 1, this.home.getWalls().size());
+  }
+
+  /**
    * A door between the ends of walls of another level, a piece over the lower ceiling of a room drawn in
    * another one and a fireplace in its wall are where they should be.
    */

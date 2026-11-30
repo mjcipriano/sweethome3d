@@ -1042,6 +1042,18 @@ final class AssistantRoofModel {
       mesh.addPolygon(top, roofMaterial, 0, 1, 0);
       mesh.addPolygon(bottom, undersideMaterial, 0, -1, 0);
     }
+    // Where the roof of a dormer meets the roof in a valley, their tops meet and their undersides don't, the
+    // roof of a dormer being thinner: a band joins the undersides, or the sky shows from under the valley
+    for (double [] step : AssistantRoofGeometry.getUndersideSteps(cells)) {
+      // A little more than the step, to leave no line where the band and an underside only touch
+      float [][] band = {
+          {(float)step [0], (float)(step [4] - step [7] - 0.3), (float)step [1]},
+          {(float)step [2], (float)(step [5] - step [7] - 0.3), (float)step [3]},
+          {(float)step [2], (float)(step [5] - step [6] + 0.3), (float)step [3]},
+          {(float)step [0], (float)(step [4] - step [6] + 0.3), (float)step [1]}};
+      mesh.addPolygon(band, undersideMaterial, (float)step [8], 0, (float)step [9]);
+      mesh.addPolygon(band, undersideMaterial, (float)-step [8], 0, (float)-step [9]);
+    }
 
     // The band around the roof
     Area footprint = this.geometry.getFootprint();
@@ -1150,8 +1162,11 @@ final class AssistantRoofModel {
           continue;
         }
         // Drawn a hair out of its line, to hide a wall of the house fitted up to the roof in the same plane
-        double [] drawnPoint = {point [0] - normal [0] * DORMER_WALL_SHIFT, point [1] - normal [1] * DORMER_WALL_SHIFT};
-        double [] drawnNext = {next [0] - normal [0] * DORMER_WALL_SHIFT, next [1] - normal [1] * DORMER_WALL_SHIFT};
+        // The back of a dormer, where its roof has no overhang, stays in its line: drawn out of it, the wall
+        // that closes a dormer going over the ridge of the roof would leave a slit under the edge of its roof
+        double shift = closedDormerCorners && side == 2 && polygon.length == 4 ? 0 : DORMER_WALL_SHIFT;
+        double [] drawnPoint = {point [0] - normal [0] * shift, point [1] - normal [1] * shift};
+        double [] drawnNext = {next [0] - normal [0] * shift, next [1] - normal [1] * shift};
         // The walls of both sides of a corner are out of their line: each one goes on up to the other one,
         // or the corner would be open between their ends
         // {x, y, 1 if it goes on at its start, 1 if it goes on at its end}

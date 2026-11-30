@@ -530,6 +530,50 @@ final class AssistantRoofGeometry {
   }
 
   /**
+   * Returns the sides where a cell meets a cell of a thicker part of the roof at the same height: their tops
+   * meet there, and their undersides are at different heights. Each one is {x1, y1, x2, y2, height of the top
+   * at the first point, at the second one, thickness of the thinner part, of the thicker one, x and y of the
+   * direction from the thinner cell to the thicker one}.
+   */
+  static List<double []> getUndersideSteps(List<Cell> cells) {
+    List<double []> steps = new ArrayList<double []>();
+    for (Cell cell : cells) {
+      for (Cell other : cells) {
+        if (other.part == cell.part || cell.part.getThickness() >= other.part.getThickness() - 0.05) {
+          continue;
+        }
+        for (int k = 0; k < cell.polygon.length; k++) {
+          double [] point = cell.polygon [k];
+          double [] next = cell.polygon [(k + 1) % cell.polygon.length];
+          double length = Math.hypot(next [0] - point [0], next [1] - point [1]);
+          if (length < 0.05) {
+            continue;
+          }
+          // The inside of a cell is at the left of its sides
+          double nx = (next [1] - point [1]) / length;
+          double ny = -(next [0] - point [0]) / length;
+          double [] range = clipSegment(point [0] + nx * 0.02, point [1] + ny * 0.02,
+              next [0] + nx * 0.02, next [1] + ny * 0.02, other.polygon);
+          if (range == null) {
+            continue;
+          }
+          double ax = point [0] + (next [0] - point [0]) * range [0];
+          double ay = point [1] + (next [1] - point [1]) * range [0];
+          double bx = point [0] + (next [0] - point [0]) * range [1];
+          double by = point [1] + (next [1] - point [1]) * range [1];
+          double heightA = cell.getHeight(ax, ay);
+          double heightB = cell.getHeight(bx, by);
+          if (Math.abs(heightA - other.getHeight(ax, ay)) <= 0.5 && Math.abs(heightB - other.getHeight(bx, by)) <= 0.5) {
+            // Elsewhere, a wall of the dormer stands between them
+            steps.add(new double [] {ax, ay, bx, by, heightA, heightB, cell.part.getThickness(), other.part.getThickness(), nx, ny});
+          }
+        }
+      }
+    }
+    return steps;
+  }
+
+  /**
    * Returns the pieces of the segment joining two points that the given cells
    * cover, each one as {t1, t2, height1, height2, thickness of the roof} where t1 and t2 are between
    * 0 at the start of the segment and 1 at its end, sorted along the segment.
