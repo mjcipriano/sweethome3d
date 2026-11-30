@@ -995,6 +995,20 @@ public class SweetHome3D extends HomeApplication {
     }
     this.sessionStarted = true;
     AppSession.writeRunning(folder, getVersion());
+    // The program that clients launch isn't replaced by the updates it runs: this version renews it
+    final String version = getVersion();
+    Thread renewal = new Thread("Sweet Home 3D updater renewal") {
+        @Override
+        public void run() {
+          String done = com.eteks.sweethome3d.swing.AppSupervisor.renewSupervisorOfRunningImage(folder, version);
+          if (done != null) {
+            com.eteks.sweethome3d.viewcontroller.HomeMCPHandler.setStartupNotice(done);
+          }
+        }
+      };
+    renewal.setDaemon(true);
+    renewal.setPriority(Thread.MIN_PRIORITY);
+    renewal.start();
     Runtime.getRuntime().addShutdownHook(new Thread("Sweet Home 3D session end") {
         @Override
         public void run() {

@@ -686,6 +686,21 @@ public class AppSupervisor {
       if (!realRoot.equals(this.installRoot)) {
         text.append("This program sees that folder as ").append(this.installRoot).append(".\n");
       }
+      // The program that answers, which updates don't replace
+      String ownVersion = System.getProperty("com.eteks.sweethome3d.applicationVersion");
+      String renewedVersion = readVersionFile(SUPERVISOR_FILE);
+      if (ownVersion != null && AppReleases.isVersion(ownVersion)) {
+        text.append("The program that answers here, which the client launched, is the one of the version ").append(ownVersion);
+        if (renewedVersion != null && AppReleases.compareVersions(renewedVersion, ownVersion) > 0) {
+          text.append(". It was renewed to ").append(renewedVersion).append(" since: quit and start the client again "
+              + "(Claude Desktop, or the terminal of Claude Code) to run the new one.\n");
+        } else if (AppReleases.compareVersions(getCurrentVersion(), ownVersion) > 0) {
+          text.append(", older than the current version ").append(getCurrentVersion())
+              .append(": Sweet Home 3D renews it when it starts (app_restart starts it).\n");
+        } else {
+          text.append(".\n");
+        }
+      }
       if (SavingAccess.isInPackageFolder(realRoot)) {
         text.append("That folder belongs to an application installed as a package (it was installed from a Sweet Home 3D "
             + "started by that application): it's deleted if that application is uninstalled or reset. The user moves the "
@@ -736,13 +751,17 @@ public class AppSupervisor {
   // ---- The log of what was done ----
 
   private void log(String action, String detail, String result) {
-    if (this.folder == null) {
+    appendLog(this.folder, action, detail, result);
+  }
+
+  private static void appendLog(File folder, String action, String detail, String result) {
+    if (folder == null) {
       return;
     }
     String line = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ").format(new Date()) + "\t" + action + "\t" + detail + "\t"
         + result.replace('\n', ' ').replace('\t', ' ') + "\n";
     try {
-      OutputStream out = new FileOutputStream(new File(this.folder, LOG_FILE), true);
+      OutputStream out = new FileOutputStream(new File(folder, LOG_FILE), true);
       try {
         out.write(line.getBytes("UTF-8"));
       } finally {
@@ -1572,6 +1591,167 @@ public class AppSupervisor {
     command.add("--install");
     command.add(root.getAbsolutePath());
     return command;
+  }
+
+  /**
+   * Returns the folder of an application image where its JAR files and the settings of its launchers are,
+   * or <code>null</code> if <code>image</code> isn't a packaged application with the program for clients.
+   * @param image the folder of a packaged application or, under macOS, the folder that holds its bundle
+   */
+  private static File getLauncherSettingsFolder(File image) {
+    File [] candidates = {
+        new File(image, "app"),
+        new File(image, "lib" + File.separator + "app"),
+        new File(image, "Sweet Home 3D.app/Contents/app"),
+        new File(image, "Contents/app")};
+    for (File candidate : candidates) {
+      if (new File(candidate, HomeMCPBridge.LAUNCHER_NAME + ".cfg").isFile()) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Renews the program that clients launch, in an application installed for updates in <code>root</code>,
+   * when it's the one of an older version than <code>version</code>. Updates leave that program as it is,
+   * since the one that runs them can't replace itself: the application they install renews it when it starts.
+   * <p>The whole copy is replaced when nothing runs from it. Otherwise, as under Windows while a client
+   * runs it, the JAR file of the new version is put beside the one in use and the settings of its
+   * launchers are changed to run it: the clients started from then on run the new program.</p>
+   * @param image   the packaged application that runs, as {@link #getRunningImage()} returns it
+   * @param version the version of that application
+   * @return what was done, or <code>null</code> if the program is up to date or can't be renewed this way
+   * @throws IOException if the renewal failed
+   */
+  public static String renewSupervisor(File root, File image, String version) throws IOException {
+    return renewSupervisor(root, image, version, true);
+  }
+
+  /**
+   * @param wholeCopy <code>false</code> to renew the program in place, as when a client runs it
+   */
+  static String renewSupervisor(File root, File image, String version, boolean wholeCopy) throws IOException {
+    File supervisorFolder = new File(root, SUPERVISOR_FOLDER);
+    if (image == null || image.isFile() || !AppReleases.isVersion(version) || getBridgeCommand(supervisorFolder) == null) {
+      return null;
+    }
+    String supervisorVersion = null;
+    try {
+      supervisorVersion = AppSession.readText(new File(root, SUPERVISOR_FILE)).trim();
+    } catch (IOException ex) {
+      // Installed by a version that didn't record it
+    }
+    if (supervisorVersion != null && AppReleases.isVersion(supervisorVersion)
+        && AppReleases.compareVersions(supervisorVersion, version) >= 0) {
+      return null;
+    }
+    boolean mac = image.getName().endsWith(".app");
+    File newSettings = getLauncherSettingsFolder(image);
+    File settings = getLauncherSettingsFolder(supervisorFolder);
+    if (newSettings == null || settings == null) {
+      return null;
+    }
+    String from = supervisorVersion != null && AppReleases.isVersion(supervisorVersion) ? supervisorVersion : "an older version";
+    // The whole copy, if nothing runs from the one in place
+    File newSupervisor = new File(root, SUPERVISOR_FOLDER + ".new");
+    File oldSupervisor = new File(root, SUPERVISOR_FOLDER + ".old");
+    deleteTree(oldSupervisor);
+    if (wholeCopy && !oldSupervisor.exists() && supervisorFolder.renameTo(oldSupervisor)) {
+      try {
+        deleteTree(newSupervisor);
+        copyTree(image, mac ? new File(newSupervisor, image.getName()) : newSupervisor);
+        if (!newSupervisor.renameTo(supervisorFolder)) {
+          throw new IOException(newSupervisor + " couldn't be renamed");
+        }
+      } catch (IOException ex) {
+        deleteTree(newSupervisor);
+        deleteTree(supervisorFolder);
+        oldSupervisor.renameTo(supervisorFolder);
+        throw ex;
+      }
+      deleteTree(oldSupervisor);
+      AppSession.writeText(new File(root, SUPERVISOR_FILE), version);
+      return "The program that clients launch was renewed from " + from + " to " + version;
+    }
+    // In place: the new JAR files beside the ones in use, then the settings that tell the launchers which ones to run
+    List<String> newNames = new ArrayList<String>();
+    File [] newFiles = newSettings.listFiles();
+    if (newFiles != null) {
+      for (File file : newFiles) {
+        if (file.isFile() && file.getName().endsWith(".jar")) {
+          File target = new File(settings, file.getName());
+          if (!target.isFile() || target.length() != file.length()) {
+            copy(file, target);
+          }
+          newNames.add(file.getName());
+        }
+      }
+    }
+    if (newNames.isEmpty()) {
+      throw new IOException(newSettings + " holds no JAR file");
+    }
+    if (newFiles != null) {
+      for (File file : newFiles) {
+        if (file.isFile() && file.getName().endsWith(".cfg")) {
+          // Written beside, then put in place at once
+          File temporary = new File(settings, file.getName() + ".new");
+          copy(file, temporary);
+          try {
+            java.nio.file.Files.move(temporary.toPath(), new File(settings, file.getName()).toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+          } catch (IOException ex) {
+            temporary.delete();
+            throw ex;
+          }
+        }
+      }
+    }
+    // The JAR files of the previous versions go as soon as no program holds them
+    File [] files = settings.listFiles();
+    if (files != null) {
+      for (File file : files) {
+        if (file.isFile() && file.getName().endsWith(".jar") && !newNames.contains(file.getName())) {
+          file.delete();
+        }
+      }
+    }
+    AppSession.writeText(new File(root, SUPERVISOR_FILE), version);
+    return "The program that clients launch was renewed from " + from + " to " + version
+        + ": the clients that run now keep the previous one until they are quit and started again";
+  }
+
+  /**
+   * Renews the program that clients launch if the application that runs is installed for updates and
+   * is newer than it, and records it in the log of <code>folder</code>.
+   * @param version the version of the application that runs
+   * @return what was done and what the user has to do, or <code>null</code> if nothing changed
+   */
+  public static String renewSupervisorOfRunningImage(File folder, String version) {
+    File root = getInstallRootOfRunningImage();
+    File image = getRunningImage();
+    if (root == null || image == null) {
+      return null;
+    }
+    try {
+      String done = renewSupervisor(root, image, version);
+      if (done != null) {
+        boolean movedAtRestart = !version.equals(new AppSupervisor(folder, root).getAppVersion());
+        done += ". Quit and start again the client (Claude Desktop, or the terminal of Claude Code) once, so that it runs it"
+            + (movedAtRestart
+                ? "; app_restart then moves Sweet Home 3D to " + new File(SavingAccess.getRealFile(root), APP_FOLDER)
+                  + ", a program path that stays the same at each update and is allowed once in Windows \"Controlled folder access\""
+                : "");
+        appendLog(folder, "renew-updater", version, done);
+      }
+      return done;
+    } catch (IOException ex) {
+      appendLog(folder, "renew-updater", version, "failed: " + ex.getMessage());
+      return null;
+    } catch (RuntimeException ex) {
+      appendLog(folder, "renew-updater", version, "failed: " + ex);
+      return null;
+    }
   }
 
   /**

@@ -1218,6 +1218,12 @@ public class HomeMCPHandler {
             ((List<Object>)toolResult.get("content")).add(textContent("Note: the user changed " + handChanges
                 + (handChanges == 1 ? " item" : " items") + " by hand since your last get_changes: call get_changes to see which."));
           }
+          // What the application did when it started, told once
+          String notice = startupNotice;
+          if (notice != null && toolResult.get("content") instanceof List) {
+            startupNotice = null;
+            ((List<Object>)toolResult.get("content")).add(textContent("Note: " + notice));
+          }
           return result(id, toolResult);
         } finally {
           this.changeJournal.setPaused(false);
@@ -1974,6 +1980,16 @@ public class HomeMCPHandler {
     property.put("type", type);
     property.put("description", description);
     return property;
+  }
+
+  private static volatile String startupNotice;
+
+  /**
+   * Sets a sentence about what the application did when it started, added once to the answer of the
+   * next tool a client calls.
+   */
+  public static void setStartupNotice(String notice) {
+    startupNotice = notice;
   }
 
   /**
