@@ -1335,6 +1335,19 @@ it needs a run of fence as long as itself there, and 40 % more for the tail of a
 | `operator` | `none`, `swing_arm` or `slide_motor` |
 | `self_closing` | `true` for hinges that close it |
 | `height`, `name` | Its height when it differs from the fence, and its name |
+| `follow_ground` | For the gates that swing, on a ground with slopes: `rack` slopes its rails with the ground under it, its sides upright, as the panels of the fence (the default in a fence whose `follow_ground` is `rake`); `bottom` keeps its top level and cuts its bottom along the ground; `level` keeps it a rectangle, as high as the higher end of its opening |
+| `rake`, `rise` | The slope given by hand, when the real gate differs from the ground drawn: `rake` in degrees, or `rise` in cm from the start to the end of the opening. `0` is a level gate |
+| `ground_clearance` | What is left between its bottom and the ground, in cm (5) |
+
+On a slope, the answer tells how each gate follows the ground: `racked 8.3 deg (29 cm up from its start
+to its end), 5 cm above the ground`, or `level over a ground that rises: 5 to 34 cm above it`. Each leaf
+of a gate with two leaves follows the ground under it. A gate that slides, rolls or lifts stays level,
+and tells it when `follow_ground` asks for something else.
+
+A leaf turns around upright hinges, so its bottom keeps its heights while the ground changes under it.
+The answer gives the angle at which its bottom meets the ground - `its bottom meets the ground once 42
+deg open` - as a leaf that swings uphill does, or a racked leaf hinged at the high end of its opening.
+`open_angle` stops at that angle, with a note. `swing`, `hinge` and `ground_clearance` change it.
 
 ![A row of gates: arm barrier, turnstile, arched top, drive arch, arbor gate, kissing gate and cattle guard](images/fence-gates.jpg)
 

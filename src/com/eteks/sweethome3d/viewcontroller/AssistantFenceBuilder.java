@@ -1235,7 +1235,7 @@ final class AssistantFenceBuilder {
     // Gates
     for (Opening opening : openings) {
       this.result.gateLength += opening.end - opening.start;
-      addGate(opening, points, distances, pointHeights, colors, postSize);
+      addGate(opening, points, distances, pointHeights, colors, postSize, follow);
     }
     if (style.name.equals("pool_code")) {
       checkPoolCode(height, clearance, openings);
@@ -1855,10 +1855,10 @@ final class AssistantFenceBuilder {
       float ratio1 = (float)i / parts;
       float ratio2 = (float)(i + 1) / parts;
       Span part = new Span(leaf.x(ratio1), leaf.y(ratio1), leaf.x(ratio2), leaf.y(ratio2));
-      part.b1 = part.b2 = leaf.b1;
-      part.g1 = part.g2 = leaf.g1;
-      part.t1 = leaf.t1 + arch * (float)Math.sin(Math.PI * (archStart + (archEnd - archStart) * ratio1));
-      part.t2 = leaf.t1 + arch * (float)Math.sin(Math.PI * (archStart + (archEnd - archStart) * ratio2));
+      part.b1 = part.g1 = leaf.bottom(ratio1);
+      part.b2 = part.g2 = leaf.bottom(ratio2);
+      part.t1 = leaf.top(ratio1) + arch * (float)Math.sin(Math.PI * (archStart + (archEnd - archStart) * ratio1));
+      part.t2 = leaf.top(ratio2) + arch * (float)Math.sin(Math.PI * (archStart + (archEnd - archStart) * ratio2));
       if (part.t1 - part.b1 < 10 || part.t2 - part.b2 < 10) {
         part.t1 = Math.max(part.t1, part.b1 + 10);
         part.t2 = Math.max(part.t2, part.b2 + 10);
@@ -1883,8 +1883,76 @@ final class AssistantFenceBuilder {
     }
   }
 
+  /**
+   * How a gate follows the ground under its opening.
+   */
+  private final class GateShape {
+    /** rack: its rails slope with the ground; bottom: only its bottom does; level: it is a rectangle. */
+    String  mode = "level";
+    /** The line its bottom follows, at the start, the middle and the end of the opening. */
+    float   lineStart;
+    float   lineMiddle;
+    float   lineEnd;
+    float   clearance;
+    float   height;
+    /** The top of a gate whose top is level. */
+    float   levelTop;
+    /** The smallest angle at which a leaf meets the ground, 180 if none does. */
+    int     swingLimit = 180;
+
+    float line(float ratio) {
+      return ratio <= 0.5f
+          ? this.lineStart + (this.lineMiddle - this.lineStart) * ratio * 2
+          : this.lineMiddle + (this.lineEnd - this.lineMiddle) * (ratio * 2 - 1);
+    }
+
+    /**
+     * Gives a leaf the heights it has from a ratio of the opening at its hinge to an other one at its free end.
+     */
+    void shape(Span leaf, float hingeRatio, float freeRatio) {
+      if (!this.mode.equals("level")) {
+        leaf.b1 = leaf.g1 = line(hingeRatio) + this.clearance;
+        leaf.b2 = leaf.g2 = line(freeRatio) + this.clearance;
+        if (this.mode.equals("rack")) {
+          leaf.t1 = line(hingeRatio) + this.height;
+          leaf.t2 = line(freeRatio) + this.height;
+        } else {
+          leaf.t1 = leaf.t2 = this.levelTop;
+        }
+      }
+    }
+  }
+
+  /**
+   * Returns a leaf of a gate that swings, open by the angle asked or by the largest angle it reaches
+   * before its bottom meets the ground.
+   * @param turn  1 or -1, the way the angle turns the leaf
+   */
+  private Span getSwingLeaf(GateShape shape, float hingeX, float hingeY, float dx, float dy, float length, float turn,
+                            float openAngle, float low, float high, float hingeRatio, float freeRatio) {
+    Span closed = getLeaf(hingeX, hingeY, dx, dy, length, 0, low, high);
+    shape.shape(closed, hingeRatio, freeRatio);
+    int limit = 180;
+    if (this.site.hasTerrain()) {
+      // A leaf turns around an upright hinge: its bottom keeps its heights, over a ground that changes
+      for (int angle = 2; angle <= 180 && limit == 180; angle += 2) {
+        Span turned = getLeaf(hingeX, hingeY, dx, dy, length, turn * angle, low, high);
+        for (float ratio = 0.25f; ratio <= 1; ratio += 0.25f) {
+          if (closed.bottom(ratio) < this.site.getGroundHeight(turned.x(ratio), turned.y(ratio)) + this.elevationOffset) {
+            limit = angle - 2;
+            break;
+          }
+        }
+      }
+    }
+    shape.swingLimit = Math.min(shape.swingLimit, limit);
+    Span leaf = getLeaf(hingeX, hingeY, dx, dy, length, turn * Math.min(openAngle, limit), low, high);
+    shape.shape(leaf, hingeRatio, freeRatio);
+    return leaf;
+  }
+
   private void addGate(Opening opening, float [][] points, double [] distances, float [] pointHeights,
-                       Colors fenceColors, float postSize) throws IOException {
+                       Colors fenceColors, float postSize, String fenceFollow) throws IOException {
     Map<?, ?> map = opening.map;
     for (Object key : map.keySet()) {
       this.result.usedKeys.add("openings." + key);
@@ -1893,7 +1961,9 @@ final class AssistantFenceBuilder {
     float [] end = getPoint(points, distances, opening.end);
     Span line = new Span(start [0], start [1], end [0], end [1]);
     float width = line.length;
-    float ground = Math.max(ground(start [0], start [1]), ground(end [0], end [1]));
+    float groundStart = ground(start [0], start [1]);
+    float groundEnd = ground(end [0], end [1]);
+    float ground = Math.max(groundStart, groundEnd);
     float fenceHeight = getHeight(points, distances, pointHeights, (opening.start + opening.end) / 2);
     float height = AssistantFurnitureBuilder.getNumber(map, "height", fenceHeight);
     String type = opening.type;
@@ -1922,9 +1992,62 @@ final class AssistantFenceBuilder {
     }
     Options options = new Options(map, style, this.options);
     Colors colors = new Colors(options, "gate_");
-    float clearance = type.equals("sliding") || type.equals("rolling") ? 6 : 5;
+    float clearance = Math.max(0, Math.min(100, AssistantFurnitureBuilder.getNumber(map, "ground_clearance",
+        type.equals("sliding") || type.equals("rolling") ? 6 : 5)));
     float low = ground + clearance;
     float high = ground + height;
+    // How it follows the ground: racked as the panels of a fence that follows it, unless it's told
+    boolean swings = type.equals("single_swing") || type.equals("double_swing") || type.equals("arched_top")
+        || type.equals("drive_arch") || type.equals("arbor_gate") || type.equals("walk_through_kissing_gate") || type.equals("bifold");
+    boolean twoSides = type.equals("double_swing") || type.equals("drive_arch") || type.equals("bifold")
+        || (type.equals("arched_top") && width > 200);
+    GateShape shape = new GateShape();
+    shape.clearance = clearance;
+    shape.height = height;
+    shape.levelTop = high;
+    shape.lineStart = shape.lineMiddle = shape.lineEnd = ground;
+    String follow = text(map, "follow_ground", null);
+    if (follow != null) {
+      follow = follow.equals("rake") || follow.equals("racked") ? "rack"
+          : follow.equals("cut") || follow.equals("cut_bottom") ? "bottom" : follow;
+      if (!follow.equals("rack") && !follow.equals("bottom") && !follow.equals("level")) {
+        throw new IOException("the \"follow_ground\" of a gate is rack, bottom or level");
+      }
+    }
+    boolean givenRise = map.get("rake") instanceof Number || map.get("rise") instanceof Number;
+    float slope = groundEnd - groundStart;
+    if (map.get("rake") instanceof Number) {
+      slope = (float)Math.tan(Math.toRadians(Math.max(-45, Math.min(45, ((Number)map.get("rake")).floatValue())))) * width;
+    } else if (map.get("rise") instanceof Number) {
+      slope = Math.max(-width, Math.min(width, ((Number)map.get("rise")).floatValue()));
+    }
+    if (follow == null) {
+      follow = givenRise || fenceFollow.equals("rake") ? "rack" : "level";
+    }
+    if (!swings && !follow.equals("level")) {
+      if (map.get("follow_ground") != null || givenRise) {
+        this.result.notes.add("the " + type + " gate at " + format((opening.start + opening.end) / 2) + " cm stays level: "
+            + "only the gates that swing are racked or cut along the ground");
+      }
+      follow = "level";
+    }
+    float groundRise = groundEnd - groundStart;
+    if (!follow.equals("level") && (givenRise ? Math.abs(slope) >= 0.05f : Math.abs(groundRise) >= 0.5f)) {
+      shape.mode = follow;
+      if (givenRise) {
+        // The slope asked, as low as the ground lets it at both ends
+        float base = Math.max(groundStart, groundEnd - slope);
+        shape.lineStart = base;
+        shape.lineMiddle = base + slope / 2;
+        shape.lineEnd = base + slope;
+      } else {
+        shape.lineStart = groundStart;
+        shape.lineEnd = groundEnd;
+        // Each leaf of a gate with two sides follows the ground under it
+        shape.lineMiddle = twoSides ? ground((start [0] + end [0]) / 2, (start [1] + end [1]) / 2) : (groundStart + groundEnd) / 2;
+      }
+      shape.levelTop = Math.max(shape.lineStart, shape.lineEnd) + height;
+    }
     String swing = text(map, "swing", "in");
     String hinge = text(map, "hinge", text(map, "hinge_side", "start"));
     float openAngle = Math.max(0, Math.min(180, AssistantFurnitureBuilder.getNumber(map, "open_angle", 0)));
@@ -1940,10 +2063,12 @@ final class AssistantFenceBuilder {
         || (type.equals("arched_top") && width <= 200)) {
       float arch = type.equals("arched_top") ? getArch(map, height) : 0;
       Span leaf = hingeAtEnd
-          ? getLeaf(end [0] - line.dx * margin, end [1] - line.dy * margin, -line.dx, -line.dy, width - 2 * margin, -turn * openAngle, low, high)
-          : getLeaf(start [0] + line.dx * margin, start [1] + line.dy * margin, line.dx, line.dy, width - 2 * margin, turn * openAngle, low, high);
+          ? getSwingLeaf(shape, end [0] - line.dx * margin, end [1] - line.dy * margin, -line.dx, -line.dy, width - 2 * margin,
+              -turn, openAngle, low, high, 1, 0)
+          : getSwingLeaf(shape, start [0] + line.dx * margin, start [1] + line.dy * margin, line.dx, line.dy, width - 2 * margin,
+              turn, openAngle, low, high, 0, 1);
       addLeaf(options, colors, leaf, arch, 0, 1);
-      addLatch(leaf, latch, ground, colors);
+      addLatch(leaf, latch, leaf.b2 - clearance, colors);
       leafGate = true;
     } else if (type.equals("double_swing") || type.equals("drive_arch") || type.equals("arched_top") || type.equals("bifold")) {
       float arch = type.equals("drive_arch") || type.equals("arched_top") ? getArch(map, height) : 0;
@@ -1957,15 +2082,19 @@ final class AssistantFenceBuilder {
           float hy = end2 == 0 ? start [1] + line.dy * margin : end [1] - line.dy * margin;
           Span first = getLeaf(hx, hy, sign * line.dx, sign * line.dy, half / 2, sign * turn * fold, low, high);
           Span second = getLeaf(first.x2, first.y2, sign * line.dx, sign * line.dy, half / 2, -sign * turn * fold, low, high);
+          shape.shape(first, end2 == 0 ? 0 : 1, end2 == 0 ? 0.25f : 0.75f);
+          shape.shape(second, end2 == 0 ? 0.25f : 0.75f, 0.5f);
           addLeaf(options, colors, first, 0, 0, 1);
           addLeaf(options, colors, second, 0, 0, 1);
         }
       } else {
-        Span left = getLeaf(start [0] + line.dx * margin, start [1] + line.dy * margin, line.dx, line.dy, half, turn * openAngle, low, high);
-        Span right = getLeaf(end [0] - line.dx * margin, end [1] - line.dy * margin, -line.dx, -line.dy, half, -turn * openAngle, low, high);
+        Span left = getSwingLeaf(shape, start [0] + line.dx * margin, start [1] + line.dy * margin, line.dx, line.dy, half,
+            turn, openAngle, low, high, 0, 0.5f);
+        Span right = getSwingLeaf(shape, end [0] - line.dx * margin, end [1] - line.dy * margin, -line.dx, -line.dy, half,
+            -turn, openAngle, low, high, 1, 0.5f);
         addLeaf(options, colors, left, arch, 0, 0.5f);
         addLeaf(options, colors, right, arch, 1, 0.5f);
-        addLatch(left, latch.equals("gravity") ? "drop_rod" : latch, ground, colors);
+        addLatch(left, latch.equals("gravity") ? "drop_rod" : latch, left.b2 - clearance, colors);
       }
       leafGate = true;
     } else if (type.equals("sliding") || type.equals("rolling") || type.equals("cantilever")) {
@@ -2089,6 +2218,28 @@ final class AssistantFenceBuilder {
       description += ", swings " + (swing.startsWith("out") ? "out" : swing.startsWith("both") ? "both ways" : "in")
           + (type.equals("bifold") ? ", folding" : ", hinged at its " + (hingeAtEnd ? "end" : "start"))
           + ", needs " + format(leafWidth) + " cm free to open";
+      // How it follows the ground
+      float lineRise = shape.lineEnd - shape.lineStart;
+      if (shape.mode.equals("rack")) {
+        description += ", racked " + format(Math.round(Math.toDegrees(Math.atan(Math.abs(lineRise) / width)) * 10) / 10.)
+            + " deg (" + format(Math.round(Math.abs(lineRise))) + " cm " + (lineRise > 0 ? "up" : "down")
+            + " from its start to its end), " + format(clearance) + " cm above the ground";
+      } else if (shape.mode.equals("bottom")) {
+        description += ", level top and bottom cut along the ground (" + format(Math.round(Math.abs(lineRise))) + " cm "
+            + (lineRise > 0 ? "up" : "down") + " from its start to its end), " + format(clearance) + " cm above the ground";
+      } else if (Math.abs(groundRise) >= 0.5f) {
+        description += ", level over a ground that " + (groundRise > 0 ? "rises" : "falls") + ": " + format(clearance) + " to "
+            + format(Math.round(clearance + Math.abs(groundRise))) + " cm above it (\"follow_ground\":\"rack\" or \"bottom\" follows it)";
+      }
+      if (shape.swingLimit < 180 && !type.equals("bifold")) {
+        description += ", its bottom meets the ground once " + shape.swingLimit + " deg open";
+        if (openAngle > shape.swingLimit) {
+          this.result.notes.add("the gate at " + format((opening.start + opening.end) / 2) + " cm is open by " + shape.swingLimit
+              + " deg and not by " + format(openAngle) + ": beyond, its bottom meets the ground (a leaf opens farther hinged "
+              + "at the low end of the opening, swinging to the side where the ground is lower - \"swing\":\""
+              + (swing.startsWith("out") ? "in" : "out") + "\" - or with more \"ground_clearance\")");
+        }
+      }
     }
     if (!operator.equals("none")) {
       float [] place = hingeAtEnd ? end : start;

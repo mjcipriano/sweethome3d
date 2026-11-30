@@ -55,7 +55,8 @@ class AssistantFenceCommands {
   private static final List<String> PLACEMENT_KEYS = Arrays.asList("along", "offset", "from", "to", "skip", "between", "snap");
   private static final List<String> GATE_KEYS = Arrays.asList("at", "near", "width", "type", "swing", "hinge", "hinge_side",
       "open_angle", "open", "style", "latch", "operator", "self_closing", "name", "height", "slide_direction", "arch",
-      "arch_height", "depth", "color", "infill_color", "post_color", "rail_color");
+      "arch_height", "depth", "color", "infill_color", "post_color", "rail_color", "follow_ground", "rake", "rise",
+      "ground_clearance");
 
   private final Home                     home;
   private final HomeController           homeController;
@@ -97,7 +98,12 @@ class AssistantFenceCommands {
         + join(Arrays.asList(AssistantFenceBuilder.GATE_TYPES)) + "; \"swing\":\"in|out|both\", \"hinge\":\"start|end\", \"open_angle\" "
         + "(or \"open\" from 0 to 1 for a gate that slides or lifts), \"style\" (what fills it, the style of the fence by default), "
         + "\"latch\":\"gravity|magna_latch_pool|drop_rod|lockable|keypad|electric_strike\", \"operator\":\"none|swing_arm|slide_motor\", "
-        + "\"self_closing\":true, \"height\", \"name\". modify_gate and remove_gate take \"fence\" and \"gate\":N, its number in the answer)\n"
+        + "\"self_closing\":true, \"height\", \"name\". On a ground with slopes, \"follow_ground\":\"rack\" slopes the rails of a "
+        + "gate that swings with the ground under it, its sides upright (the default in a fence that follows the ground), "
+        + "\"bottom\" keeps its top level and cuts its bottom along the ground, \"level\" keeps it a rectangle; \"rake\":N deg or "
+        + "\"rise\":N cm from its start to its end give the slope by hand (0: level), and \"ground_clearance\":N cm (5) what is "
+        + "left under it. The answer tells the angle at which its bottom meets the ground as it swings, as a leaf hinged "
+        + "at the high end of a slope does, and \"open_angle\" stops there. modify_gate and remove_gate take \"fence\" and \"gate\":N, its number in the answer)\n"
         + "  {\"action\":\"modify_fence\",\"id\":\"F7\",\"style\":\"shadowbox\",\"height\":180}  "
         + "(changes any option of a fence, or its \"points\", and builds it again; null removes an option. A fence of a previous "
         + "version that isn't straight needs its \"points\")\n"
@@ -931,7 +937,7 @@ class AssistantFenceCommands {
         done = "Removed a gate of the fence ";
       } else {
         if (gate.isEmpty()) {
-          throw new IOException("give what changes: width, type, swing, hinge, open_angle, style, latch, at...");
+          throw new IOException("give what changes: width, type, swing, hinge, open_angle, style, latch, follow_ground, at...");
         }
         Map<String, Object> modified = new LinkedHashMap<String, Object>(target);
         for (Map.Entry<String, Object> entry : gate.entrySet()) {
