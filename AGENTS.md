@@ -56,8 +56,10 @@ UTF-8/ASCII.
   the Furniture > State menu, the commands, and how the states are kept in
   the file of a home and in furniture libraries.
 - `docs/VIEW_3D_NAVIGATION.md`: zoom of the 3D view (wheel, keys, tool bar
-  buttons), standard views, located screenshots (a picture kept with its
-  camera, `viewcontroller/HomeScreenshots`), the sun at a date and a time, and
+  buttons), standard views, the 3D view on the whole screen and the map of
+  the virtual visit (`swing/VisitMinimap`), located screenshots (a picture
+  kept with its camera, `viewcontroller/HomeScreenshots`), the sun at a date
+  and a time, and
   Plan > Add room dimensions.
 - `docs/GAP_ANALYSIS.md`: what comparable programs offer, what exists here,
   and the prioritized list of what is still missing.

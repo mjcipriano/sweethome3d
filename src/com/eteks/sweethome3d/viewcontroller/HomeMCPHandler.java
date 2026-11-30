@@ -115,6 +115,15 @@ public class HomeMCPHandler {
     Image3D get3DImage(Image3DRequest request);
 
     /**
+     * Changes how the 3D view of the user shows: <code>fullscreen</code> (a boolean) and <code>minimap</code>
+     * (a boolean, or its <code>on</code>, <code>corner</code> and <code>size</code>).
+     * @return what the view shows now, or <code>null</code> if this provider has no 3D view to change
+     */
+    default String setView(Map<String, Object> options) {
+      return null;
+    }
+
+    /**
      * Returns what pictures of the home seen from several places, with every level, would show at
      * the pixels given for each place, in the same order. The scene is built once for all the places
      * and only its first picture is drawn, so hundreds of views of a large home take seconds.
@@ -1356,6 +1365,7 @@ public class HomeMCPHandler {
         || "apply_commands".equals(name) || "undo".equals(name) || "redo".equals(name)
         || "save_version".equals(name) || "list_versions".equals(name) || "compare_versions".equals(name)
         || "list_screenshots".equals(name) || "get_screenshot".equals(name) || "describe_image".equals(name)
+        || "set_view".equals(name)
         || "restore_version".equals(name) || "save_home".equals(name) || "list_homes".equals(name)
         || "open_home".equals(name) || "new_home".equals(name) || "switch_home".equals(name)
         || "export_home".equals(name) || "get_history".equals(name) || "get_changes".equals(name)
@@ -1657,6 +1667,17 @@ public class HomeMCPHandler {
         "Returns the camera of the home (place, direction, field of view), the points of view stored in the home, "
         + "the levels, the views get_3d_image accepts, and the renderers available for its pictures with their options.",
         schema(null), true));
+    Map<String, Object> setViewProperties = new LinkedHashMap<String, Object>();
+    setViewProperties.put("fullscreen", property("boolean", "true to show the 3D view on the whole screen, without the frame of a "
+        + "window (the user leaves it with Escape or F11), false to bring it back"));
+    setViewProperties.put("minimap", property("object", "The map of the level where the visitor stands, shown in a corner of the "
+        + "3D view during a virtual visit: {\"on\":true,\"corner\":\"top_right\",\"size\":\"medium\"} (corner top_right or "
+        + "top_left; size small, medium or large), or true / false"));
+    tools.add(tool("set_view", "3D view of the user", "Changes how the 3D view shows on the screen of the user, to start a "
+        + "walkthrough for them: the 3D view on the whole screen, and the minimap of the virtual visit, which shows the plan of "
+        + "the level of the visitor with their place and the direction they look at. Nothing of the home changes. "
+        + "get_3d_info tells the state of both; start_visit starts the visit itself.",
+        schema(setViewProperties), false));
     Map<String, Object> helpProperties = new LinkedHashMap<String, Object>();
     helpProperties.put("command", property("string", "The name of a command of apply_commands, like add_fence: its syntax, "
         + "its parameters and the commands related to it"));
@@ -2090,6 +2111,22 @@ public class HomeMCPHandler {
           + AssistantHelp.getCapabilities(), false);
     } else if ("get_3d_info".equals(name)) {
       return toolResult(get3DInfo(), false);
+    } else if ("set_view".equals(name)) {
+      Object minimap = arguments.get("minimap");
+      if (arguments.get("fullscreen") != null && !(arguments.get("fullscreen") instanceof Boolean)
+          || minimap != null && !(minimap instanceof Boolean) && !(minimap instanceof Map)
+          || arguments.get("fullscreen") == null && minimap == null) {
+        return toolResult("Give \"fullscreen\":true or false, and/or \"minimap\":true, false or "
+            + "{\"on\":true,\"corner\":\"top_right|top_left\",\"size\":\"small|medium|large\"}.", true);
+      } else if (minimap instanceof Map) {
+        Map<?, ?> options = (Map<?, ?>)minimap;
+        if (options.get("corner") != null && !Arrays.asList("top_right", "top_left").contains(options.get("corner"))
+            || options.get("size") != null && !Arrays.asList("small", "medium", "large").contains(options.get("size"))) {
+          return toolResult("The \"corner\" of the minimap is top_right or top_left, and its \"size\" small, medium or large.", true);
+        }
+      }
+      String view = this.imageProvider != null ? this.imageProvider.setView(arguments) : null;
+      return view != null ? toolResult(view, false) : toolResult("The 3D view of the user can't be changed here.", true);
     } else if ("get_sun_study_image".equals(name)) {
       return getSunStudyImage(arguments);
     } else if ("sun_study".equals(name)) {
