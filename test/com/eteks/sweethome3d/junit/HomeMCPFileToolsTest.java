@@ -196,6 +196,52 @@ public class HomeMCPFileToolsTest {
     assertTrue(text("list_versions", "{}"), text("list_versions", "{}").contains("with a kitchen"));
   }
 
+  /**
+   * A save that the system refuses tells why, and that no file can be written in the folder of the home.
+   */
+  @Test
+  @SuppressWarnings("unchecked")
+  public void testRefusedSaveTellsWhy() throws Exception {
+    File homes = new File(this.folder, "protected");
+    assertTrue(homes.mkdir());
+    File file = new File(homes, "house.sh3d");
+    this.recorder.writeHome(this.home, file.getPath());
+    this.home.setName(file.getPath());
+    this.handler.setSavingAllowed(true);
+    Map<String, Object> saving = (Map<String, Object>)((Map<String, Object>)JSONParser.parse(this.handler.handle(
+        "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"" + HomeMCPHandler.CHECK_SAVING_METHOD + "\"}"))).get("result");
+    assertEquals(saving.toString(), 0, ((List<Object>)saving.get("blocked")).size());
+    assertTrue(saving.toString(), new File((String)saving.get("program")).isFile());
+    try {
+      if (!file.setWritable(false) || !homes.setWritable(false)
+          || com.eteks.sweethome3d.tools.SavingAccess.testWrite(homes) == null) {
+        // Run by an administrator, who writes everywhere
+        return;
+      }
+      text("apply_commands", "{\"commands\":[{\"action\":\"add_wall\",\"x1\":0,\"y1\":0,\"x2\":300,\"y2\":0}]}");
+      assertTrue(isError("save_home", "{}"));
+      String summary = text("save_home", "{}");
+      assertTrue(summary, summary.startsWith("Couldn't save the home: Can't write over file " + file.getPath()));
+      assertTrue(summary, summary.contains("No file can be written in " + homes.getPath() + " by this program"));
+      assertTrue(summary, summary.contains("Its changes are still in the application."));
+      assertTrue(isError("save_version", "{\"label\":\"blocked\"}"));
+      summary = text("save_version", "{\"label\":\"blocked\"}");
+      assertTrue(summary, summary.startsWith("Couldn't save the version: "));
+      assertTrue(summary, summary.contains("No file can be written in " + homes.getPath() + " by this program"));
+      summary = text("save_home", "{\"copy_to\":\"" + new File(homes, "copy.sh3d").getPath().replace("\\", "\\\\") + "\"}");
+      assertTrue(summary, summary.startsWith("Couldn't write the copy: "));
+      assertTrue(summary, summary.contains("No file can be written in " + homes.getPath()));
+      // The program that restarts the application asks it where it can't write
+      saving = (Map<String, Object>)((Map<String, Object>)JSONParser.parse(this.handler.handle(
+          "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"" + HomeMCPHandler.CHECK_SAVING_METHOD + "\"}"))).get("result");
+      assertEquals(saving.toString(), 1, ((List<Object>)saving.get("blocked")).size());
+      assertTrue(saving.toString(), ((List<Object>)saving.get("blocked")).get(0).toString().startsWith("No file can be written in " + homes.getPath()));
+    } finally {
+      homes.setWritable(true);
+      file.setWritable(true);
+    }
+  }
+
   @Test
   public void testSavingNeedsItsPermission() throws Exception {
     text("apply_commands", "{\"commands\":[{\"action\":\"add_wall\",\"x1\":0,\"y1\":0,\"x2\":300,\"y2\":0}]}");

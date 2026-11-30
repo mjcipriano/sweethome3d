@@ -533,6 +533,11 @@ public class HomeMCPHandler {
   public static final String PREPARE_SHUTDOWN_METHOD = "sweethome3d/prepare_shutdown";
 
   /**
+   * The method of the server that tells whether the application can write in the folders of the open homes.
+   */
+  public static final String CHECK_SAVING_METHOD = "sweethome3d/check_saving";
+
+  /**
    * A home created by a client to try things out, which isn't the home of its connection.
    */
   private static final class ScratchHome {
@@ -1139,6 +1144,8 @@ public class HomeMCPHandler {
         return result(id, new LinkedHashMap<String, Object>());
       } else if (PREPARE_SHUTDOWN_METHOD.equals(method)) {
         return result(id, prepareShutdown(params));
+      } else if (CHECK_SAVING_METHOD.equals(method)) {
+        return result(id, checkSaving());
       } else if ("tools/list".equals(method)) {
         Map<String, Object> tools = new LinkedHashMap<String, Object>();
         tools.put("tools", getTools());
@@ -4676,10 +4683,48 @@ public class HomeMCPHandler {
         saved.add(text);
       } catch (Exception ex) {
         // The application must not quit with changes that couldn't be written
-        blocking.add(handler.home.getName() + " couldn't be saved (" + ex.getMessage() + ")");
+        blocking.add(handler.home.getName() + " couldn't be saved (" + describeSaveFailure(ex, handler.home.getName()) + ")");
         answer.put("ok", Boolean.FALSE);
       }
     }
+    return answer;
+  }
+
+  /**
+   * Returns why a home couldn't be written in a file, with what refuses it if it's the system.
+   */
+  private static String describeSaveFailure(Exception ex, String path) {
+    return com.eteks.sweethome3d.tools.SavingAccess.describeFailure(ex, path != null ? new java.io.File(path) : null);
+  }
+
+  /**
+   * Tells the homes whose folder this program can't write in, as when Windows wasn't told to let it:
+   * asked by the program that restarted the application, which is another program for the system.
+   */
+  private Map<String, Object> checkSaving() {
+    Map<String, Object> answer = new LinkedHashMap<String, Object>();
+    List<Object> blocked = new ArrayList<Object>();
+    List<String> folders = new ArrayList<String>();
+    List<Home> homes = new ArrayList<Home>();
+    if (this.homeController != null) {
+      homes.addAll(this.homeController.getOpenHomes());
+    }
+    if (!homes.contains(this.home)) {
+      homes.add(this.home);
+    }
+    for (Home openHome : homes) {
+      java.io.File folder = openHome.getName() != null ? new java.io.File(openHome.getName()).getAbsoluteFile().getParentFile() : null;
+      if (folder != null && folder.isDirectory() && !folders.contains(folder.getPath())) {
+        folders.add(folder.getPath());
+        String refusal = com.eteks.sweethome3d.tools.SavingAccess.testWrite(folder);
+        if (refusal != null) {
+          blocked.add(com.eteks.sweethome3d.tools.SavingAccess.describeRefusal(folder, refusal));
+        }
+      }
+    }
+    answer.put("blocked", blocked);
+    answer.put("program", com.eteks.sweethome3d.tools.SavingAccess.getRealFile(
+        com.eteks.sweethome3d.tools.SavingAccess.getProgramFile()).getPath());
     return answer;
   }
 
@@ -4806,7 +4851,12 @@ public class HomeMCPHandler {
           label = string(arguments, alias);
         }
       }
-      java.io.File version = this.homeController.saveHomeVersion(label);
+      java.io.File version;
+      try {
+        version = this.homeController.saveHomeVersion(label);
+      } catch (com.eteks.sweethome3d.model.RecorderException ex) {
+        return toolResult("Couldn't save the version: " + describeSaveFailure(ex, this.home.getName()) + ".", true);
+      }
       String kept = HomeVersions.getLabelText(version);
       String cleaned = HomeVersions.cleanLabel(label);
       return toolResult("Saved the version \"" + HomeVersions.getLabel(version) + "\" (" + version.getPath()
@@ -4849,7 +4899,11 @@ public class HomeMCPHandler {
         } else if (file.getPath().equals(this.home.getName())) {
           return toolResult("That is the file of the home: call save_home without copy_to.", true);
         }
-        this.homeController.saveHomeCopy(file.getPath());
+        try {
+          this.homeController.saveHomeCopy(file.getPath());
+        } catch (com.eteks.sweethome3d.model.RecorderException ex) {
+          return toolResult("Couldn't write the copy: " + describeSaveFailure(ex, file.getPath()) + ".", true);
+        }
         return toolResult("Wrote a copy of the home to " + file.getPath() + ". The home keeps its own file"
             + (this.home.isModified() ? " and its unsaved changes" : "") + ". open_home opens the copy.", false);
       } else if (!isSavingAllowed()) {
@@ -4861,7 +4915,12 @@ public class HomeMCPHandler {
             + "or call save_home with copy_to.", true);
       }
       this.commandExecutor.endGroup();
-      this.homeController.saveHomeNow(null);
+      try {
+        this.homeController.saveHomeNow(null);
+      } catch (com.eteks.sweethome3d.model.RecorderException ex) {
+        return toolResult("Couldn't save the home: " + describeSaveFailure(ex, this.home.getName())
+            + ". Its changes are still in the application.", true);
+      }
       return toolResult("Saved the home in " + this.home.getName() + ".", false);
     } else if ("open_home".equals(name) || "new_home".equals(name) || "switch_home".equals(name)) {
       if (operations == null) {

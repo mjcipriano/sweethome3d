@@ -258,7 +258,7 @@ public class HomeFileRecorder implements HomeRecorder {
         out.write(buffer, 0, size);
       }
     } catch (IOException ex) {
-      throw new RecorderException("Can't copy file " + tempFile + " to " + name);
+      throw new RecorderException("Can't copy file " + tempFile + " to " + name, ex);
     } finally {
       try {
         if (out != null) {
