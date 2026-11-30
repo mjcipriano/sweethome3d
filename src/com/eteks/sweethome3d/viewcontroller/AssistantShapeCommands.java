@@ -143,6 +143,8 @@ class AssistantShapeCommands {
         fitWallsToRoof(command, tally, notes);
       } else if ("convert_roof".equals(action)) {
         convertRoof(command, tally, notes);
+      } else if ("adopt_roof".equals(action)) {
+        adoptRoof(command, tally, notes);
       } else if ("modify_furniture_parts".equals(action) || "modify_parts".equals(action)) {
         modifyFurnitureParts(command, tally, notes);
       } else {
@@ -2429,6 +2431,359 @@ class AssistantShapeCommands {
         + "nor gutters (modify_roof and set_gutters add them)" + getFitAdvice(roofPiece, roof));
     for (String note : roof.getNotes()) {
       notes.add("Roof: " + note);
+    }
+  }
+
+  /**
+   * Replaces the pieces of furniture that make a roof, as the two halves of a gable taken in a catalog
+   * and the panels that fill its ends, by a roof as <code>add_roof</code> builds them: over the walls
+   * under these pieces, at the height of these walls, with the pitch measured from the pieces, gables
+   * where their ridge ends, and its edges along taller walls stopped at these walls.
+   */
+  private void adoptRoof(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
+    this.executor.warnUnknownKeys(command, java.util.Arrays.asList("action", "pieces", "ids", "points", "eave_height", "pitch",
+        "overhang", "level", "name", "color", "gable_color", "ridge", "keep_pieces", "gable_walls", "thickness"));
+    List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
+    Object ids = command.getParameters().get("pieces") != null ? command.getParameters().get("pieces") : command.getParameters().get("ids");
+    for (Object id : toList(ids)) {
+      Object item = HomeItemIds.find(this.home, String.valueOf(id));
+      if (!(item instanceof HomePieceOfFurniture)) {
+        throw new IOException("\"pieces\" lists the ids of the pieces of furniture that make the roof: no piece " + id);
+      } else if (((HomePieceOfFurniture)item).getProperty(ROOF_SPEC_PROPERTY) != null) {
+        throw new IOException(id + " is a roof built by add_roof already");
+      } else if (HomeRoofs.isAutoRoof((HomePieceOfFurniture)item)) {
+        throw new IOException(id + " is a roof built by auto_roof: convert_roof makes it a roof as add_roof builds them");
+      }
+      pieces.add((HomePieceOfFurniture)item);
+    }
+    if (pieces.isEmpty()) {
+      throw new IOException("give the pieces that make the roof with \"pieces\":[\"F1\",\"F2\"]: the halves of the roof and the "
+          + "panels that fill its gables");
+    }
+    // The halves of the roof, and the thin panels that close its ends
+    List<HomePieceOfFurniture> slopes = new ArrayList<HomePieceOfFurniture>();
+    List<HomePieceOfFurniture> infills = new ArrayList<HomePieceOfFurniture>();
+    for (HomePieceOfFurniture piece : pieces) {
+      double turn = Math.abs(Math.sin(2 * piece.getAngle()));
+      if (turn > 0.05) {
+        throw new IOException(this.executor.getId(piece) + " is turned by " + format(Math.round(Math.toDegrees(piece.getAngle())))
+            + " degrees: adopt_roof reads pieces along the axes of the plan. Give the outline of the roof to add_roof instead");
+      }
+      if (Math.min(piece.getWidth(), piece.getDepth()) <= 15) {
+        infills.add(piece);
+      } else {
+        slopes.add(piece);
+      }
+    }
+    if (slopes.isEmpty()) {
+      throw new IOException("none of these pieces is a part of a roof: they are panels less than 15 cm thick");
+    }
+    // What the slopes cover, with their overhangs
+    float [] box = {Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+    float bottom = Float.MAX_VALUE;
+    float top = -Float.MAX_VALUE;
+    for (HomePieceOfFurniture piece : slopes) {
+      for (float [] point : piece.getPoints()) {
+        box [0] = Math.min(box [0], point [0]);
+        box [1] = Math.min(box [1], point [1]);
+        box [2] = Math.max(box [2], point [0]);
+        box [3] = Math.max(box [3], point [1]);
+      }
+      bottom = Math.min(bottom, piece.getGroundElevation());
+      top = Math.max(top, piece.getGroundElevation() + piece.getHeight());
+    }
+    // The ridge runs along the side that two halves share, or along the longer side of a single piece
+    boolean ridgeAlongX;
+    String ridge = command.getString("ridge");
+    if ("x".equalsIgnoreCase(ridge) || "y".equalsIgnoreCase(ridge)) {
+      ridgeAlongX = "x".equalsIgnoreCase(ridge);
+    } else if (slopes.size() >= 2) {
+      HomePieceOfFurniture first = slopes.get(0);
+      HomePieceOfFurniture second = slopes.get(1);
+      ridgeAlongX = Math.abs(first.getY() - second.getY()) > Math.abs(first.getX() - second.getX());
+    } else {
+      ridgeAlongX = box [2] - box [0] >= box [3] - box [1];
+    }
+    // The walls under the roof: the straight walls that start under its top and stand in what it covers
+    List<Wall> wallsUnder = new ArrayList<Wall>();
+    for (Wall wall : this.home.getWalls()) {
+      Level wallLevel = wall.getLevel();
+      float base = wallLevel != null ? wallLevel.getElevation() : 0;
+      if ((wallLevel == null || wallLevel.isViewable()) && wall.getLength() >= 30 && base < bottom + 30
+          && (wall.getArcExtent() == null || wall.getArcExtent().floatValue() == 0)) {
+        float middleX = (wall.getXStart() + wall.getXEnd()) / 2;
+        float middleY = (wall.getYStart() + wall.getYEnd()) / 2;
+        if (middleX >= box [0] - 5 && middleX <= box [2] + 5 && middleY >= box [1] - 5 && middleY <= box [3] + 5) {
+          wallsUnder.add(wall);
+        }
+      }
+    }
+    // The level of the roof: the highest one with walls under it
+    Level level = null;
+    if (command.getString("level") != null) {
+      for (Level homeLevel : this.home.getLevels()) {
+        if (homeLevel.getName() != null && homeLevel.getName().equalsIgnoreCase(command.getString("level").trim())
+            || command.getString("level").trim().equalsIgnoreCase(HomeItemIds.getId(homeLevel))) {
+          level = homeLevel;
+        }
+      }
+      if (level == null) {
+        throw new IOException("there is no level " + command.getString("level"));
+      }
+    } else {
+      // The level of the walls that bear the roof: the ones whose top is where the pieces start
+      Map<Level, Double> lengths = new LinkedHashMap<Level, Double>();
+      for (int pass = 0; pass < 2 && lengths.isEmpty(); pass++) {
+        for (Wall wall : wallsUnder) {
+          float base = wall.getLevel() != null ? wall.getLevel().getElevation() : 0;
+          float height = wall.getHeight() != null ? wall.getHeight() : this.home.getWallHeight();
+          if (wall.getLevel() != null && (pass == 1 || Math.abs(base + height - bottom) <= 80)) {
+            Double length = lengths.get(wall.getLevel());
+            lengths.put(wall.getLevel(), Double.valueOf((length != null ? length.doubleValue() : 0) + wall.getLength()));
+          }
+        }
+      }
+      for (Map.Entry<Level, Double> entry : lengths.entrySet()) {
+        if (level == null || entry.getValue().doubleValue() > lengths.get(level).doubleValue()) {
+          level = entry.getKey();
+        }
+      }
+      if (level == null) {
+        level = slopes.get(0).getLevel();
+      }
+    }
+    float levelElevation = level != null ? level.getElevation() : 0;
+    // Its outline: the outside of the walls of that level that run along the sides of what it covers
+    double [] outline = null;
+    List<float []> given = command.has("points") ? AssistantFurnitureBuilder.getPoints(command.getParameters(), "points", 2) : null;
+    if (given != null && given.size() >= 2) {
+      outline = new double [] {Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE};
+      for (float [] point : given) {
+        outline [0] = Math.min(outline [0], point [0]);
+        outline [1] = Math.min(outline [1], point [1]);
+        outline [2] = Math.max(outline [2], point [0]);
+        outline [3] = Math.max(outline [3], point [1]);
+      }
+    } else {
+      double [] faces = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
+      for (Wall wall : wallsUnder) {
+        if (wall.getLevel() != level) {
+          continue;
+        }
+        boolean alongX = Math.abs(wall.getXEnd() - wall.getXStart()) >= Math.abs(wall.getYEnd() - wall.getYStart());
+        float half = wall.getThickness() / 2;
+        float middleX = (wall.getXStart() + wall.getXEnd()) / 2;
+        float middleY = (wall.getYStart() + wall.getYEnd()) / 2;
+        // A wall less than 80 cm from a side of the roof bears that side
+        if (alongX) {
+          if (middleY - box [1] < 80 && !(faces [1] <= middleY - half)) {
+            faces [1] = middleY - half;
+          }
+          if (box [3] - middleY < 80 && !(faces [3] >= middleY + half)) {
+            faces [3] = middleY + half;
+          }
+        } else {
+          if (middleX - box [0] < 80 && !(faces [0] <= middleX - half)) {
+            faces [0] = middleX - half;
+          }
+          if (box [2] - middleX < 80 && !(faces [2] >= middleX + half)) {
+            faces [2] = middleX + half;
+          }
+        }
+      }
+      // A side without wall keeps the overhang of the side in front of it, or the one asked
+      double defaultOverhang = command.getDouble("overhang", 25);
+      outline = new double [4];
+      for (int side = 0; side < 4; side++) {
+        if (!Double.isNaN(faces [side])) {
+          outline [side] = faces [side];
+        } else {
+          int opposite = (side + 2) % 4;
+          double oppositeOverhang = Double.isNaN(faces [opposite]) ? defaultOverhang : Math.abs(faces [opposite] - box [opposite]);
+          outline [side] = box [side] + (side < 2 ? 1 : -1) * Math.min(80, oppositeOverhang);
+        }
+      }
+    }
+    if (outline [2] - outline [0] < 50 || outline [3] - outline [1] < 50) {
+      throw new IOException("the walls under these pieces give no outline to the roof: give it with \"points\"");
+    }
+    // The overhang of its eaves: how far the pieces go beyond the walls
+    double span = ridgeAlongX ? outline [3] - outline [1] : outline [2] - outline [0];
+    double eaveOverhang = Math.max(0, Math.min(100, ridgeAlongX
+        ? ((outline [1] - box [1]) + (box [3] - outline [3])) / 2 : ((outline [0] - box [0]) + (box [2] - outline [2])) / 2));
+    double gableOverhang = Math.max(0, Math.min(100, ridgeAlongX
+        ? ((outline [0] - box [0]) + (box [2] - outline [2])) / 2 : ((outline [1] - box [1]) + (box [3] - outline [3])) / 2));
+    if (command.has("overhang")) {
+      eaveOverhang = Math.max(0, Math.min(300, command.getDouble("overhang", eaveOverhang)));
+    }
+    // Its pitch: the height of the tallest piece over what it covers across the ridge
+    double pitch = command.getDouble("pitch", Double.NaN);
+    if (!(pitch >= 1 && pitch <= 80)) {
+      HomePieceOfFurniture tallest = slopes.get(0);
+      for (HomePieceOfFurniture piece : slopes) {
+        if (piece.getHeight() > tallest.getHeight()) {
+          tallest = piece;
+        }
+      }
+      float [] tallestBox = {Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+      for (float [] point : tallest.getPoints()) {
+        tallestBox [0] = Math.min(tallestBox [0], point [0]);
+        tallestBox [1] = Math.min(tallestBox [1], point [1]);
+        tallestBox [2] = Math.max(tallestBox [2], point [0]);
+        tallestBox [3] = Math.max(tallestBox [3], point [1]);
+      }
+      double run = ridgeAlongX ? tallestBox [3] - tallestBox [1] : tallestBox [2] - tallestBox [0];
+      if (slopes.size() == 1) {
+        // A single piece with both slopes
+        run /= 2;
+      }
+      pitch = Math.max(5, Math.min(70, Math.round(Math.toDegrees(Math.atan2(tallest.getHeight(), Math.max(1, run))))));
+    }
+    // Its eaves: at the top of the walls that bear it, or where the pieces are at the walls
+    double eaveHeight = command.getDouble("eave_height", Double.NaN);
+    if (Double.isNaN(eaveHeight)) {
+      List<Float> heights = new ArrayList<Float>();
+      for (Wall wall : wallsUnder) {
+        if (wall.getLevel() == level) {
+          float height = wall.getHeight() != null ? wall.getHeight() : this.home.getWallHeight();
+          if (levelElevation + height <= top - 20) {
+            heights.add(height);
+          }
+        }
+      }
+      if (!heights.isEmpty()) {
+        Collections.sort(heights);
+        eaveHeight = heights.get(0);
+      } else {
+        eaveHeight = bottom - levelElevation + eaveOverhang * Math.tan(Math.toRadians(pitch));
+      }
+    }
+    // The edges: north, east, south, west. Gables where the ridge ends; along a taller wall, the roof stops at it
+    List<Object> edges = new ArrayList<Object>();
+    double [][] corners = {{outline [0], outline [1]}, {outline [2], outline [1]}, {outline [2], outline [3]}, {outline [0], outline [3]}};
+    List<String> clippedEdges = new ArrayList<String>();
+    List<Object> clipWalls = new ArrayList<Object>();
+    for (int edge = 0; edge < 4; edge++) {
+      double [] start = corners [edge];
+      double [] end = corners [(edge + 1) % 4];
+      boolean gable = (edge % 2 == 0) != ridgeAlongX;
+      double edgeLength = Math.hypot(end [0] - start [0], end [1] - start [1]);
+      // The length of that edge along which a wall rises above the eaves
+      double tall = 0;
+      List<Object> tallWalls = new ArrayList<Object>();
+      for (Wall wall : this.home.getWalls()) {
+        Level wallLevel = wall.getLevel();
+        if (wallLevel != null && !wallLevel.isViewable() || wall.getLength() < 20
+            || wall.getArcExtent() != null && wall.getArcExtent().floatValue() != 0) {
+          continue;
+        }
+        float base = wallLevel != null ? wallLevel.getElevation() : 0;
+        float height = wall.getHeight() != null ? wall.getHeight() : this.home.getWallHeight();
+        if (base + height < levelElevation + eaveHeight + 50 || base > levelElevation + eaveHeight + 20) {
+          continue;
+        }
+        double distance = Math.max(
+            java.awt.geom.Line2D.ptLineDist(start [0], start [1], end [0], end [1], wall.getXStart(), wall.getYStart()),
+            java.awt.geom.Line2D.ptLineDist(start [0], start [1], end [0], end [1], wall.getXEnd(), wall.getYEnd()));
+        if (distance <= wall.getThickness() + 15) {
+          double ux = (end [0] - start [0]) / edgeLength;
+          double uy = (end [1] - start [1]) / edgeLength;
+          double t1 = (wall.getXStart() - start [0]) * ux + (wall.getYStart() - start [1]) * uy;
+          double t2 = (wall.getXEnd() - start [0]) * ux + (wall.getYEnd() - start [1]) * uy;
+          double covered = Math.max(0, Math.min(edgeLength, Math.max(t1, t2)) - Math.max(0, Math.min(t1, t2)));
+          tall += covered;
+          if (covered >= 20) {
+            tallWalls.add(this.executor.getId(wall));
+          }
+        }
+      }
+      Map<String, Object> edgeSpec = new LinkedHashMap<String, Object>();
+      if (tall >= 0.9 * edgeLength) {
+        edgeSpec.put("type", "clip");
+        edgeSpec.put("clip_of", gable ? "gable" : "hip");
+        clippedEdges.add(String.valueOf(edge + 1));
+      } else {
+        // A taller wall along a part of the edge cuts what is behind it
+        clipWalls.addAll(tallWalls);
+        edgeSpec.put("type", gable ? "gable" : "hip");
+        edgeSpec.put("overhang", Double.valueOf(Math.round(gable ? gableOverhang : eaveOverhang)));
+      }
+      edges.add(edgeSpec);
+    }
+    Map<String, Object> parameters = new LinkedHashMap<String, Object>();
+    parameters.put("action", "add_roof");
+    String name = command.getString("name");
+    if (name == null) {
+      name = slopes.get(0).getName() != null && slopes.get(0).getName().toLowerCase(Locale.ENGLISH).contains("roof")
+          ? slopes.get(0).getName() : "Roof";
+    }
+    parameters.put("name", name);
+    List<Object> points = new ArrayList<Object>();
+    for (double [] corner : corners) {
+      points.add(java.util.Arrays.asList(Double.valueOf(Math.round(corner [0] * 10) / 10.), Double.valueOf(Math.round(corner [1] * 10) / 10.)));
+    }
+    parameters.put("points", points);
+    parameters.put("eave_height", Double.valueOf(Math.round(eaveHeight * 10) / 10.));
+    parameters.put("pitch", Double.valueOf(pitch));
+    parameters.put("overhang", Double.valueOf(Math.round(eaveOverhang)));
+    parameters.put("edges", edges);
+    if (!clipWalls.isEmpty()) {
+      parameters.put("clip_to_walls", clipWalls);
+    }
+    if (level != null) {
+      parameters.put("level", level.getName());
+    }
+    // The colors of the pieces
+    String color = command.getString("color");
+    if (color == null && slopes.get(0).getColor() != null) {
+      color = String.format("#%06X", slopes.get(0).getColor().intValue() & 0xFFFFFF);
+    }
+    if (color != null) {
+      parameters.put("color", color);
+    }
+    String gableColor = command.getString("gable_color");
+    if (gableColor == null && !infills.isEmpty() && infills.get(0).getColor() != null) {
+      gableColor = String.format("#%06X", infills.get(0).getColor().intValue() & 0xFFFFFF);
+    }
+    if (gableColor != null) {
+      parameters.put("gable_color", gableColor);
+    }
+    if (command.has("gable_walls")) {
+      parameters.put("gable_walls", Boolean.valueOf(command.getBoolean("gable_walls", true)));
+    }
+    if (command.has("thickness")) {
+      parameters.put("thickness", Double.valueOf(command.getDouble("thickness", AssistantRoofModel.DEFAULT_THICKNESS)));
+    }
+    int roofCount = HomeRoofs.get(this.home).size();
+    List<String> roofNotes = new ArrayList<String>();
+    this.executor.applySubCommand(new AssistantCommand("add_roof", parameters), tally, roofNotes);
+    if (HomeRoofs.get(this.home).size() == roofCount) {
+      notes.addAll(roofNotes);
+      throw new IOException("the roof couldn't be built from these pieces (see above): they were left as they are");
+    }
+    StringBuilder pieceIds = new StringBuilder();
+    List<Object> deleted = new ArrayList<Object>();
+    for (HomePieceOfFurniture piece : pieces) {
+      pieceIds.append(pieceIds.length() > 0 ? ", " : "").append(this.executor.getId(piece));
+      deleted.add(this.executor.getId(piece));
+    }
+    notes.add("adopt_roof read from " + pieceIds + ": a ridge along " + (ridgeAlongX ? "x" : "y") + ", a pitch of " + format(pitch)
+        + " degrees, eaves " + format(Math.round(eaveHeight * 10) / 10.) + " cm above the floor"
+        + (level != null ? " of " + level.getName() : "") + ", the outline of the walls from (" + format(Math.round(outline [0] * 10) / 10.)
+        + ", " + format(Math.round(outline [1] * 10) / 10.) + ") to (" + format(Math.round(outline [2] * 10) / 10.) + ", "
+        + format(Math.round(outline [3] * 10) / 10.) + "), overhangs of " + format(Math.round(eaveOverhang)) + " cm at the eaves and "
+        + format(Math.round(gableOverhang)) + " cm at the gables"
+        + (clippedEdges.isEmpty() ? "" : ", and the edges " + clippedEdges + " along taller walls, where the roof stops (north is the edge 1, "
+            + "then east, south and west)")
+        + (clipWalls.isEmpty() ? "" : ", cut at the taller walls " + clipWalls + " that run along a part of an edge")
+        + ". \"points\", \"pitch\", \"eave_height\", \"overhang\" and \"ridge\":\"x|y\" give other values");
+    notes.addAll(roofNotes);
+    if (!command.getBoolean("keep_pieces", false)) {
+      Map<String, Object> deleteParameters = new LinkedHashMap<String, Object>();
+      deleteParameters.put("action", "delete");
+      deleteParameters.put("ids", deleted);
+      this.executor.applySubCommand(new AssistantCommand("delete", deleteParameters), tally, notes);
+      notes.add("The pieces " + pieceIds + " were deleted: the roof replaces them (undo brings them back)");
     }
   }
 

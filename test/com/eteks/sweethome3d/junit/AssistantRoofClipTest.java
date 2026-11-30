@@ -666,4 +666,74 @@ public class AssistantRoofClipTest {
     assertTrue(summary, summary.contains("[" + wallId + "] was lowered"));
     assertTrue(westWall.getHeight() < 300);
   }
+
+  private HomePieceOfFurniture addPiece(String name, float x, float y, float width, float depth, float height, float elevation)
+      throws Exception {
+    Content dummy = new com.eteks.sweethome3d.tools.URLContent(new File("dummy.png").toURI().toURL());
+    HomePieceOfFurniture piece = new HomePieceOfFurniture(
+        new com.eteks.sweethome3d.model.CatalogPieceOfFurniture(name, dummy, dummy, width, depth, height, true, false));
+    piece.setX(x);
+    piece.setY(y);
+    piece.setElevation(elevation);
+    piece.setColor(0xFF3B3E44);
+    this.home.addPieceOfFurniture(piece);
+    HomeItemIds.ensureIds(this.home);
+    return piece;
+  }
+
+  /**
+   * The halves of a gable taken in a catalog and the panels of its ends become a roof as add_roof builds them.
+   */
+  @Test
+  public void testRoofPiecesAreAdopted() throws Exception {
+    addWall(0, 0, 400, 0, 250);
+    addWall(400, 0, 400, 300, 250);
+    addWall(400, 300, 0, 300, 250);
+    addWall(0, 300, 0, 0, 250);
+    // Two halves 225 cm wide, 15 cm beyond the outside of the walls, and the panels of both ends
+    HomePieceOfFurniture west = addPiece("Roof - gable W", 87.5f, 150, 225, 320, 150, 240);
+    HomePieceOfFurniture east = addPiece("Roof - gable E", 312.5f, 150, 225, 320, 150, 240);
+    HomePieceOfFurniture north = addPiece("Gable infill N", 200, -7, 400, 6, 150, 240);
+    HomePieceOfFurniture south = addPiece("Gable infill S", 200, 307, 400, 6, 150, 240);
+    north.setColor(0xFFECECE8);
+    for (HomePieceOfFurniture piece : new HomePieceOfFurniture [] {west, east}) {
+      piece.setProperty(com.eteks.sweethome3d.viewcontroller.HomeItemTags.TAGS_PROPERTY, "roof");
+    }
+    String check = run("{\"action\":\"check_home\"}");
+    assertTrue(check, check.contains("info [roof_pieces] 2 roofs are pieces of furniture ("));
+    assertTrue(check, check.contains("{\"action\":\"adopt_roof\",\"pieces\":[...]}"));
+
+    String summary = run("{\"action\":\"adopt_roof\",\"pieces\":[\"" + HomeItemIds.getId(west) + "\",\"" + HomeItemIds.getId(east)
+        + "\",\"" + HomeItemIds.getId(north) + "\",\"" + HomeItemIds.getId(south) + "\"]}");
+    assertTrue(summary, summary.contains("a ridge along y, a pitch of 34 degrees, eaves 250 cm above the floor"));
+    assertTrue(summary, summary.contains("the outline of the walls from (-10, -10) to (410, 310), overhangs of 15 cm at the eaves and 0 cm at the gables"));
+    assertTrue(summary, summary.contains("Added the roof "));
+    assertTrue(summary, summary.contains("2 eaves and 2 gables"));
+    assertTrue(summary, summary.contains("were deleted: the roof replaces them"));
+    HomePieceOfFurniture roof = getRoof();
+    assertEquals("Roof - gable W", roof.getName());
+    assertEquals(1, this.home.getFurniture().size());
+    Map<?, ?> spec = (Map<?, ?>)com.eteks.sweethome3d.viewcontroller.JSONParser.parse(roof.getProperty("assistantRoofSpec"));
+    assertEquals("#3B3E44", spec.get("color"));
+    assertEquals("#ECECE8", spec.get("gable_color"));
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[roof_pieces]"));
+    // One undo brings the pieces back
+    this.homeController.undo();
+    assertEquals(4, this.home.getFurniture().size());
+    assertTrue(this.home.getFurniture().contains(west));
+
+    // Along a wall of two stories, the roof stops at that wall
+    Wall tallWall = addWall(410, -10, 410, 310, 550);
+    summary = run("{\"action\":\"adopt_roof\",\"pieces\":[\"" + HomeItemIds.getId(west) + "\",\"" + HomeItemIds.getId(east)
+        + "\"],\"pitch\":41,\"keep_pieces\":true}");
+    assertTrue(summary, summary.contains("a pitch of 41 degrees"));
+    assertTrue(summary, summary.contains("the edges [2] along taller walls, where the roof stops"));
+    assertEquals(5, this.home.getFurniture().size());
+    assertTrue(run("{\"action\":\"describe_item\",\"id\":\"" + HomeItemIds.getId(getRoof()) + "\"}").contains("2 clip"));
+    assertEquals(Float.valueOf(550), tallWall.getHeight());
+    // Pieces that aren't a roof, or that add_roof built
+    assertTrue(run("{\"action\":\"adopt_roof\",\"pieces\":[\"" + HomeItemIds.getId(north) + "\"]}").contains("none of these pieces is a part of a roof"));
+    assertTrue(run("{\"action\":\"adopt_roof\",\"pieces\":[\"" + HomeItemIds.getId(getRoof()) + "\"]}").contains("is a roof built by add_roof already"));
+    assertTrue(run("{\"action\":\"adopt_roof\"}").contains("give the pieces that make the roof"));
+  }
 }

@@ -151,7 +151,9 @@ public class HomeDiagnostics {
     /** The outline of a room passes a wall and its ceiling shows on the other side. */
     CEILING_THROUGH_WALL(true),
     /** Two rooms with ceilings at the same height run side by side a hair apart, with no wall between them. */
-    CEILING_SEAM(true);
+    CEILING_SEAM(true),
+    /** Roofs made of pieces of furniture, which the checks of the roofs can't measure. */
+    ROOF_PIECES(false);
 
     private final boolean fixable;
 
@@ -189,6 +191,7 @@ public class HomeDiagnostics {
         case HEAVY_MODEL :
         case FLOOR_HIDDEN_OVER_ROOM :
         case CUTOUT_EMPTY :
+        case ROOF_PIECES :
           return 0;
         default :
           return 1;
