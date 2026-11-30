@@ -230,6 +230,12 @@ public class HomeDefectsFalsePositivesTest {
     assertEquals("false", porch.getProperty(OUTDOOR));
     issues = getIssues(HomeDiagnostics.Type.WALL_OUTSIDE_FINISH_INDOORS);
     assertEquals(describe(), 3, issues.size());
+    // Unless it is a space left as it was built, as an attic or a crawl space
+    summary = run("{\"action\":\"modify_room\",\"room\":\"Front room\",\"unfinished\":true}");
+    assertTrue(summary, summary.contains("is now a space left as it was built"));
+    assertTrue(describe(), getIssues(HomeDiagnostics.Type.WALL_OUTSIDE_FINISH_INDOORS).isEmpty());
+    this.homeController.undo();
+    assertEquals(describe(), 3, getIssues(HomeDiagnostics.Type.WALL_OUTSIDE_FINISH_INDOORS).size());
     this.homeController.undo();
     assertEquals(null, porch.getProperty(OUTDOOR));
     assertTrue(describe(), getIssues(HomeDiagnostics.Type.WALL_OUTSIDE_FINISH_INDOORS).isEmpty());

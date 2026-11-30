@@ -55,13 +55,19 @@ final class HomeVisualSweep {
   private static final int [][] QUALITIES = {
       {8, 6, 2, 64, 48, 8, 1},
       {16, 12, 2, 96, 72, 12, 5},
-      {40, 30, 3, 160, 120, 20, 5}};
+      {40, 30, 3, 160, 120, 20, 9}};
   private static final String [] QUALITY_NAMES = {"fast", "normal", "high"};
   /** The count of pictures drawn from above the home, before the ones from its sides. */
   private static final int   ABOVE_VIEWS = 5;
+  /** The largest count of roofs looked at from above their sides. */
+  private static final int   MAX_ROOFS = 8;
 
   /** A room is seen from places this far from its sides at least. */
   private static final float PLACE_MARGIN = 35;
+  /** A roof no more than this above a ceiling shows as a line at the top of a wall. */
+  private static final float CEILING_CRACK = 5;
+  /** A place with less than this under a roof isn't seen from. */
+  private static final float MIN_HEADROOM = 60;
 
   private static final int   DEFAULT_BUDGET = 1500;
   private static final int   MAX_BUDGET = 6000;
@@ -139,6 +145,13 @@ final class HomeVisualSweep {
    * change with the height, as a siding above a roof.
    */
   private static Room getRoomFacedAt(Home home, Wall wall, float [] point, Map<Wall, Room []> facedRooms) {
+    return getRoomFacedAt(home, wall, point, facedRooms, new int [1]);
+  }
+
+  /**
+   * @param side receives 0 if the point is on the left side of the wall, 1 if it is on its right side
+   */
+  private static Room getRoomFacedAt(Home home, Wall wall, float [] point, Map<Wall, Room []> facedRooms, int [] side) {
     float [][] points = wall.getPoints();
     if (points.length < 4) {
       return null;
@@ -172,7 +185,143 @@ final class HomeVisualSweep {
       rooms = HomeDefects.getFacedRooms(home, wall);
       facedRooms.put(wall, rooms);
     }
-    return rooms [leftDistance <= rightDistance ? 0 : 1];
+    side [0] = leftDistance <= rightDistance ? 0 : 1;
+    return rooms [side [0]];
+  }
+
+  /**
+   * The finishes of the outside of a home: the ones of the sides of its walls that face no room, and the
+   * ones of the walls of the dormers of its roofs.
+   */
+  private static final class OutsideFinishes {
+    private final java.util.Set<Integer> colors = new java.util.HashSet<Integer>();
+    private final java.util.Set<String>  textures = new java.util.HashSet<String>();
+
+    OutsideFinishes(Home home, Map<Wall, Room []> facedRooms) {
+      for (Wall wall : home.getWalls()) {
+        if (wall.getLevel() != null && !wall.getLevel().isViewable()) {
+          continue;
+        }
+        Room [] rooms = facedRooms.get(wall);
+        if (rooms == null) {
+          rooms = HomeDefects.getFacedRooms(home, wall);
+          facedRooms.put(wall, rooms);
+        }
+        for (int side = 0; side < 2; side++) {
+          if (rooms [side] == null || HomeDefects.isOutdoorRoom(home, rooms [side])) {
+            add(side == 0 ? wall.getLeftSideColor() : wall.getRightSideColor(),
+                side == 0 ? wall.getLeftSideTexture() : wall.getRightSideTexture());
+          }
+        }
+      }
+      for (HomeRoofs.Roof roof : HomeRoofs.get(home)) {
+        try {
+          Object spec = JSONParser.parse(roof.piece.getProperty(AssistantShapeCommands.ROOF_SPEC_PROPERTY));
+          if (spec instanceof Map) {
+            addColor(((Map<?, ?>)spec).get("gable_color"));
+            if (((Map<?, ?>)spec).get("dormers") instanceof List) {
+              for (Object dormer : (List<?>)((Map<?, ?>)spec).get("dormers")) {
+                if (dormer instanceof Map) {
+                  addColor(((Map<?, ?>)dormer).get("side_color"));
+                  addColor(((Map<?, ?>)dormer).get("gable_color"));
+                }
+              }
+            }
+          }
+        } catch (RuntimeException ex) {
+          // A roof whose description isn't read gives no color
+        }
+      }
+    }
+
+    private void addColor(Object color) {
+      Integer value = color != null ? AssistantCommandExecutor.parseColor(color.toString()) : null;
+      if (value != null) {
+        this.colors.add(Integer.valueOf(value.intValue() & 0xFFFFFF));
+      }
+    }
+
+    private void add(Integer color, com.eteks.sweethome3d.model.HomeTexture texture) {
+      if (texture != null) {
+        this.textures.add(texture.getName() != null ? texture.getName() : String.valueOf(texture.getCatalogId()));
+      } else if (color != null) {
+        this.colors.add(Integer.valueOf(color.intValue() & 0xFFFFFF));
+      }
+    }
+
+    /**
+     * Returns <code>true</code> if a side of a wall has a finish of the outside of the home.
+     */
+    boolean contains(Wall wall, int side) {
+      com.eteks.sweethome3d.model.HomeTexture texture = side == 0 ? wall.getLeftSideTexture() : wall.getRightSideTexture();
+      Integer color = side == 0 ? wall.getLeftSideColor() : wall.getRightSideColor();
+      return texture != null
+          ? this.textures.contains(texture.getName() != null ? texture.getName() : String.valueOf(texture.getCatalogId()))
+          : color != null && this.colors.contains(Integer.valueOf(color.intValue() & 0xFFFFFF));
+    }
+  }
+
+  /**
+   * Returns the elevation of the lowest underside of a roof above the floor of a room at a point, or NaN.
+   */
+  private static double getRoofUnderside(List<HomeRoofs.Roof> roofs, float floor, float x, float y) {
+    double lowest = Double.NaN;
+    for (HomeRoofs.Roof roof : roofs) {
+      double underside = roof.elevation + roof.model.getGeometry().getCeilingHeight(x, y);
+      if (underside > floor && !(underside >= lowest)) {
+        lowest = underside;
+      }
+    }
+    return lowest;
+  }
+
+  /**
+   * Returns the places a room is seen from: a point inside it, then the places the farthest from the
+   * ones chosen so far, as the middle of an alcove or the end of an L, while they are far enough.
+   * @param count    the largest count of places
+   * @param distance a place is added while it is this far from the other ones
+   */
+  private static List<float []> getPlaces(Room room, float [] place, int count, double distance) {
+    List<float []> places = new ArrayList<float []>();
+    places.add(place);
+    if (count <= 1) {
+      return places;
+    }
+    java.awt.geom.Rectangle2D box = HomeDefects.getArea(room.getPoints()).getBounds2D();
+    double step = Math.max(40, Math.max(box.getWidth(), box.getHeight()) / 40);
+    List<float []> candidates = new ArrayList<float []>();
+    for (double y = box.getMinY() + step / 2; y < box.getMaxY(); y += step) {
+      for (double x = box.getMinX() + step / 2; x < box.getMaxX(); x += step) {
+        // Not in a wall along a side of the room, from where everything around would show
+        boolean inside = room.containsPoint((float)x, (float)y, 0);
+        for (int around = 0; around < 8 && inside; around++) {
+          inside = room.containsPoint((float)(x + Math.cos(around * Math.PI / 4) * PLACE_MARGIN),
+              (float)(y + Math.sin(around * Math.PI / 4) * PLACE_MARGIN), 0);
+        }
+        if (inside) {
+          candidates.add(new float [] {(float)x, (float)y});
+        }
+      }
+    }
+    while (places.size() < count) {
+      float [] farthest = null;
+      double farthestDistance = distance;
+      for (float [] candidate : candidates) {
+        double closest = Double.MAX_VALUE;
+        for (float [] chosen : places) {
+          closest = Math.min(closest, Math.hypot(candidate [0] - chosen [0], candidate [1] - chosen [1]));
+        }
+        if (closest >= farthestDistance) {
+          farthestDistance = closest;
+          farthest = candidate;
+        }
+      }
+      if (farthest == null) {
+        break;
+      }
+      places.add(farthest);
+    }
+    return places;
   }
 
   /**
@@ -338,7 +487,17 @@ final class HomeVisualSweep {
     List<Room> poseRooms = new ArrayList<Room>();
     List<String> posePlaces = new ArrayList<String>();
     List<String> exteriorNames = new ArrayList<String>();
+    // The numbers of the views from outside that look at a roof, from 1
+    List<Integer> roofViews = new ArrayList<Integer>();
     int seenRooms = 0;
+    int lowPlaces = 0;
+    List<HomeRoofs.Roof> roofs = new ArrayList<HomeRoofs.Roof>();
+    for (HomeRoofs.Roof roof : HomeRoofs.get(home)) {
+      if (roof.piece.getLevel() == null || roof.piece.getLevel().isViewable()) {
+        roofs.add(roof);
+      }
+    }
+    final double placeDistance = quality == 2 ? 140 : 200;
     for (Room room : rooms) {
       if (poses.size() + VIEW_NAMES.length > budget) {
         break;
@@ -348,34 +507,29 @@ final class HomeVisualSweep {
         continue;
       }
       seenRooms++;
-      // Where the room is seen from: a point inside it, and for the highest quality the quarters of its box too
-      List<float []> places = new ArrayList<float []>();
-      places.add(place);
-      if (placesPerRoom > 1) {
-        java.awt.geom.Rectangle2D box = HomeDefects.getArea(room.getPoints()).getBounds2D();
-        for (int corner = 0; corner < 4 && places.size() < placesPerRoom; corner++) {
-          float x = (float)(box.getMinX() + box.getWidth() * (corner % 2 == 0 ? 0.25 : 0.75));
-          float y = (float)(box.getMinY() + box.getHeight() * (corner < 2 ? 0.25 : 0.75));
-          // Not in a wall along a side of the room, from where everything around would show
-          boolean inside = room.containsPoint(x, y, 0);
-          for (int around = 0; around < 8 && inside; around++) {
-            inside = room.containsPoint(x + (float)Math.cos(around * Math.PI / 4) * PLACE_MARGIN,
-                y + (float)Math.sin(around * Math.PI / 4) * PLACE_MARGIN, 0);
-          }
-          if (inside && Math.hypot(x - place [0], y - place [1]) >= 80) {
-            places.add(new float [] {x, y});
-          }
-        }
-      }
+      // Where the room is seen from: a point inside it, and the places far from it
+      List<float []> places = getPlaces(room, place, placesPerRoom, placeDistance);
+      float floorElevation = HomeDefects.getElevation(room.getLevel());
       float eye = getEyeElevation(home, room);
       for (int index = 0; index < places.size() && poses.size() + VIEW_NAMES.length <= budget; index++) {
         float [] viewPlace = places.get(index);
+        // Under a roof lower than the eyes of who stands, the place is seen from under that roof
+        float placeEye = eye;
+        double roofUnderside = getRoofUnderside(roofs, floorElevation, viewPlace [0], viewPlace [1]);
+        if (!Double.isNaN(roofUnderside) && roofUnderside - 20 < eye) {
+          if (roofUnderside - floorElevation < MIN_HEADROOM) {
+            lowPlaces++;
+            continue;
+          }
+          placeEye = (float)Math.max(floorElevation + 30, roofUnderside - 20);
+        }
         for (int view = 0; view < VIEW_NAMES.length; view++) {
           float yaw = view < 4 ? (float)(view * Math.PI / 2) : 0;
           float pitch = view == 4 ? (float)Math.toRadians(-80) : view == 5 ? (float)Math.toRadians(80) : 0;
-          poses.add(new HomeViewpoints.Pose(viewPlace [0], viewPlace [1], eye, yaw, pitch, (float)Math.toRadians(90), false));
+          poses.add(new HomeViewpoints.Pose(viewPlace [0], viewPlace [1], placeEye, yaw, pitch, (float)Math.toRadians(90), false));
           poseRooms.add(room);
-          posePlaces.add(index == 0 ? "" : " from (" + Math.round(viewPlace [0]) + ", " + Math.round(viewPlace [1]) + ")");
+          posePlaces.add((index == 0 && placeEye == eye ? "" : " from (" + Math.round(viewPlace [0]) + ", " + Math.round(viewPlace [1]) + ")")
+              + (placeEye == eye ? "" : ", the eyes " + Math.round(placeEye - floorElevation) + " cm above the floor under the roof"));
         }
       }
     }
@@ -428,6 +582,39 @@ final class HomeVisualSweep {
           poseRooms.add(null);
           exteriorNames.add(sideNames [side]);
         }
+        // Each roof from above its four sides, close enough to see a slot between it and a wall
+        List<HomePieceOfFurniture> roofPieces = new ArrayList<HomePieceOfFurniture>();
+        for (HomePieceOfFurniture piece : home.getFurniture()) {
+          if (isRoof(piece) && piece.isVisible() && (piece.getLevel() == null || piece.getLevel().isViewable())
+              && piece.getWidth() * piece.getDepth() >= 40000) {
+            roofPieces.add(piece);
+          }
+        }
+        java.util.Collections.sort(roofPieces, new java.util.Comparator<HomePieceOfFurniture>() {
+            public int compare(HomePieceOfFurniture piece1, HomePieceOfFurniture piece2) {
+              return Float.compare(piece2.getWidth() * piece2.getDepth(), piece1.getWidth() * piece1.getDepth());
+            }
+          });
+        String [] roofSideNames = {"the top", "the right", "the bottom", "the left"};
+        for (int index = 0; index < roofPieces.size() && index < MAX_ROOFS && quality > 0 && poses.size() + 4 <= budget; index++) {
+          HomePieceOfFurniture piece = roofPieces.get(index);
+          java.awt.geom.Rectangle2D box = HomeDefects.getArea(piece.getPoints()).getBounds2D();
+          float roofTop = piece.getGroundElevation() + piece.getHeight();
+          for (int side = 0; side < 4; side++) {
+            // As far as the roof is wide seen from that side, and as high above it: a look 45 degrees down
+            float distance = (float)(Math.max(250, (side % 2 == 0 ? box.getWidth() : box.getHeight()) * 0.6)
+                + (side % 2 == 0 ? box.getHeight() : box.getWidth()) / 2);
+            float x = (float)(side == 1 ? box.getCenterX() + distance : side == 3 ? box.getCenterX() - distance : box.getCenterX());
+            float y = (float)(side == 0 ? box.getCenterY() - distance : side == 2 ? box.getCenterY() + distance : box.getCenterY());
+            float middle = piece.getGroundElevation() + piece.getHeight() * 0.5f;
+            float yaw = (float)Math.atan2(-(box.getCenterX() - x), box.getCenterY() - y);
+            poses.add(new HomeViewpoints.Pose(x, y, middle + distance, yaw, (float)Math.toRadians(45), (float)Math.toRadians(70), true));
+            poseRooms.add(null);
+            exteriorNames.add("from above " + roofSideNames [side] + " of the roof "
+                + HomeDefects.name(HomeItemIds.getId(piece), piece.getName()));
+            roofViews.add(Integer.valueOf(exteriorNames.size()));
+          }
+        }
       }
     }
     if (poses.isEmpty()) {
@@ -463,6 +650,7 @@ final class HomeVisualSweep {
     Map<String, Finding> findings = new LinkedHashMap<String, Finding>();
     Map<Wall, Room []> facedRooms = new java.util.HashMap<Wall, Room []>();
     int exteriorIndex = 0;
+    OutsideFinishes outsideFinishes = null;
     // What the rooms indoors and their walls cover, at any level
     java.awt.geom.Area indoors = new java.awt.geom.Area();
     for (Room indoorRoom : home.getRooms()) {
@@ -510,16 +698,38 @@ final class HomeVisualSweep {
             String wallId = HomeItemIds.getId(identified.getItem());
             Object homeWall = wallId != null ? HomeItemIds.find(home, wallId) : identified.getItem();
             if (homeWall instanceof Wall) {
-              Room faced = getRoomFacedAt(home, (Wall)homeWall, identified.getPoint(), facedRooms);
+              int [] side = new int [1];
+              Room faced = getRoomFacedAt(home, (Wall)homeWall, identified.getPoint(), facedRooms, side);
               if (faced != null && sweptIds.contains(HomeItemIds.getId(faced))) {
+                if (outsideFinishes == null) {
+                  outsideFinishes = new OutsideFinishes(home, facedRooms);
+                }
+                // A side painted as the outside of the home is one, as the side of a dormer that the wall of a room makes
+                if (outsideFinishes.contains((Wall)homeWall, side [0])) {
+                  continue;
+                }
                 add(findings, prefix + "wall" + wallId, prefix + "the side of " + wallId + " that faces " + label(home, faced)
                     + " shows: a side indoors seen from outside, as over a roof that stops under another one",
                     identified.getPoint(), items.size());
               }
             }
-          } else if (identified.getItem() instanceof Room && identified.getPoint() != null && exteriorIndex <= ABOVE_VIEWS) {
+          } else if (identified.getItem() instanceof Room && identified.getPoint() != null
+                     && (exteriorIndex <= ABOVE_VIEWS || roofViews.contains(Integer.valueOf(exteriorIndex)))) {
             // From above only: from a side, a floor shows through an open door
             Room seen = (Room)identified.getItem();
+            if (exteriorIndex > ABOVE_VIEWS) {
+              // From close to a roof, a floor shows through a window too
+              HomeViewpoints.Pose roofPose = poses.get(i);
+              double [] eyePoint = {roofPose.getX(), roofPose.getY(), roofPose.getZ()};
+              float [] seenPoint = identified.getPoint();
+              double distance = Math.sqrt((seenPoint [0] - eyePoint [0]) * (seenPoint [0] - eyePoint [0])
+                  + (seenPoint [1] - eyePoint [1]) * (seenPoint [1] - eyePoint [1])
+                  + (seenPoint [2] - eyePoint [2]) * (seenPoint [2] - eyePoint [2]));
+              if (distance < 1 || isThroughOpening(home, eyePoint, new double [] {(seenPoint [0] - eyePoint [0]) / distance,
+                      (seenPoint [1] - eyePoint [1]) / distance, (seenPoint [2] - eyePoint [2]) / distance}, distance)) {
+                continue;
+              }
+            }
             String seenId = HomeItemIds.getId(seen);
             float seenFloor = HomeDefects.getElevation(seen.getLevel());
             // The edge of a floor, between its top and its underside, shows around a bay or a balcony
@@ -539,7 +749,7 @@ final class HomeVisualSweep {
       float floor = HomeDefects.getElevation(level);
       double ownCeiling = HomeCeilingGaps.getOwnCeilingElevation(home, room);
       double ceiling = Double.isNaN(ownCeiling) ? floor + HomeDefects.getLevelHeight(home, level) : ownCeiling;
-      float eye = getEyeElevation(home, room);
+      float eye = poses.get(i).getZ();
       String roomId = HomeItemIds.getId(room);
       String prefix = label(home, room) + (level != null ? " (" + level.getName() + ")" : "") + ", " + VIEW_NAMES [view]
           + posePlaces.get(i) + ": ";
@@ -598,16 +808,32 @@ final class HomeVisualSweep {
             }
           } else if (isRoof(piece) && !Double.isNaN(ownCeiling) && piece.getGroundElevation() + piece.getHeight() > ceiling
                      && point [2] > eye) {
-            add(findings, prefix + id, prefix + "the roof " + HomeDefects.name(id, piece.getName())
-                + " shows, which the ceiling of the room should hide", point, grid.size());
+            if (point [2] <= ceiling + CEILING_CRACK) {
+              // The roof a few centimeters above the ceiling shows as a line where the ceiling meets a wall
+              add(findings, prefix + "crack" + id, prefix + "(minor) the roof " + HomeDefects.name(id, piece.getName())
+                  + " shows as a line along the top of a wall, " + Math.max(1, Math.round(point [2] - ceiling))
+                  + " cm above the ceiling of the room: raise that wall to the roof (fit_walls_to_roof with its id), or lower "
+                  + "the ceiling by a centimeter", point, grid.size());
+            } else {
+              add(findings, prefix + id, prefix + "the roof " + HomeDefects.name(id, piece.getName())
+                  + " shows, which the ceiling of the room should hide", point, grid.size());
+            }
+          } else if (isRoof(piece) && point [2] > floor + 20 && point [2] < ceiling - 1
+                     && (room.isCeilingVisible() || !Double.isNaN(ownCeiling)) && room.containsPoint(point [0], point [1], -3)) {
+            // A roof that passes a wall and enters the room under its ceiling
+            add(findings, prefix + "in" + id, prefix + "the roof " + HomeDefects.name(id, piece.getName())
+                + " enters the room under its ceiling, as an overhang that passes a wall: stop it at that wall (modify_roof with "
+                + "the edge \"type\":\"clip\" or \"clip_to_walls\")", point, grid.size());
           }
         } else if (item instanceof Room && (roomId == null || !roomId.equals(HomeItemIds.getId(item)))) {
           Room other = (Room)item;
           float otherFloor = HomeDefects.getElevation(other.getLevel());
           float otherThickness = other.getLevel() != null ? other.getLevel().getFloorThickness() : 0;
           // The underside of a floor is its thickness under its level
+          // Not the edge of a balcony or of a landing that a room two stories high looks at
           if (point [2] > otherFloor - otherThickness - 3 && point [2] < otherFloor + 3 && point [2] > eye + 20
-              && otherFloor > floor + 50 && !Double.isNaN(ownCeiling) && otherFloor - otherThickness < ceiling - 3) {
+              && otherFloor > floor + 50 && !Double.isNaN(ownCeiling) && otherFloor - otherThickness < ceiling - 3
+              && ceiling <= otherFloor + 20) {
             add(findings, prefix + "under" + HomeItemIds.getId(other), prefix + "the underside of the floor of " + label(home, other)
                 + " shows", point, grid.size());
           } else if (view == 5 && point [2] < floor - 20 && otherFloor < floor - 50 && !HomeCeilingGaps.isCeilingOnly(other)
@@ -662,6 +888,10 @@ final class HomeVisualSweep {
           .append(". A grid of pixels is looked at, so a thin slot may be missed: ")
           .append(quality < 2 ? "\"quality\":\"high\" looks closer, from more places of each room, and " : "")
           .append("get_3d_image with \"identify\" tells what is at a pixel.");
+    }
+    if (lowPlaces > 0) {
+      text.append("\n").append(lowPlaces).append(lowPlaces == 1 ? " place wasn't" : " places weren't")
+          .append(" seen from: less than ").append(Math.round(MIN_HEADROOM)).append(" cm under the roof there.");
     }
     if (skippedRooms > 0) {
       text.append("\n").append(skippedRooms).append(skippedRooms == 1 ? " room wasn't" : " rooms weren't")

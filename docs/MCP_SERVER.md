@@ -326,15 +326,15 @@ when you walk through the home in 3D. Each one names its items by id.
 | `dormer_open_below` | warning | A dormer of a roof built by `add_roof` opens on a room of the level of the roof, and 0.25 m2 or more between the walls of the dormer have neither the floor of a room nor a wall: the rooms below show from there | No: bring the room up to the walls of the dormer |
 | `dormer_seam` | warning | The front wall and a side wall of a dormer don't meet at their corner in the model of a roof built by an earlier version: the outside shows through a slit as high as these walls. The corners where walls of the home cut the roof aren't looked at | Yes: builds the roof again as it is (as `modify_roof` with `"rebuild":true`) |
 | `roof_seam` | warning | A roof built by `add_roof` has a dormer whose roof is thinner than its own, and its model was built by a version that didn't join their undersides along the valleys where their tops meet: the sky shows from the rooms under these valleys, through the roof and through the ceilings that follow it. Or a roof cut by walls was built by a version that left its end open along them: above a wall fitted up to its underside, the inside shows through a slot as high as the roof is thick | Yes: builds the roof again as it is, with the ceilings that follow it |
-| `room_open_side` | warning | 20 cm or more of a side of a room indoors that nothing closes down to its floor: no wall of its level, no wall of another level from its floor up, no room people stay in behind (an attic or a crawl space doesn't count), no room below that it overlooks, no roof that comes down to the floor, no front or side of a dormer, no door, railing, fence nor stairs. Also told when the walls along the side are on another level and start above the floor of the room, as around a garage whose floor is lower: the band under them is open. A room open on more than a quarter of its outline was drawn without walls and isn't reported | No: lengthen the wall named, or add one |
+| `room_open_side` | warning | 20 cm or more of a side of a room indoors that nothing closes down to its floor: no wall of its level, no wall of another level from its floor up, no room people stay in behind (an attic or a crawl space doesn't count), no room below that it overlooks, no roof that comes down to the floor, no front or side of a dormer where the roof it stands on is no more than 15 cm above the floor (higher, the space under the roof beside the dormer shows under that wall), no door, railing, fence nor stairs. Also told when the walls along the side are on another level and start above the floor of the room, as around a garage whose floor is lower: the band under them is open. A room open on more than a quarter of its outline was drawn without walls and isn't reported | No: lengthen the wall named, or add one |
 | `rooms_overlap` | warning | Two rooms of a level whose floors show are drawn one over the other on 150 cm2 or more out of the body of the walls. On a strip a few centimeters wide, the outline of one goes through the wall between them, and its ceiling or its floor shows in the other one | No: bring the outline back with `modify_room` |
-| `wall_jog_open` | warning | Two walls of a level in the same direction end side by side, one going on where the other one stops, farther apart than their thickness and 80 cm at most, and no wall stands between their ends: a slot is open on all their height | No: add a wall between the two ends |
-| `wall_cavity_open` | warning | Two walls of a level run side by side 1 to 15 cm apart, and at the end of one of them no wall crosses the gap, which opens on a room indoors: what is between and behind them shows | No: add a wall across the gap, or lengthen the wall that meets the end |
+| `wall_jog_open` | warning | Two walls of a level in the same direction end side by side, one going on where the other one stops, farther apart than their thickness and 80 cm at most, and no wall stands between their ends: a slot is open on all their height. A slot that only joins two parts of a space that walls enclose, as the cavity of a double wall closed at its ends, isn't reported: the space between the walls must lead to a room or to the outside | No: add a wall between the two ends |
+| `wall_cavity_open` | warning | Two walls of a level run side by side 1 to 15 cm apart, and at the end of one of them no wall crosses the gap, which opens on a room indoors: what is between and behind them shows. A gap that opens on a space that walls enclose isn't reported | No: add a wall across the gap, or lengthen the wall that meets the end |
 | `finish_band_crosses_roof` | warning | A finish of a wall side that changes with the height (`left_finish`, `right_finish`) stops 3 to 80 cm above or under the line where a roof meets the wall 20 cm or more under its top: a band of the finish of the room shows above the roof, or the outside finish starts in the room | No: give that finish `"to":"roof"` |
 | `ceiling_wall_slit` | warning | The ceiling that a room got with `"ceiling":"follow_roof"` was built by a version that didn't close it down to the walls that stop 60 cm or less under it, and such walls leave 500 cm2 or more of slits | Yes: the ceiling is built again, closed down to these walls |
 | `ceiling_above_roof` | warning | The ceiling of a room, or a slab used as a ceiling, passes the roof that covers it: it shows from outside | No |
 | `roof_at_ceiling` | info | A roof within 3 cm of a ceiling over a quarter of it or more: they show through each other | No |
-| `wall_outside_finish_indoors` | warning | A side of a wall that faces a room indoors has an outside material | No |
+| `wall_outside_finish_indoors` | warning | A side of a wall that faces a room indoors has an outside material. An attic or a crawl space left as it was built isn't reported: a room that shows no ceiling and whose name has "attic" or "crawl space", or a room that `modify_room` got with `"unfinished":true` | No |
 | `wall_inside_finish_outdoors` | info | A side that faces the outside, or a room outdoors, has a color or a texture used in the rooms, in a home where most of the outside has a material of its own | No |
 | `wall_side_unpainted` | info | A side that can be seen has no color and no texture, in a home where 30 % of the sides or more are painted | No |
 
@@ -468,8 +468,13 @@ The command `check_home` of `apply_commands` takes the same options:
 
 Each room indoors is seen from a point inside it, at the height of the eyes:
 down, to the left, up and to the right of the plan, then looking up and
-looking down. The home is seen from above, from above its four corners and
-from its four sides. Nothing is drawn: for a grid of pixels of each view, the
+looking down. Where a roof is lower than the eyes, the room is seen from 20 cm
+under that roof, and the finding says so; a place with less than 60 cm under
+the roof isn't seen from, and the answer counts these places. The home is seen
+from above, from above its four corners and from its four sides. At `normal`
+and `high`, each of its eight largest roofs (built by `add_roof` or
+`auto_roof`, or tagged `roof`) is also seen from above each of its four sides,
+close enough to see a slot between it and a wall. Nothing is drawn: for a grid of pixels of each view, the
 sweep asks the OpenGL renderer which item a picture would show there, as
 `identify` does. It reports:
 
@@ -477,20 +482,21 @@ sweep asks the OpenGL renderer which item a picture would show there, as
 | --- | --- |
 | The sky or the background | Looking up from a room that shows a ceiling |
 | The sky, the ground, a tree, a shrub or a fence outside, where no door nor window opens | Any view of a room: the look goes through no door and no window of the home (its width and its height, 4 cm around). The answer gives the point where the look leaves the room |
-| A roof (built by `add_roof` or `auto_roof`, or tagged `roof`) higher than the ceiling | Any view of a room that shows a ceiling |
-| The underside of the floor of a room above, lower than the ceiling | Any view of a room that shows a ceiling |
+| A roof (built by `add_roof` or `auto_roof`, or tagged `roof`) higher than the ceiling | Any view of a room that shows a ceiling. A roof 5 cm at most above the ceiling shows as a line along the top of a wall: it is told as `(minor)`, with what closes it |
+| A roof that enters the room under its ceiling, as an overhang that passes a wall | Any view of a room that shows a ceiling, when the point seen is in the room |
+| The underside of the floor of a room above, lower than the ceiling | Any view of a room that shows a ceiling. The edge of a balcony or of a landing seen from a room whose ceiling is above that floor isn't reported |
 | A room of a level below, or the ground, under the floor of the room | Looking down. A room seen beyond the edge of the floor, as from a balcony, isn't reported |
 | The branches of a tree or a shrub that stands out of the room | Any view, when the point seen is in the room |
-| The floor or the ceiling of a room indoors | The views from above the home. The edge of a floor, around a bay or a balcony, isn't reported |
-| The side of a wall that faces a room indoors | The views from above and from the sides: the wall over a roof that stops under another one, a wall under a roof that doesn't cover it. A wall with finishes that change with the height isn't reported |
+| The floor or the ceiling of a room indoors | The views from above the home and from above the sides of its roofs. The edge of a floor, around a bay or a balcony, isn't reported, nor what shows through a door or a window from close to a roof |
+| The side of a wall that faces a room indoors | The views from above and from the sides: the wall over a roof that stops under another one, a wall under a roof that doesn't cover it. A wall with finishes that change with the height isn't reported, nor a side that has a finish of the outside of the home: the color or the texture of a side of a wall that faces no room, or the color of the walls of a dormer or of a gable of a roof |
 
 `quality` chooses how closely the views are looked at, and how long it takes:
 
 | `quality` | Pixels of a view of a room | Pixels of a view from outside | Places of a room | A home of 180 walls and 1000 pieces |
 | --- | --- | --- | --- | --- |
 | `fast` | 48 | 3072 | 1 | 6 s |
-| `normal` (default) | 192 | 6912 | 5: a point inside and the quarters of its box, 35 cm from its sides at least | 20 to 30 s |
-| `high` | 1200 | 19200 | 5 | longer |
+| `normal` (default) | 192 | 6912 | 5 at most: a point inside, then the places the farthest from the ones chosen, 2 m apart at least and 35 cm from its sides, as the middle of an alcove | 30 to 40 s |
+| `high` | 1200 | 19200 | 9 at most, 1.4 m apart at least | longer |
 
 At `normal` and `high`, each row of pixels starts a little farther than the one
 above, so a thin slot that runs up a view crosses the pixels of some rows.

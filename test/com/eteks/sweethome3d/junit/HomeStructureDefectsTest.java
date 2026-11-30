@@ -26,6 +26,8 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 import org.junit.After;
@@ -336,6 +338,62 @@ public class HomeStructureDefectsTest {
     // A wall across the gap closes it
     addWall(3990, 302, 4020, 302, 274);
     assertFalse(run("{\"action\":\"check_home\"}").contains("[wall_cavity_open]"));
+
+    // The cavity of a double wall, closed at both ends: the slot between the ends of its walls joins two parts of
+    // that cavity, and shows from nowhere
+    addWall(5000, 0, 5150, 0, 274);
+    addWall(5150, 0, 5300, 0, 274);
+    addWall(5000, 25, 5150, 25, 274);
+    addWall(5150, 25, 5300, 25, 274);
+    Wall westEnd = addWall(5000, -5, 5000, 30, 274);
+    addWall(5300, -5, 5300, 30, 274);
+    check = run("{\"action\":\"check_home\"}");
+    assertFalse(check, check.contains("[wall_jog_open]"));
+    // Open at an end, the cavity shows from outside
+    this.home.deleteWall(westEnd);
+    check = run("{\"action\":\"check_home\"}");
+    assertTrue(check, check.contains("[wall_jog_open]"));
+    assertTrue(check, check.contains("end side by side at (5150, 0) and (5150, 25)"));
+  }
+
+  /**
+   * The walls of a dormer stand on the roof: a room in the dormer is open under them where its own walls stop.
+   */
+  @Test
+  public void testAlcoveWallsStopShortOfDormerFront() {
+    // A roof whose underside is at the floor of the upper level along its eaves, with a dormer 100 cm from its west eave
+    run("{\"action\":\"add_roof\",\"points\":[[2000,0],[2600,0],[2600,800],[2000,800]],\"eave_height\":300,\"pitch\":40,"
+        + "\"overhang\":20,\"type\":\"gable\",\"dormers\":[{\"side\":\"west\",\"offset\":400,\"width\":200,\"height\":150,"
+        + "\"setback\":100}]}");
+    // A room between knee walls, with an alcove in the dormer
+    Room attic = addRoom("Attic room", new float [][] {{2200, 0}, {2400, 0}, {2400, 800}, {2200, 800}, {2200, 500}, {2100, 500},
+        {2100, 300}, {2200, 300}}, this.upstairs);
+    attic.setCeilingVisible(false);
+    List<Wall> walls = new ArrayList<Wall>();
+    walls.add(addWall(2200, 0, 2200, 300, 160));
+    walls.add(addWall(2200, 500, 2200, 800, 160));
+    walls.add(addWall(2400, 0, 2400, 800, 160));
+    walls.add(addWall(2200, 0, 2400, 0, 160));
+    walls.add(addWall(2200, 800, 2400, 800, 160));
+    walls.add(addWall(2100, 300, 2100, 500, 160));
+    // The side walls of the alcove stop 35 cm from the front of the dormer
+    Wall north = addWall(2200, 300, 2135, 300, 160);
+    Wall south = addWall(2200, 500, 2135, 500, 160);
+    walls.add(north);
+    walls.add(south);
+    for (Wall wall : walls) {
+      wall.setLevel(this.upstairs);
+    }
+    String check = run("{\"action\":\"check_home\"}");
+    assertTrue(check, check.contains("[room_open_side]"));
+    // Both sides of the alcove, between the end of their walls and the front of the dormer
+    assertEquals(check, 3, check.split("\\[room_open_side\\] R3 \"Attic room\" is open from \\(21").length);
+    assertTrue(check, check.contains(", 300), ") && check.contains(", 500), "));
+    assertTrue(check, check.contains("extend it (modify_wall)"));
+    // Up to the front of the dormer, they close the alcove
+    north.setXEnd(2100);
+    south.setXEnd(2100);
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[room_open_side]"));
   }
 
   /**

@@ -19,11 +19,19 @@
  */
 package com.eteks.sweethome3d.viewcontroller;
 
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Graphics2D;
 import java.awt.geom.Area;
+import java.awt.geom.Path2D;
 import java.awt.geom.PathIterator;
 import java.awt.geom.Rectangle2D;
+import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferByte;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import com.eteks.sweethome3d.model.Home;
 import com.eteks.sweethome3d.model.HomePieceOfFurniture;
@@ -52,6 +60,8 @@ final class HomeOpenDefects {
   private static final float SAME_FLOOR = 30;
   /** Rooms drawn one over the other on less than this, in cm2 out of the walls, meet along a wall. */
   private static final float MIN_OVERLAP = 150;
+  /** A wall of a dormer closes a room down to its floor where the roof it stands on is no higher than this above the floor. */
+  private static final float DORMER_WALL_FOOT = 15;
   /** Walls that end side by side farther than this aren't meant to meet. */
   private static final float MAX_JOG = 80;
   /** Walls that run side by side farther apart than this have a room or a closet between them. */
@@ -71,8 +81,173 @@ final class HomeOpenDefects {
     }
     checkOpenSides(home, furniture, walls, rooms, finishedRooms, issues, counts);
     checkRoomOverlaps(home, rooms, issues, counts);
-    checkWallJogs(home, walls, issues, counts);
-    checkWallCavities(home, walls, rooms, finishedRooms, issues, counts);
+    Map<Level, LevelPlan> plans = new HashMap<Level, LevelPlan>();
+    checkWallJogs(home, walls, finishedRooms, plans, issues, counts);
+    checkWallCavities(home, walls, rooms, finishedRooms, plans, issues, counts);
+  }
+
+  // ---- What the space between walls leads to ----
+
+  /**
+   * The walls of a level and the rooms people stay in there, drawn as an image where the space
+   * that no wall takes is followed from a point.
+   */
+  private static final class LevelPlan {
+    /** The number of cm2 of a room that the space between walls must reach to be open on it. */
+    private static final double MIN_ROOM_AREA = 200;
+
+    private final double  scale;
+    private final double  minX;
+    private final double  minY;
+    private final int     width;
+    private final int     height;
+    private final byte [] walls;
+    private final byte [] rooms;
+
+    LevelPlan(Home home, Level level, List<Wall> walls, List<Room> finishedRooms) {
+      Rectangle2D bounds = null;
+      List<Wall> levelWalls = new ArrayList<Wall>();
+      for (Wall wall : walls) {
+        if (wall.getLevel() == level && home.getWalls().contains(wall)) {
+          levelWalls.add(wall);
+          for (float [] point : wall.getPoints()) {
+            if (bounds == null) {
+              bounds = new Rectangle2D.Double(point [0], point [1], 0, 0);
+            } else {
+              bounds.add(point [0], point [1]);
+            }
+          }
+        }
+      }
+      if (bounds == null) {
+        bounds = new Rectangle2D.Double();
+      }
+      // The space around the walls is the outside
+      double margin = 60;
+      this.minX = bounds.getMinX() - margin;
+      this.minY = bounds.getMinY() - margin;
+      double size = Math.max(bounds.getWidth(), bounds.getHeight()) + 2 * margin;
+      this.scale = Math.min(2, 5000 / size);
+      this.width = Math.max(1, (int)Math.ceil((bounds.getWidth() + 2 * margin) * this.scale));
+      this.height = Math.max(1, (int)Math.ceil((bounds.getHeight() + 2 * margin) * this.scale));
+      BufferedImage wallsImage = new BufferedImage(this.width, this.height, BufferedImage.TYPE_BYTE_GRAY);
+      Graphics2D g2D = wallsImage.createGraphics();
+      g2D.scale(this.scale, this.scale);
+      g2D.translate(-this.minX, -this.minY);
+      g2D.setColor(Color.WHITE);
+      // A hair thicker, as walls that only touch leave no way between them
+      g2D.setStroke(new BasicStroke(0.6f));
+      for (Wall wall : levelWalls) {
+        Path2D path = getPath(wall.getPoints());
+        g2D.fill(path);
+        g2D.draw(path);
+      }
+      g2D.dispose();
+      this.walls = ((DataBufferByte)wallsImage.getRaster().getDataBuffer()).getData();
+      BufferedImage roomsImage = new BufferedImage(this.width, this.height, BufferedImage.TYPE_BYTE_GRAY);
+      g2D = roomsImage.createGraphics();
+      g2D.scale(this.scale, this.scale);
+      g2D.translate(-this.minX, -this.minY);
+      float elevation = HomeDefects.getElevation(level);
+      for (Room room : finishedRooms) {
+        if (room.getLevel() == level || Math.abs(HomeDefects.getElevation(room.getLevel()) - elevation) <= 150) {
+          Path2D path = getPath(room.getPoints());
+          g2D.setColor(Color.WHITE);
+          g2D.fill(path);
+        }
+      }
+      // The edge of a room isn't a place of that room: its outline may run in the wall or a little beyond it
+      g2D.setColor(Color.BLACK);
+      g2D.setStroke(new BasicStroke(6));
+      for (Room room : finishedRooms) {
+        if (room.getLevel() == level || Math.abs(HomeDefects.getElevation(room.getLevel()) - elevation) <= 150) {
+          g2D.draw(getPath(room.getPoints()));
+        }
+      }
+      g2D.dispose();
+      this.rooms = ((DataBufferByte)roomsImage.getRaster().getDataBuffer()).getData();
+    }
+
+    private static Path2D getPath(float [][] points) {
+      Path2D path = new Path2D.Float();
+      for (int i = 0; i < points.length; i++) {
+        if (i == 0) {
+          path.moveTo(points [i][0], points [i][1]);
+        } else {
+          path.lineTo(points [i][0], points [i][1]);
+        }
+      }
+      path.closePath();
+      return path;
+    }
+
+    /**
+     * Returns <code>true</code> if the space that no wall takes around a point leads to a room
+     * or to the outside of the walls of the level, and <code>false</code> if walls enclose it.
+     */
+    boolean isOpen(double x, double y) {
+      int startX = (int)Math.round((x - this.minX) * this.scale);
+      int startY = (int)Math.round((y - this.minY) * this.scale);
+      if (startX < 0 || startY < 0 || startX >= this.width || startY >= this.height) {
+        return true;
+      }
+      int start = -1;
+      // The point itself, or the free place the closest to it
+      for (int radius = 0; radius <= 2 && start < 0; radius++) {
+        for (int dy = -radius; dy <= radius && start < 0; dy++) {
+          for (int dx = -radius; dx <= radius && start < 0; dx++) {
+            int px = startX + dx;
+            int py = startY + dy;
+            if (px >= 0 && py >= 0 && px < this.width && py < this.height && this.walls [py * this.width + px] == 0) {
+              start = py * this.width + px;
+            }
+          }
+        }
+      }
+      if (start < 0) {
+        return false;
+      }
+      boolean [] visited = new boolean [this.width * this.height];
+      int [] queue = new int [this.width * this.height];
+      int head = 0;
+      int tail = 0;
+      queue [tail++] = start;
+      visited [start] = true;
+      double roomPixels = MIN_ROOM_AREA * this.scale * this.scale;
+      int inRoom = 0;
+      while (head < tail) {
+        int pixel = queue [head++];
+        int px = pixel % this.width;
+        int py = pixel / this.width;
+        if (px == 0 || py == 0 || px == this.width - 1 || py == this.height - 1) {
+          return true;
+        }
+        if (this.rooms [pixel] != 0 && ++inRoom >= roomPixels) {
+          return true;
+        }
+        for (int direction = 0; direction < 4; direction++) {
+          int next = direction == 0 ? pixel - 1 : direction == 1 ? pixel + 1 : direction == 2 ? pixel - this.width : pixel + this.width;
+          if (!visited [next] && this.walls [next] == 0) {
+            visited [next] = true;
+            queue [tail++] = next;
+          }
+        }
+      }
+      return false;
+    }
+  }
+
+  /**
+   * Returns <code>true</code> if the space between walls at a point of a level leads to a room or to the outside.
+   */
+  private static boolean isOpenSpace(Home home, Level level, List<Wall> walls, List<Room> finishedRooms,
+                                     Map<Level, LevelPlan> plans, double x, double y) {
+    LevelPlan plan = plans.get(level);
+    if (plan == null) {
+      plan = new LevelPlan(home, level, walls, finishedRooms);
+      plans.put(level, plan);
+    }
+    return plan.isOpen(x, y);
   }
 
   private static boolean isViewable(Level level) {
@@ -262,7 +437,8 @@ final class HomeOpenDefects {
         }
       }
     }
-    // The front or a side of a dormer, which are walls of its roof
+    // The front or a side of a dormer, which are walls of its roof. They stand on the roof: where the roof is
+    // above the floor under them, the space under the roof beside the dormer shows between the floor and the roof
     for (HomeRoofs.Roof roof : HomeRoofs.get(home)) {
       if (!isViewable(roof.piece.getLevel()) || roof.model.getDormerCount() == 0) {
         continue;
@@ -274,7 +450,10 @@ final class HomeOpenDefects {
           double [] next = polygon [(k + 1) % polygon.length];
           for (float reach = 0; reach <= WALL_REACH; reach += 5) {
             if (java.awt.geom.Line2D.ptSegDist(point [0], point [1], next [0], next [1], x + nx * reach, y + ny * reach) <= 4) {
-              return true;
+              double underside = roof.elevation + roof.model.getGeometry().getUndersideHeight(x, y);
+              if (Double.isNaN(underside) || underside <= floor + DORMER_WALL_FOOT) {
+                return true;
+              }
             }
           }
         }
@@ -434,7 +613,8 @@ final class HomeOpenDefects {
    * one continuing the other one beside its line, farther apart than their thickness. The step between
    * them is open on all their height.
    */
-  private static void checkWallJogs(Home home, List<Wall> walls, List<Issue> issues, int [] counts) {
+  private static void checkWallJogs(Home home, List<Wall> walls, List<Room> finishedRooms, Map<Level, LevelPlan> plans,
+                                    List<Issue> issues, int [] counts) {
     for (int i = 0; i < walls.size(); i++) {
       Wall wall = walls.get(i);
       if (!home.getWalls().contains(wall) || !isViewable(wall.getLevel()) || wall.getLength() < 20 || wall.getArcExtent() != null) {
@@ -482,7 +662,8 @@ final class HomeOpenDefects {
                 break;
               }
             }
-            if (!closed) {
+            // A slot that only joins two parts of a space enclosed by walls shows from nowhere
+            if (!closed && isOpenSpace(home, wall.getLevel(), walls, finishedRooms, plans, (ex + fx) / 2, (ey + fy) / 2)) {
               HomeDiagnostics.add(issues, counts, new Issue(Type.WALL_JOG_OPEN, wallId(wall, walls) + " and " + wallId(other, walls)
                   + " end side by side at (" + Math.round(ex) + ", " + Math.round(ey) + ") and (" + Math.round(fx) + ", " + Math.round(fy)
                   + "), " + HomeDefects.format(Math.round(lateral * 10) / 10.) + " cm apart: a slot "
@@ -504,7 +685,7 @@ final class HomeOpenDefects {
    * between and behind them shows from the room.
    */
   private static void checkWallCavities(Home home, List<Wall> walls, List<Room> rooms, List<Room> finishedRooms,
-                                        List<Issue> issues, int [] counts) {
+                                        Map<Level, LevelPlan> plans, List<Issue> issues, int [] counts) {
     for (int i = 0; i < walls.size(); i++) {
       Wall wall = walls.get(i);
       if (!home.getWalls().contains(wall) || !isViewable(wall.getLevel()) || wall.getLength() < 20 || wall.getArcExtent() != null) {
@@ -576,7 +757,9 @@ final class HomeOpenDefects {
               break;
             }
           }
-          if (opened != null) {
+          // The gap may open on a space that walls enclose, as the cavity of a double wall
+          if (opened != null && isOpenSpace(home, wall.getLevel(), walls, finishedRooms, plans,
+                  mouthX + ux * outward * 2, mouthY + uy * outward * 2)) {
             HomeDiagnostics.add(issues, counts, new Issue(Type.WALL_CAVITY_OPEN, wallId(wall, walls) + " and " + wallId(other, walls)
                 + " run side by side " + HomeDefects.format(Math.round(gap * 10) / 10.) + " cm apart, and the gap between them is open at ("
                 + Math.round(mouthX) + ", " + Math.round(mouthY) + "), where " + wallId(wall, walls) + " ends, on " + label(opened, rooms)

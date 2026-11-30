@@ -90,6 +90,17 @@ public class SavingAccessTest {
   }
 
   @Test
+  public void testProgramOfOneVersionIsNotTheOneToAllow() {
+    File root = new File(this.folder, "SweetHome3D-fork");
+    // The program of a version installed beside the others has a path that changes at each update
+    assertEquals(new File(root, "app/Sweet Home 3D.exe"),
+        SavingAccess.getStableProgramFile(new File(root, "versions/7.41.0/Sweet Home 3D.exe")));
+    assertNull(SavingAccess.getStableProgramFile(new File(root, "app/Sweet Home 3D.exe")));
+    assertNull(SavingAccess.getStableProgramFile(new File("Sweet Home 3D.exe")));
+    assertNull(SavingAccess.getStableProgramFile(null));
+  }
+
+  @Test
   public void testRealFileOfPackagedApplication() throws Exception {
     File localAppData = new File(this.folder, "Local");
     File root = new File(localAppData, "SweetHome3D-fork");

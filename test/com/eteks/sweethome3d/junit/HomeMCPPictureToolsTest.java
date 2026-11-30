@@ -431,13 +431,15 @@ public class HomeMCPPictureToolsTest {
     // By default four times more pixels of each view are looked at, from five places of the room
     before = this.requests.size();
     text = text("check_home", "{\"visual\":true}");
-    assertEquals(39, this.requests.size() - before);
+    // And the roof is seen from above its four sides
+    assertEquals(43, this.requests.size() - before);
     assertEquals(192, this.requests.get(before).getIdentifiedPixels().size());
     assertEquals(96 * 72, this.requests.get(before + 30).getIdentifiedPixels().size());
     assertTrue(text, text.contains("(quality normal)"));
     before = this.requests.size();
     text = text("check_home", "{\"visual\":true,\"quality\":\"high\",\"exterior\":false}");
-    assertEquals(text, 30, this.requests.size() - before);
+    // From nine places of the room at most
+    assertEquals(text, 54, this.requests.size() - before);
     assertEquals(1200, this.requests.get(before).getIdentifiedPixels().size());
     assertTrue(text, text.contains("(quality high)"));
     assertTrue(text("check_home", "{\"visual\":true,\"quality\":\"best\"}").contains("\"quality\" is fast, normal or high"));
@@ -496,6 +498,28 @@ public class HomeMCPPictureToolsTest {
     this.boxRoom = false;
     assertFalse(text, text.contains("shows where no door nor window opens"));
     assertTrue(text, text.contains("nothing of the outside seen where no door nor window opens"));
+
+    // The eyes of who stands in the room are 160 cm above its floor...
+    float highest = 0;
+    for (HomeMCPHandler.Image3DRequest request : this.requests) {
+      highest = Math.max(highest, request.getPose().getZ());
+    }
+    assertEquals(160, highest, 0.01f);
+    // ... and under a roof lower than that, the room is seen from under the roof, not from above it
+    text("apply_commands", "{\"commands\":[{\"action\":\"add_roof\",\"points\":[[0,0],[600,0],[600,400],[0,400]],"
+        + "\"eave_height\":60,\"pitch\":30,\"overhang\":20}]}");
+    this.requests.clear();
+    this.boxRoom = true;
+    text = text("check_home", "{\"visual\":true,\"exterior\":false}");
+    this.boxRoom = false;
+    assertFalse(this.requests.isEmpty());
+    float lowest = 160;
+    for (HomeMCPHandler.Image3DRequest request : this.requests) {
+      float eye = request.getPose().getZ();
+      assertTrue("Eyes at " + eye, eye >= 30 && eye <= 156);
+      lowest = Math.min(lowest, eye);
+    }
+    assertTrue("Eyes at " + lowest + " near the eaves", lowest < 120);
   }
 
   private boolean boxRoom;

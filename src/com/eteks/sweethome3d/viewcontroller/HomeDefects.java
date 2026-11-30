@@ -1768,7 +1768,7 @@ final class HomeDefects {
       }
       HomeTexture seenOutsideMaterial = (HomeTexture)sideData [6];
       double seenOutsideFrom = ((Double)sideData [7]).doubleValue();
-      if (room != null && seenOutsideMaterial != null) {
+      if (room != null && seenOutsideMaterial != null && !isUnfinishedSpace(room)) {
         HomeDiagnostics.add(issues, counts, new Issue(Type.WALL_OUTSIDE_FINISH_INDOORS, label + " faces "
             + name(id(room, "R", rooms.indexOf(room)), room.getName()) + " with the outside material \""
             + (seenOutsideMaterial.getName() != null ? seenOutsideMaterial.getName() : seenOutsideMaterial.getCatalogId()) + "\""
@@ -1816,6 +1816,30 @@ final class HomeDefects {
    * Returns <code>true</code> if a room is a space nobody stays in, as an attic or a crawl space: a room
    * indoors that shows neither its floor nor a ceiling. The sides of walls that face it aren't seen.
    */
+  /**
+   * The property of a room that tells whether it's a space left as it was built: <code>true</code> for an
+   * attic or a crawl space, <code>false</code> for a room people stay in, set by <code>modify_room</code>
+   * with <code>"unfinished"</code>.
+   */
+  static final String ROOM_UNFINISHED_PROPERTY = "com.eteks.sweethome3d.unfinished";
+
+  private static final java.util.regex.Pattern UNFINISHED_NAME =
+      java.util.regex.Pattern.compile("\\b(attic|crawl ?space|crawlspace)\\b", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+  /**
+   * Returns <code>true</code> if a room is a space left as it was built, as an attic or a crawl space
+   * under a roof: the property {@link #ROOM_UNFINISHED_PROPERTY} if it's set, otherwise a room that shows
+   * no ceiling and whose name tells it. The side of a wall that faces it may carry the finish of the
+   * outside, as the side of a dormer that goes on under the roof.
+   */
+  static boolean isUnfinishedSpace(Room room) {
+    String unfinished = room.getProperty(ROOM_UNFINISHED_PROPERTY);
+    if (unfinished != null) {
+      return Boolean.parseBoolean(unfinished);
+    }
+    return !room.isCeilingVisible() && room.getName() != null && UNFINISHED_NAME.matcher(room.getName()).find();
+  }
+
   static boolean isVoidRoom(Room room) {
     return !room.isFloorVisible() && !room.isCeilingVisible()
         && room.getProperty(ROOM_CEILING_HEIGHT_PROPERTY) == null

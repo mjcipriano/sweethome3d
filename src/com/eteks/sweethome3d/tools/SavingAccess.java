@@ -202,12 +202,38 @@ public class SavingAccess {
   }
 
   /**
+   * Returns the program at the path that stays the same at each update, if <code>program</code> runs from
+   * the folder of one version among the ones installed side by side (<code>versions/&lt;version&gt;</code>
+   * beside <code>app</code>), or <code>null</code>.
+   */
+  public static File getStableProgramFile(File program) {
+    File versionFolder = program != null ? program.getParentFile() : null;
+    File versionsFolder = versionFolder != null ? versionFolder.getParentFile() : null;
+    if (versionsFolder != null && "versions".equalsIgnoreCase(versionsFolder.getName()) && versionsFolder.getParentFile() != null) {
+      return new File(new File(versionsFolder.getParentFile(), "app"), program.getName());
+    }
+    return null;
+  }
+
+  /**
    * Returns what to tell when no file can be written in <code>folder</code>.
    * @param refusal what {@link #testWrite(File) testWrite} returned
    */
   public static String describeRefusal(File folder, String refusal) {
     File program = getRealFile(getProgramFile());
     if (OperatingSystem.isWindows()) {
+      File stableProgram = getStableProgramFile(program);
+      if (stableProgram != null) {
+        // The path of this program changes at each update: the one to allow is the one that stays
+        return "No file can be written in " + folder + " by this program (" + refusal + "). If the folder isn't read-only, "
+            + "Windows \"Controlled folder access\" blocks it: it lets only the programs it was told write in Documents, "
+            + "OneDrive and the other protected folders. This program runs from the folder of one version (" + program
+            + "), a path that changes at each update: don't allow it. Restart the client that launches Sweet Home 3D (Claude "
+            + "Desktop), then run app_restart: the application moves to " + stableProgram + ", a path that stays the same "
+            + "at each update. The user allows that one once in Windows Security > Virus & threat protection > Ransomware "
+            + "protection > Allow an app through Controlled folder access (or, in PowerShell run as administrator: "
+            + "Add-MpPreference -ControlledFolderAccessAllowedApplications \"" + stableProgram + "\"). Then save again";
+      }
       return "No file can be written in " + folder + " by this program (" + refusal + "). If the folder isn't read-only, "
           + "Windows \"Controlled folder access\" blocks it: it lets only the programs it was told write in Documents, "
           + "OneDrive and the other protected folders. The user allows this program once in Windows Security > Virus & "
