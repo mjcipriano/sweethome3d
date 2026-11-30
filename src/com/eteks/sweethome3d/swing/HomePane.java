@@ -239,6 +239,8 @@ import com.eteks.sweethome3d.viewcontroller.FurnitureController;
 import com.eteks.sweethome3d.viewcontroller.HomeController;
 import com.eteks.sweethome3d.viewcontroller.BlenderSceneScript;
 import com.eteks.sweethome3d.viewcontroller.HomeMCPHandler;
+import com.eteks.sweethome3d.viewcontroller.HomeItemIds;
+import com.eteks.sweethome3d.viewcontroller.HomeScreenshots;
 import com.eteks.sweethome3d.viewcontroller.HomeController3D;
 import com.eteks.sweethome3d.viewcontroller.HomeView;
 import com.eteks.sweethome3d.viewcontroller.Object3DFactory;
@@ -1637,6 +1639,11 @@ public class HomePane extends JRootPane implements HomeView {
     preview3DMenu.add(createZoom3DMenuItem(preferences.getLocalizedString(HomePane.class, "zoomOut3D"), -2));
     preview3DMenu.add(createZoom3DMenuItem(preferences.getLocalizedString(HomePane.class, "zoomToFit3D"), 0));
     preview3DMenu.addSeparator();
+    // A picture of the 3D view kept with the place it was taken from
+    JMenuItem locatedScreenshotMenuItem = createLocatedScreenshotMenuItem(
+        preferences.getLocalizedString(HomePane.class, "locatedScreenshot"), false);
+    locatedScreenshotMenuItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F9, 0));
+    preview3DMenu.add(locatedScreenshotMenuItem);
     addActionToMenu(ActionType.CREATE_PHOTO, preview3DMenu);
     addActionToMenu(ActionType.CREATE_PHOTOS_AT_POINTS_OF_VIEW, preview3DMenu);
     addActionToMenu(ActionType.CREATE_VIDEO, preview3DMenu);
@@ -3054,6 +3061,191 @@ public class HomePane extends JRootPane implements HomeView {
     return button;
   }
 
+  /** Where the menu of the 3D view was shown, in that view. */
+  private Point locatedScreenshotPoint;
+
+  private JMenuItem createLocatedScreenshotMenuItem(String text, final boolean atClick) {
+    return new JMenuItem(new AbstractAction(text) {
+        public void actionPerformed(ActionEvent ev) {
+          takeLocatedScreenshot(atClick ? locatedScreenshotPoint : null);
+        }
+      });
+  }
+
+  /**
+   * Saves a picture of the 3D view with the place it was taken from: the camera, the level, and what is
+   * drawn at its center and at <code>point</code>, in a PNG file and a JSON file beside the file of the home.
+   * @param point a point of the 3D view, or <code>null</code>
+   */
+  private void takeLocatedScreenshot(Point point) {
+    com.eteks.sweethome3d.viewcontroller.View view3D = this.controller.getHomeController3D().getView();
+    if (!(view3D instanceof JComponent)) {
+      return;
+    }
+    File folder = HomeScreenshots.getFolder(this.home);
+    if (folder == null) {
+      JOptionPane.showMessageDialog(this, this.preferences.getLocalizedString(HomePane.class, "locatedScreenshot.noFile"),
+          this.preferences.getLocalizedString(HomePane.class, "locatedScreenshot.title"), JOptionPane.INFORMATION_MESSAGE);
+      return;
+    }
+    JComponent component = (JComponent)view3D;
+    int viewWidth = Math.max(160, component.getWidth());
+    int viewHeight = Math.max(120, component.getHeight());
+    // At the size of the view, 1920 pixels wide at most
+    float scale = Math.min(1, 1920f / viewWidth);
+    int width = Math.round(viewWidth * scale);
+    int height = Math.round(viewHeight * scale);
+    List<int []> pixels = new ArrayList<int []>();
+    pixels.add(new int [] {width / 2, height / 2});
+    int [] clickedPixel = null;
+    if (point != null) {
+      clickedPixel = new int [] {Math.max(0, Math.min(width - 1, Math.round(point.x * scale))),
+          Math.max(0, Math.min(height - 1, Math.round(point.y * scale)))};
+      pixels.add(clickedPixel);
+    }
+    // The camera as it is now: the picture is drawn apart, while the user may go on moving
+    final Camera camera = this.home.getCamera().clone();
+    final boolean aerial = this.home.getCamera() == this.home.getTopCamera();
+    com.eteks.sweethome3d.viewcontroller.HomeViewpoints.Pose pose = new com.eteks.sweethome3d.viewcontroller.HomeViewpoints.Pose(
+        camera.getX(), camera.getY(), camera.getZ(), camera.getYaw(), camera.getPitch(), camera.getFieldOfView(), aerial);
+    final HomeMCPHandler.Image3DRequest request = new HomeMCPHandler.Image3DRequest(width, height, HomeMCPHandler.Image3DRequest.OPENGL,
+        false, false, false, pose, this.home.getSelectedLevel(), this.home.getEnvironment().isAllLevelsVisible(), 0);
+    request.setIdentifiedPixels(pixels);
+    final int pictureWidth = width;
+    final int pictureHeight = height;
+    final int [] clicked = clickedPixel;
+    final File screenshotFolder = folder;
+    final JComponent view = component;
+    final Date date = new Date();
+    Thread thread = new Thread("Sweet Home 3D located screenshot") {
+        @Override
+        public void run() {
+          final HomeMCPHandler.Image3D image = create3DImage(request);
+          EventQueue.invokeLater(new Runnable() {
+              public void run() {
+                saveLocatedScreenshot(image, camera, aerial, pictureWidth, pictureHeight, clicked, screenshotFolder, view, date);
+              }
+            });
+        }
+      };
+    thread.setDaemon(true);
+    thread.start();
+  }
+
+  /**
+   * Saves the picture of a located screenshot with its description, and tells it in the 3D view.
+   */
+  private void saveLocatedScreenshot(HomeMCPHandler.Image3D image, Camera camera, boolean aerial, int width, int height,
+                                     int [] clickedPixel, File folder, JComponent component, Date date) {
+    String title = this.preferences.getLocalizedString(HomePane.class, "locatedScreenshot.title");
+    if (image == null || image.getImage() == null) {
+      JOptionPane.showMessageDialog(this, image != null && image.getDescription() != null ? image.getDescription()
+          : this.preferences.getLocalizedString(HomePane.class, "locatedScreenshot.error"), title, JOptionPane.ERROR_MESSAGE);
+      return;
+    }
+    List<HomeMCPHandler.IdentifiedItem> identified = image.getIdentifiedItems();
+    HomeMCPHandler.IdentifiedItem center = identified != null && identified.size() > 0 ? getHomeItem(identified.get(0)) : null;
+    HomeMCPHandler.IdentifiedItem clicked = clickedPixel != null && identified != null && identified.size() > 1
+        ? getHomeItem(identified.get(1)) : null;
+    Map<String, Object> description = HomeScreenshots.describe(this.home, camera, aerial,
+        this.controller != null ? this.controller.getVersion() : null, width, height,
+        image.getDescription(), center, clicked, clickedPixel, null, date);
+    try {
+      byte [] picture = image.getImage();
+      if (!"false".equals(this.home.getProperty(LOCATED_SCREENSHOT_STRIP_PROPERTY))) {
+        picture = addScreenshotStrip(picture, HomeScreenshots.getSummary(description), clickedPixel);
+      }
+      File file = HomeScreenshots.save(folder, picture, description);
+      showTransientMessage(component, this.preferences.getLocalizedString(HomePane.class, "locatedScreenshot.saved", file.getPath()));
+    } catch (IOException ex) {
+      JOptionPane.showMessageDialog(this, this.preferences.getLocalizedString(HomePane.class, "locatedScreenshot.error")
+          + "\n" + com.eteks.sweethome3d.tools.SavingAccess.describeFailure(ex, new File(folder, "screenshot.png")),
+          title, JOptionPane.ERROR_MESSAGE);
+    }
+  }
+
+  /** The property of a home set to <code>false</code> to save its screenshots without the strip that tells their place. */
+  private static final String LOCATED_SCREENSHOT_STRIP_PROPERTY = "com.eteks.sweethome3d.screenshotStrip";
+
+  /**
+   * Returns what was identified in a picture of a copy of the home, with the item of this home it stands for.
+   */
+  private HomeMCPHandler.IdentifiedItem getHomeItem(HomeMCPHandler.IdentifiedItem identified) {
+    Object item = identified.getItem();
+    String id = item != null ? HomeItemIds.getId(item) : null;
+    Object homeItem = id != null ? HomeItemIds.find(this.home, id) : null;
+    return homeItem == null || homeItem == item ? identified
+        : new HomeMCPHandler.IdentifiedItem(identified.getX(), identified.getY(), homeItem, identified.getPieceName(),
+            identified.getMaterialName(), identified.getPoint(), identified.getDistance());
+  }
+
+  /**
+   * Returns a PNG picture with a strip of text under it, and a mark at a pixel.
+   */
+  private static byte [] addScreenshotStrip(byte [] png, String text, int [] markedPixel) throws IOException {
+    BufferedImage image = ImageIO.read(new java.io.ByteArrayInputStream(png));
+    if (image == null) {
+      return png;
+    }
+    int stripHeight = 20;
+    BufferedImage picture = new BufferedImage(image.getWidth(), image.getHeight() + stripHeight, BufferedImage.TYPE_INT_RGB);
+    Graphics2D g2D = picture.createGraphics();
+    g2D.drawImage(image, 0, 0, null);
+    g2D.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+    g2D.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+    if (markedPixel != null) {
+      // A ring around the pixel, which stays as it is
+      g2D.setColor(Color.BLACK);
+      g2D.setStroke(new BasicStroke(3));
+      g2D.drawOval(markedPixel [0] - 9, markedPixel [1] - 9, 18, 18);
+      g2D.setColor(Color.YELLOW);
+      g2D.setStroke(new BasicStroke(1.5f));
+      g2D.drawOval(markedPixel [0] - 9, markedPixel [1] - 9, 18, 18);
+    }
+    g2D.setColor(new Color(0x202020));
+    g2D.fillRect(0, image.getHeight(), image.getWidth(), stripHeight);
+    g2D.setColor(Color.WHITE);
+    Font font = new Font(Font.SANS_SERIF, Font.PLAIN, 12);
+    // Smaller letters for a text wider than the picture
+    while (font.getSize() > 8 && g2D.getFontMetrics(font).stringWidth(text) > image.getWidth() - 8) {
+      font = font.deriveFont(font.getSize() - 1f);
+    }
+    g2D.setFont(font);
+    g2D.drawString(text, 4, image.getHeight() + 14);
+    g2D.dispose();
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    ImageIO.write(picture, "png", out);
+    return out.toByteArray();
+  }
+
+  /**
+   * Shows a message for a few seconds at the bottom of a component, without taking the focus.
+   */
+  private static void showTransientMessage(JComponent component, String message) {
+    if (!component.isShowing()) {
+      return;
+    }
+    final javax.swing.JWindow window = new javax.swing.JWindow(SwingUtilities.getWindowAncestor(component));
+    JLabel label = new JLabel(message);
+    label.setOpaque(true);
+    label.setBackground(new Color(0x202020));
+    label.setForeground(Color.WHITE);
+    label.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
+    window.getContentPane().add(label);
+    window.setFocusableWindowState(false);
+    window.pack();
+    Point location = component.getLocationOnScreen();
+    window.setLocation(location.x + 8, location.y + component.getHeight() - window.getHeight() - 8);
+    window.setVisible(true);
+    Timer timer = new Timer(3500, new ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          window.dispose();
+        }
+      });
+    timer.setRepeats(false);
+    timer.start();
+  }
+
   private JMenuItem createZoom3DMenuItem(String text, final int steps) {
     return new JMenuItem(new AbstractAction(text) {
         public void actionPerformed(ActionEvent ev) {
@@ -3171,6 +3363,16 @@ public class HomePane extends JRootPane implements HomeView {
       toolBar.add(createZoom3DButton("3D \u2212", preferences.getLocalizedString(HomePane.class, "zoomOut3D.tooltip"), -1));
       toolBar.add(createZoom3DButton("3D fit", preferences.getLocalizedString(HomePane.class, "zoomToFit3D.tooltip"), 0));
       toolBar.add(createStandardViewsButton());
+      JButton locatedScreenshotButton = new JButton("3D \u25CE");
+      locatedScreenshotButton.setToolTipText(preferences.getLocalizedString(HomePane.class, "locatedScreenshot.tooltip"));
+      locatedScreenshotButton.setFocusable(false);
+      locatedScreenshotButton.setMargin(new Insets(2, 4, 2, 4));
+      locatedScreenshotButton.addActionListener(new ActionListener() {
+          public void actionPerformed(ActionEvent ev) {
+            takeLocatedScreenshot(null);
+          }
+        });
+      toolBar.add(locatedScreenshotButton);
       toolBar.add(Box.createRigidArea(new Dimension(2, 2)));
     }
 
@@ -4235,6 +4437,34 @@ public class HomePane extends JRootPane implements HomeView {
       view3DPopup.add(createZoom3DMenuItem(this.preferences.getLocalizedString(HomePane.class, "zoomOut3D"), -2));
       view3DPopup.add(createZoom3DMenuItem(this.preferences.getLocalizedString(HomePane.class, "zoomToFit3D"), 0));
       view3DPopup.addSeparator();
+      // A picture of the 3D view that tells what is at the place of the click
+      view3DPopup.add(createLocatedScreenshotMenuItem(
+          this.preferences.getLocalizedString(HomePane.class, "locatedScreenshotHere"), true));
+      final JComponent screenshotView = view3D;
+      view3DPopup.addPopupMenuListener(new PopupMenuListener() {
+          public void popupMenuWillBecomeVisible(PopupMenuEvent ev) {
+            // The pointer is still where the click that shows the menu was made
+            locatedScreenshotPoint = null;
+            try {
+              java.awt.PointerInfo pointer = java.awt.MouseInfo.getPointerInfo();
+              if (pointer != null && screenshotView.isShowing()) {
+                Point point = pointer.getLocation();
+                SwingUtilities.convertPointFromScreen(point, screenshotView);
+                if (screenshotView.contains(point)) {
+                  locatedScreenshotPoint = point;
+                }
+              }
+            } catch (RuntimeException ex) {
+              // No pointer on this screen: the picture is taken without it
+            }
+          }
+
+          public void popupMenuWillBecomeInvisible(PopupMenuEvent ev) {
+          }
+
+          public void popupMenuCanceled(PopupMenuEvent ev) {
+          }
+        });
       addActionToPopupMenu(ActionType.CREATE_PHOTO, view3DPopup);
       addActionToPopupMenu(ActionType.CREATE_PHOTOS_AT_POINTS_OF_VIEW, view3DPopup);
       addActionToPopupMenu(ActionType.CREATE_VIDEO, view3DPopup);

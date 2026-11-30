@@ -271,6 +271,39 @@ isn't hidden by what is over a surface. So the values are right outside and
 for the patches of sun inside, and too high for the rest of a room or under
 a porch.
 
+## Located screenshots
+
+A located screenshot is a picture of the 3D view kept with the place it was
+taken from, so the spot it shows can be found again without guessing.
+
+- **3D view > Take located screenshot** (F9), or the **3D ◎** button of the
+  tool bar, saves the view as it is.
+- **Screenshot here**, in the menu of a right click in the 3D view, also
+  records what is drawn under the pointer: the item, its part, and the point
+  in the home. A ring marks that pixel in the picture.
+
+The picture is drawn at the size of the view (1920 pixels wide at most) by
+the OpenGL renderer, apart from the view, and a message at the bottom of the
+view tells where it was saved. The home must have a file: the screenshots go
+to the folder `<file of the home>.screenshots` beside it, as two files with
+the same name:
+
+| File | Content |
+| --- | --- |
+| `2026-11-30-102305.png` | The picture, with a strip under it that tells the date, the home, the level, the camera and the item clicked. The same description is in a text chunk of the file, so the picture alone tells where it was taken |
+| `2026-11-30-102305.json` | The description: `home`, `version` (the label of the latest saved version), `application`, `camera` (`mode`, `x`, `y`, `z` from the elevation 0, `height` above the selected level, `yaw`, `pitch`, `fov`, and `look_at`, the point at the center of the picture), `level`, `all_levels`, `width`, `height`, `renderer`, and `center` and `clicked`: the `id`, the `name`, the `part`, the `material` and the `point` of what is drawn there |
+
+A program that edits the picture may drop its text chunk: the JSON file
+beside it still tells its place. The property
+`com.eteks.sweethome3d.screenshotStrip` of a home set to `false` saves its
+pictures without the strip.
+
+Through the [MCP server](MCP_SERVER.md), `list_screenshots` lists them,
+`get_screenshot` returns one with its description, `describe_image` reads the
+description of a picture given by its path, and `get_3d_image` with
+`"screenshot":"<id>"` draws the home as it is now from the same place, at the
+same size.
+
 ## 360 degree panorama
 
 **File > Export > Export 360° panorama...** computes a picture of everything around
