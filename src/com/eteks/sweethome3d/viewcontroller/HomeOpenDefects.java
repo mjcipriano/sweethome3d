@@ -82,6 +82,7 @@ final class HomeOpenDefects {
     checkOpenSides(home, furniture, walls, rooms, finishedRooms, issues, counts);
     checkRoomOverlaps(home, rooms, issues, counts);
     checkCeilingsThroughWalls(home, walls, rooms, issues, counts);
+    checkCeilingSeams(home, walls, rooms, issues, counts);
     Map<Level, LevelPlan> plans = new HashMap<Level, LevelPlan>();
     checkWallJogs(home, walls, finishedRooms, plans, issues, counts);
     checkWallCavities(home, walls, rooms, finishedRooms, plans, issues, counts);
@@ -540,6 +541,162 @@ final class HomeOpenDefects {
       }
     }
     return Math.abs(surface) / 2;
+  }
+
+  /** Sides of rooms closer than this meet. */
+  private static final float MIN_SEAM = 0.1f;
+  /** Sides of rooms farther apart than this leave a gap that the check of the ceilings reports. */
+  private static final float MAX_SEAM = 4;
+
+  /**
+   * A slit between the sides of two rooms: the room and the side to move, the side of the other room it
+   * runs along, how far apart they are and where.
+   */
+  static final class Seam {
+    Room      room;
+    int       side;
+    Room      other;
+    int       otherSide;
+    double    distance;
+    double [] from;
+    double [] to;
+  }
+
+  /**
+   * Returns the slits between the rooms of a level whose ceilings are at the same height: sides that run
+   * along each other a hair apart over 30 cm or more, with no wall between them. Their floors and their
+   * ceilings stop at their sides, and a line shows between them.
+   */
+  static List<Seam> getCeilingSeams(Home home, List<Room> rooms) {
+    List<Seam> seams = new ArrayList<Seam>();
+    List<Room> drawn = new ArrayList<Room>();
+    List<Double> ceilings = new ArrayList<Double>();
+    for (Room room : rooms) {
+      if (room.getPointCount() >= 3 && isViewable(room.getLevel()) && home.getRooms().contains(room)
+          && (room.isCeilingVisible() || room.isFloorVisible()) && !HomeDefects.isVoidRoom(room)) {
+        drawn.add(room);
+        double ceiling = HomeCeilingGaps.getOwnCeilingElevation(home, room);
+        ceilings.add(Double.valueOf(Double.isNaN(ceiling)
+            ? HomeDefects.getElevation(room.getLevel()) + HomeDefects.getLevelHeight(home, room.getLevel()) : ceiling));
+      }
+    }
+    for (int i = 0; i < drawn.size(); i++) {
+      Room room = drawn.get(i);
+      float [][] points = room.getPoints();
+      Rectangle2D bounds = HomeDefects.getArea(points).getBounds2D();
+      bounds.setRect(bounds.getX() - MAX_SEAM, bounds.getY() - MAX_SEAM, bounds.getWidth() + 2 * MAX_SEAM, bounds.getHeight() + 2 * MAX_SEAM);
+      for (int j = i + 1; j < drawn.size(); j++) {
+        Room other = drawn.get(j);
+        if (other.getLevel() != room.getLevel() || Math.abs(ceilings.get(i).doubleValue() - ceilings.get(j).doubleValue()) > 0.5) {
+          continue;
+        }
+        float [][] otherPoints = other.getPoints();
+        if (!bounds.intersects(HomeDefects.getArea(otherPoints).getBounds2D())) {
+          continue;
+        }
+        for (int side = 0; side < points.length; side++) {
+          float [] start = points [side];
+          float [] end = points [(side + 1) % points.length];
+          double length = Math.hypot(end [0] - start [0], end [1] - start [1]);
+          if (length < 30) {
+            continue;
+          }
+          double ux = (end [0] - start [0]) / length;
+          double uy = (end [1] - start [1]) / length;
+          for (int otherSide = 0; otherSide < otherPoints.length; otherSide++) {
+            float [] otherStart = otherPoints [otherSide];
+            float [] otherEnd = otherPoints [(otherSide + 1) % otherPoints.length];
+            double otherLength = Math.hypot(otherEnd [0] - otherStart [0], otherEnd [1] - otherStart [1]);
+            if (otherLength < 30
+                || Math.abs(ux * (otherEnd [1] - otherStart [1]) - uy * (otherEnd [0] - otherStart [0])) / otherLength > 0.02) {
+              continue;
+            }
+            // Where the other side is along this one, and how far from it
+            double t1 = (otherStart [0] - start [0]) * ux + (otherStart [1] - start [1]) * uy;
+            double t2 = (otherEnd [0] - start [0]) * ux + (otherEnd [1] - start [1]) * uy;
+            double from = Math.max(0, Math.min(t1, t2));
+            double to = Math.min(length, Math.max(t1, t2));
+            double distance1 = (otherStart [0] - start [0]) * -uy + (otherStart [1] - start [1]) * ux;
+            double distance2 = (otherEnd [0] - start [0]) * -uy + (otherEnd [1] - start [1]) * ux;
+            double distance = (distance1 + distance2) / 2;
+            if (to - from < 30 || Math.abs(distance) < MIN_SEAM || Math.abs(distance) > MAX_SEAM
+                || Math.abs(distance1 - distance2) > 1) {
+              continue;
+            }
+            // The slit is between the rooms, not a strip where one is drawn over the other one
+            double middle = (from + to) / 2;
+            float x = (float)(start [0] + ux * middle - uy * distance / 2);
+            float y = (float)(start [1] + uy * middle + ux * distance / 2);
+            if (room.containsPoint(x, y, 0) || other.containsPoint(x, y, 0)) {
+              continue;
+            }
+            boolean closed = false;
+            for (Wall wall : home.getWalls()) {
+              if (wall.getLevel() == room.getLevel() && wall.containsPoint(x, y, 0.5f)) {
+                closed = true;
+                break;
+              }
+            }
+            if (closed) {
+              continue;
+            }
+            Seam seam = new Seam();
+            // The shorter side moves to the longer one
+            boolean moveOther = otherLength <= length;
+            seam.room = moveOther ? other : room;
+            seam.side = moveOther ? otherSide : side;
+            seam.other = moveOther ? room : other;
+            seam.otherSide = moveOther ? side : otherSide;
+            seam.distance = Math.abs(distance);
+            seam.from = new double [] {start [0] + ux * from, start [1] + uy * from};
+            seam.to = new double [] {start [0] + ux * to, start [1] + uy * to};
+            seams.add(seam);
+          }
+        }
+      }
+    }
+    return seams;
+  }
+
+  /**
+   * Reports the slits between the ceilings of rooms that run side by side a hair apart.
+   */
+  private static void checkCeilingSeams(Home home, List<Wall> walls, List<Room> rooms, List<Issue> issues, int [] counts) {
+    for (Seam seam : getCeilingSeams(home, rooms)) {
+      HomeDiagnostics.add(issues, counts, new Issue(Type.CEILING_SEAM, label(seam.room, rooms) + " and " + label(seam.other, rooms)
+          + ", whose ceilings are at the same height, run side by side " + HomeDefects.format(Math.max(0.1, Math.round(seam.distance * 10) / 10.))
+          + " cm apart from (" + Math.round(seam.from [0]) + ", " + Math.round(seam.from [1]) + ") to (" + Math.round(seam.to [0]) + ", "
+          + Math.round(seam.to [1]) + "), with no wall between them: a line shows between their ceilings and between their floors. "
+          + "Give them the same side (modify_room with \"points\", or fix_home)", seam.room, seam.other));
+    }
+  }
+
+  /**
+   * Returns the points of a room once its sides that run a hair from the side of another room are moved
+   * onto that side, or <code>null</code> if it has none.
+   */
+  static float [][] getPointsWithoutSeams(Home home, Room room) {
+    float [][] points = room.getPoints();
+    boolean moved = false;
+    for (Seam seam : getCeilingSeams(home, home.getRooms())) {
+      if (seam.room == room) {
+        float [][] otherPoints = seam.other.getPoints();
+        float [] start = otherPoints [seam.otherSide];
+        float [] end = otherPoints [(seam.otherSide + 1) % otherPoints.length];
+        double length = Math.hypot(end [0] - start [0], end [1] - start [1]);
+        double ux = (end [0] - start [0]) / length;
+        double uy = (end [1] - start [1]) / length;
+        for (int k = 0; k < 2; k++) {
+          // Each end of the side goes to the line of the other side, across it
+          float [] point = points [(seam.side + k) % points.length];
+          double along = (point [0] - start [0]) * ux + (point [1] - start [1]) * uy;
+          point [0] = (float)(start [0] + ux * along);
+          point [1] = (float)(start [1] + uy * along);
+        }
+        moved = true;
+      }
+    }
+    return moved ? points : null;
   }
 
   /** The outline of a room that passes a wall by less than this is the imprecision of a drawing. */

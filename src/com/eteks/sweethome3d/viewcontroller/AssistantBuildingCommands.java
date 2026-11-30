@@ -1753,6 +1753,8 @@ class AssistantBuildingCommands {
     final List<Selectable> gableWallRoofs = new ArrayList<Selectable>();
     // The rooms whose outline passes a wall
     final List<Selectable> passingRooms = new ArrayList<Selectable>();
+    // The rooms with a side a hair from the side of another room
+    final List<Selectable> seamedRooms = new ArrayList<Selectable>();
     final List<Selectable> rebuiltCeilings = new ArrayList<Selectable>();
     for (Issue issue : issues) {
       switch (issue.getType()) {
@@ -1811,6 +1813,9 @@ class AssistantBuildingCommands {
           break;
         case CEILING_THROUGH_WALL :
           addOnce(passingRooms, issue.getItem());
+          break;
+        case CEILING_SEAM :
+          addOnce(seamedRooms, issue.getItem());
           break;
         case ROOF_END_OPEN :
           if (issue.getOtherItem() instanceof Wall) {
@@ -2082,6 +2087,23 @@ class AssistantBuildingCommands {
         tally [4]++;
         fixed [0]++;
         notes.add("Brought the outline of " + this.executor.getId(room) + " back to its side of the walls it passed");
+      }
+    }
+    // The rooms a hair from another one get its side
+    for (Selectable item : seamedRooms) {
+      final Room room = (Room)item;
+      final float [][] points = this.home.getRooms().contains(room) ? HomeOpenDefects.getPointsWithoutSeams(this.home, room) : null;
+      if (points != null) {
+        List<Selectable> changed = new ArrayList<Selectable>();
+        changed.add(room);
+        this.executor.postModification(changed, new Runnable() {
+            public void run() {
+              room.setPoints(points);
+            }
+          });
+        tally [4]++;
+        fixed [0]++;
+        notes.add("Moved the sides of " + this.executor.getId(room) + " onto the sides of the rooms they ran a hair from");
       }
     }
     // The walls under the open end of a roof go up to it; the walls of a taller part of the building are only raised

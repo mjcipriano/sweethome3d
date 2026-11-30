@@ -149,7 +149,9 @@ public class HomeDiagnostics {
     /** An end of a roof that has no wall of its own is open above the walls or the roof under it. */
     ROOF_END_OPEN(true),
     /** The outline of a room passes a wall and its ceiling shows on the other side. */
-    CEILING_THROUGH_WALL(true);
+    CEILING_THROUGH_WALL(true),
+    /** Two rooms with ceilings at the same height run side by side a hair apart, with no wall between them. */
+    CEILING_SEAM(true);
 
     private final boolean fixable;
 
