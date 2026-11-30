@@ -688,7 +688,7 @@ public class AssistantRoofClipDormerTest {
       String check = run("{\"action\":\"check_home\"}");
       assertTrue(check, check.contains("[roof_seam] The roof " + HomeItemIds.getId(roof)));
       run("{\"action\":\"fix_home\"}");
-      assertEquals("3", getRoof().getProperty("assistantRoofBuild"));
+      assertEquals("4", getRoof().getProperty("assistantRoofBuild"));
       assertFalse(run("{\"action\":\"check_home\"}").contains("[roof_seam]"));
       this.home.deletePieceOfFurniture(getRoof());
     }

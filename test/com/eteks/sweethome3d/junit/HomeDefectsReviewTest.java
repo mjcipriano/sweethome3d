@@ -398,8 +398,14 @@ public class HomeDefectsReviewTest {
     assertEquals(520, hallWall.getHeight(), 0.01f);
     summary = run("{\"action\":\"modify_roof\",\"roof\":\"" + roofId + "\",\"pitch\":21}");
     assertFalse(summary, summary.contains("above this roof"));
-    // Asked with force, the wall of the hall is cut down to the roof
+    // Asked with force, the wall of the hall is only raised where the roof is above it: nowhere here
     summary = run("{\"action\":\"fit_walls_to_roof\",\"roof\":\"" + roofId + "\",\"ids\":[\"" + hallWallId + "\"],\"force\":true}");
+    assertTrue(summary, summary.contains("left [" + hallWallId + "] as it is"));
+    assertTrue(summary, summary.contains("\"lower\":true with \"force\":true cuts it down to the roof"));
+    assertEquals(520, hallWall.getHeight(), 0.01f);
+    // And cut down to the roof when it is asked
+    summary = run("{\"action\":\"fit_walls_to_roof\",\"roof\":\"" + roofId + "\",\"ids\":[\"" + hallWallId
+        + "\"],\"force\":true,\"lower\":true}");
     assertFalse(summary, summary.contains("as it is"));
     assertTrue(summary, hallWall.getHeight() < 500 || !this.home.getWalls().contains(hallWall)
         || hallWall.getHeightAtEnd() != null && hallWall.getHeightAtEnd() < 500);

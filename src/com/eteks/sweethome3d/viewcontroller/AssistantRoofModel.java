@@ -58,6 +58,8 @@ final class AssistantRoofModel {
   private static final double DORMER_WALL_SKIRT = 1;
   // Set to false by tests, to build the dormers of the versions that left their corners open
   private static boolean closedDormerCorners = true;
+  // false in tests that need the roof as it was built when its ends along the walls that cut it were left open
+  private static boolean closedCutEnds = true;
   private final List<double []>       dormerPlaces = new ArrayList<double []>();
   private boolean []                  edgeAbuts;
   private boolean []                  edgeClips;
@@ -1077,7 +1079,7 @@ final class AssistantRoofModel {
         double y1 = point [1] + ny * 0.02;
         double x2 = next [0] + nx * 0.02;
         double y2 = next [1] + ny * 0.02;
-        // Where a wall cut the roof, it has no band and no gutter: the wall closes it
+        // Where a wall cut the roof, it has no fascia and no gutter: the wall stands there
         boolean cutSide = this.geometry.isCut((point [0] + next [0]) / 2 - nx * 0.05, (point [1] + next [1]) / 2 - ny * 0.05);
         for (AssistantRoofGeometry.Cell cell : cells) {
           double [] range = AssistantRoofGeometry.clipSegment(x1, y1, x2, y2, cell.polygon);
@@ -1094,6 +1096,14 @@ final class AssistantRoofModel {
           double [] side = cell.part.isDormer() ? null : getEdgeOfSide(ax, ay, bx, by);
           int edge = side != null ? (int)side [0] : -1;
           if (cutSide || edge >= 0 && this.edgeClips [edge]) {
+            if (closedCutEnds) {
+              // No fascia and no gutter where a wall stands, but the end of the roof is closed: a wall fitted
+              // up to the underside of the roof stops under its top, and the inside would show between them
+              mesh.addPolygon(new float [][] {
+                  {(float)ax, (float)(heightA - cellThickness), (float)ay}, {(float)bx, (float)(heightB - cellThickness), (float)by},
+                  {(float)bx, (float)heightB, (float)by}, {(float)ax, (float)heightA, (float)ay}},
+                  roofMaterial, (float)-nx, 0, (float)-ny);
+            }
             continue;
           }
           mesh.addPolygon(new float [][] {

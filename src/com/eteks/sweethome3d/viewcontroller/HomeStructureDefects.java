@@ -123,7 +123,7 @@ final class HomeStructureDefects {
    */
   private static void checkDormerSeams(Home home, List<Issue> issues, int [] counts) {
     for (HomeRoofs.Roof roof : HomeRoofs.get(home)) {
-      if (!isViewable(roof.piece.getLevel()) || roof.model.getDormerCount() == 0) {
+      if (!isViewable(roof.piece.getLevel())) {
         continue;
       }
       // The models built before the build 3 leave the step between the underside of the roof and the
@@ -134,6 +134,27 @@ final class HomeStructureDefects {
         buildNumber = build != null ? Integer.parseInt(build) : 0;
       } catch (NumberFormatException ex) {
         // As a model without number
+      }
+      if (buildNumber < 4) {
+        // Before the build 4, the end of a roof was left open along a wall that cuts it: a wall fitted up to
+        // the underside of the roof stops under its top, and the inside shows between them from above
+        boolean cutEnd = roof.model.getGeometry().hasCut();
+        for (int edge = 0; edge < roof.model.getEdgeCount(); edge++) {
+          cutEnd |= roof.model.isEdgeClipped(edge);
+        }
+        if (cutEnd) {
+          HomeDiagnostics.add(issues, counts, new Issue(Type.ROOF_SEAM, "The roof "
+              + HomeDefects.name(HomeItemIds.getId(roof.piece) != null ? HomeItemIds.getId(roof.piece) : "", roof.piece.getName())
+              + " was built by a version that left its end open along the walls that cut it: above a wall fitted up to its "
+              + "underside, the inside shows through a slot as high as the roof is thick. Build it again (modify_roof with "
+              + "\"rebuild\":true, or fix_home)",
+              roof.piece, null));
+          // Told once
+          buildNumber = 4;
+        }
+      }
+      if (roof.model.getDormerCount() == 0) {
+        continue;
       }
       if (buildNumber < 3) {
         double thickness = Double.NaN;

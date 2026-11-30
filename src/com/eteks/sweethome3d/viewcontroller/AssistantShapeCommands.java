@@ -59,7 +59,7 @@ class AssistantShapeCommands {
   static final String ROOF_SPEC_PROPERTY = "assistantRoofSpec";
   /** The property of a roof that tells how its model was built: 2 since its downspouts come down against the walls. */
   static final String ROOF_BUILD_PROPERTY = "assistantRoofBuild";
-  static final String ROOF_BUILD = "3";
+  static final String ROOF_BUILD = "4";
   /** The property of the ceiling of a room under a roof that tells how it was built: 2 since it's closed down to low walls. */
   static final String CEILING_BUILD_PROPERTY = "assistantCeilingBuild";
   /** Property of the window of a dormer storing the id of its roof. */
@@ -1594,6 +1594,9 @@ class AssistantShapeCommands {
     }
     Area cut = new Area();
     List<String> used = new ArrayList<String>();
+    // The walls that run past a side of the roof, its center being beyond their ends: which part of the roof
+    // is behind them isn't told by that center
+    List<Wall> sideWalls = new ArrayList<Wall>();
     for (Object id : toList(spec.get("clip_to_walls"))) {
       HomeObject item = HomeItemIds.find(this.home, String.valueOf(id));
       if (!(item instanceof Wall)) {
@@ -1605,22 +1608,50 @@ class AssistantShapeCommands {
         continue;
       }
       cut.add(AssistantMeshBuilder.getArea(wall.getPoints()));
-      // What is behind the wall, seen from the roof
+      used.add(this.executor.getId(wall));
       double ux = (wall.getXEnd() - wall.getXStart()) / length;
       double uy = (wall.getYEnd() - wall.getYStart()) / length;
+      double place = ux * (center [0] - wall.getXStart()) + uy * (center [1] - wall.getYStart());
+      if (place < 0 || place > length) {
+        sideWalls.add(wall);
+        continue;
+      }
+      // What is behind the wall, seen from the roof
       double nx = -uy;
       double ny = ux;
       if (nx * (center [0] - wall.getXStart()) + ny * (center [1] - wall.getYStart()) > 0) {
         nx = -nx;
         ny = -ny;
       }
-      double half = wall.getThickness() / 2;
-      cut.add(AssistantMeshBuilder.getArea(new float [][] {
-          {(float)(wall.getXStart() - ux * half), (float)(wall.getYStart() - uy * half)},
-          {(float)(wall.getXEnd() + ux * half), (float)(wall.getYEnd() + uy * half)},
-          {(float)(wall.getXEnd() + ux * half + nx * depth), (float)(wall.getYEnd() + uy * half + ny * depth)},
-          {(float)(wall.getXStart() - ux * half + nx * depth), (float)(wall.getYStart() - uy * half + ny * depth)}}));
-      used.add(this.executor.getId(wall));
+      cut.add(getAreaBehind(wall, nx, ny, depth, wall.getThickness() / 2));
+    }
+    if (!sideWalls.isEmpty()) {
+      Area bareFootprint = bare.getGeometry().getFootprint();
+      for (Wall wall : sideWalls) {
+        double length = wall.getLength();
+        double nx = -(wall.getYEnd() - wall.getYStart()) / length;
+        double ny = (wall.getXEnd() - wall.getXStart()) / length;
+        // What each side of the wall would remove more than the other walls do
+        double [] removed = new double [2];
+        Area [] behind = new Area [2];
+        for (int side = 0; side < 2; side++) {
+          behind [side] = getAreaBehind(wall, side == 0 ? nx : -nx, side == 0 ? ny : -ny, depth, 0);
+          Area more = (Area)behind [side].clone();
+          more.intersect(bareFootprint);
+          more.subtract(cut);
+          removed [side] = HomeDefects.getSurface(more);
+        }
+        int side = removed [0] <= removed [1] ? 0 : 1;
+        if (removed [side] < 100 || removed [side] * 4 < removed [1 - side]) {
+          // The part that the other walls and this one enclose
+          cut.add(behind [side]);
+        } else {
+          notes.add("the wall " + this.executor.getId(wall) + " runs past a side of the roof, with "
+              + format(Math.round(removed [0] / 100) / 100.) + " m2 of the roof at one of its sides and "
+              + format(Math.round(removed [1] / 100) / 100.) + " m2 at the other one: only the wall itself "
+              + "was cut out of the roof. Name with it the wall that the roof stops at, or the room behind them with \"clip_to_rooms\"");
+        }
+      }
     }
     List<Room> rooms = new ArrayList<Room>();
     for (Object id : toList(spec.get("clip_to_rooms"))) {
@@ -1698,6 +1729,21 @@ class AssistantShapeCommands {
     }
     spec.put("clip_areas", areas);
     return "clipped at the face of " + used + ", where it has no fascia, gutter nor overhang";
+  }
+
+  /**
+   * Returns what is behind a wall in the given direction, along the wall and <code>half</code>
+   * centimeters beyond its ends, for the walls it may join there.
+   */
+  private static Area getAreaBehind(Wall wall, double nx, double ny, double depth, double half) {
+    double length = wall.getLength();
+    double ux = (wall.getXEnd() - wall.getXStart()) / length;
+    double uy = (wall.getYEnd() - wall.getYStart()) / length;
+    return AssistantMeshBuilder.getArea(new float [][] {
+        {(float)(wall.getXStart() - ux * half), (float)(wall.getYStart() - uy * half)},
+        {(float)(wall.getXEnd() + ux * half), (float)(wall.getYEnd() + uy * half)},
+        {(float)(wall.getXEnd() + ux * half + nx * depth), (float)(wall.getYEnd() + uy * half + ny * depth)},
+        {(float)(wall.getXStart() - ux * half + nx * depth), (float)(wall.getYStart() - uy * half + ny * depth)}});
   }
 
   /**
@@ -3289,7 +3335,11 @@ class AssistantShapeCommands {
     }
     // The walls of a taller part of the building beside the roof keep their height
     List<String> tallerWalls = new ArrayList<String>();
-    if (!command.getBoolean("force", false)) {
+    // With "force", they are raised where the roof is above them, and lowered nowhere unless "lower" is given
+    final List<Wall> raisedOnlyWalls = new ArrayList<Wall>();
+    boolean force = command.getBoolean("force", false);
+    boolean lower = command.getBoolean("lower", false);
+    if (!force || !lower) {
       HomeRoofs.Roof homeRoof = new HomeRoofs.Roof(roofPiece, roof, roofElevation);
       List<Wall> wallsAbove = null;
       for (java.util.Iterator<Wall> it = walls.iterator(); it.hasNext(); ) {
@@ -3300,8 +3350,12 @@ class AssistantShapeCommands {
           }
           if (wallsAbove.contains(wall)) {
             // Only a wall that the roof would lower
-            tallerWalls.add(this.executor.getId(wall));
-            it.remove();
+            if (force) {
+              raisedOnlyWalls.add(wall);
+            } else {
+              tallerWalls.add(this.executor.getId(wall));
+              it.remove();
+            }
           }
         }
       }
@@ -3312,8 +3366,10 @@ class AssistantShapeCommands {
             + (tallerWalls.size() == 1 ? "it" : "them") + ", " + (tallerWalls.size() == 1 ? "it closes" : "they close")
             + " a room whose ceiling is above the roof, or " + (tallerWalls.size() == 1 ? "it stands" : "they stand")
             + " under another roof): fitting " + (tallerWalls.size() == 1 ? "it" : "them") + " would cut "
-            + (tallerWalls.size() == 1 ? "it" : "them") + " down to this roof. \"force\":true fits "
-            + (tallerWalls.size() == 1 ? "it" : "them") + " anyway");
+            + (tallerWalls.size() == 1 ? "it" : "them") + " down to this roof. \"force\":true raises "
+            + (tallerWalls.size() == 1 ? "it" : "them") + " where the roof is higher, as under a gable that goes above "
+            + (tallerWalls.size() == 1 ? "it" : "them") + ", and lowers nothing; with \"lower\":true too, "
+            + (tallerWalls.size() == 1 ? "it is" : "they are") + " cut down to the roof");
       }
     }
     if (walls.isEmpty()) {
@@ -3330,6 +3386,8 @@ class AssistantShapeCommands {
     final List<Wall> fittedWalls = new ArrayList<Wall>();
     final List<List<double []>> wallPieces = new ArrayList<List<double []>>();
     int skipped = 0;
+    List<String> keptWalls = new ArrayList<String>();
+    List<String> loweredWalls = new ArrayList<String>();
     for (Wall wall : walls) {
       if (wall.getArcExtent() != null && wall.getArcExtent() != 0 || wall.getLength() < 1) {
         skipped++;
@@ -3376,6 +3434,43 @@ class AssistantShapeCommands {
         pieces.get(pieces.size() - 1) [1] = 1;
       }
       pieces.get(0) [0] = 0;
+      if (raisedOnlyWalls.contains(wall)) {
+        // A wall of a taller part of the building: raised where the roof is above it, lowered nowhere
+        List<double []> raisedPieces = new ArrayList<double []>();
+        boolean raised = false;
+        for (double [] piece : pieces) {
+          double current1 = currentHeight + (currentHeightAtEnd - currentHeight) * piece [0];
+          double current2 = currentHeight + (currentHeightAtEnd - currentHeight) * piece [1];
+          double rise1 = piece [2] - current1;
+          double rise2 = piece [3] - current2;
+          if (rise1 >= -0.05 && rise2 >= -0.05) {
+            raised |= rise1 > 0.05 || rise2 > 0.05;
+            raisedPieces.add(new double [] {piece [0], piece [1], Math.max(piece [2], current1), Math.max(piece [3], current2)});
+          } else if (rise1 <= 0.05 && rise2 <= 0.05) {
+            raisedPieces.add(new double [] {piece [0], piece [1], current1, current2});
+          } else {
+            // The roof crosses the top of the wall
+            double cross = piece [0] + (piece [1] - piece [0]) * rise1 / (rise1 - rise2);
+            double crossHeight = currentHeight + (currentHeightAtEnd - currentHeight) * cross;
+            raisedPieces.add(new double [] {piece [0], cross, Math.max(piece [2], current1), crossHeight});
+            raisedPieces.add(new double [] {cross, piece [1], crossHeight, Math.max(piece [3], current2)});
+            raised = true;
+          }
+        }
+        if (!raised) {
+          keptWalls.add(this.executor.getId(wall));
+          continue;
+        }
+        pieces = raisedPieces;
+      } else {
+        for (double [] piece : pieces) {
+          if (piece [2] < currentHeight + (currentHeightAtEnd - currentHeight) * piece [0] - 1
+              || piece [3] < currentHeight + (currentHeightAtEnd - currentHeight) * piece [1] - 1) {
+            loweredWalls.add(this.executor.getId(wall));
+            break;
+          }
+        }
+      }
       // Pieces in line make one piece, and a short piece joins the one before
       for (int i = pieces.size() - 1; i > 0; i--) {
         double [] previous = pieces.get(i - 1);
@@ -3403,8 +3498,16 @@ class AssistantShapeCommands {
       fittedWalls.add(wall);
       wallPieces.add(pieces);
     }
+    if (!keptWalls.isEmpty()) {
+      notes.add("fit_walls_to_roof left " + keptWalls + " as " + (keptWalls.size() == 1 ? "it is: this wall" : "they are: these walls")
+          + " of a taller part of the building " + (keptWalls.size() == 1 ? "rises" : "rise") + " above the roof "
+          + this.executor.getId(roofPiece) + " all along, and \"force\" only raises such a wall "
+          + "(\"lower\":true with \"force\":true cuts it down to the roof)");
+    }
     if (fittedWalls.isEmpty()) {
-      notes.add("fit_walls_to_roof changed no wall: " + skipped + " round or uncovered walls were left as they are");
+      if (keptWalls.isEmpty() || skipped > 0) {
+        notes.add("fit_walls_to_roof changed no wall: " + skipped + " round or uncovered walls were left as they are");
+      }
       return;
     }
 
@@ -3448,6 +3551,8 @@ class AssistantShapeCommands {
             float xEnd = wall.getXEnd();
             float yEnd = wall.getYEnd();
             Wall wallAtEnd = wall.getWallAtEnd();
+            String [] bands = {wall.getProperty(WallFinishBands.LEFT_SIDE_PROPERTY),
+                wall.getProperty(WallFinishBands.RIGHT_SIDE_PROPERTY)};
             // The walls that join the end of this wall, with the end they join it by
             List<Wall> joinedByStart = new ArrayList<Wall>();
             List<Wall> joinedByEnd = new ArrayList<Wall>();
@@ -3474,6 +3579,10 @@ class AssistantShapeCommands {
               part.setYEnd((float)(yStart + (yEnd - yStart) * piece [1]));
               part.setHeight((float)piece [2]);
               part.setHeightAtEnd(Math.abs(piece [3] - piece [2]) < 0.05 ? null : Float.valueOf((float)piece [3]));
+              if (chain.length > 1) {
+                // A band of finish whose top slopes keeps its line
+                WallFinishBands.setPartBands(part, bands, piece [0], piece [1]);
+              }
               if (j > 0) {
                 part.setWallAtStart(chain [j - 1]);
                 chain [j - 1].setWallAtEnd(part);
@@ -3546,6 +3655,8 @@ class AssistantShapeCommands {
         + (cut > 0 ? ", " + cut + (cut == 1 ? " wall was" : " walls were") + " cut where the slope changes, as under the peak of a gable ("
             + newWalls.size() + (newWalls.size() == 1 ? " wall" : " walls") + " added)" : "")
         + (skipped > 0 ? "; " + skipped + " round or uncovered walls were left as they are" : "")
+        + (loweredWalls.isEmpty() ? "" : "; " + loweredWalls + (loweredWalls.size() == 1 ? " was" : " were") + " lowered")
+        + (raisedOnlyWalls.isEmpty() ? "" : "; the walls of a taller part of the building were only raised where the roof is above them")
         + (HomeRoofs.isAutoRoof(roofPiece)
             ? ". This roof was built by auto_roof and is full under its top: the walls go up to 1 cm under that top"
             : ". Walls under a dormer or a cross gable go up to its roof. The roof was built with gable walls of its own: build it with \"gable_walls\":false to show these walls instead"));
