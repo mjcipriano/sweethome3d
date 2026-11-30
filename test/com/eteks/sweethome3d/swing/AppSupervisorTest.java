@@ -250,6 +250,10 @@ public class AppSupervisorTest {
     return new String(Files.readAllBytes(new File(this.folder, fileName).toPath()), "UTF-8");
   }
 
+  private static String read(File folder, String fileName) throws IOException {
+    return new String(Files.readAllBytes(new File(folder, fileName).toPath()), "UTF-8").trim();
+  }
+
   private String launch() {
     String answer = call("app_launch", "homes", new ArrayList<Object>(Arrays.asList(this.home.getPath())));
     assertTrue(answer, answer.startsWith("Started Sweet Home 3D 1.0.0 in the background"));
@@ -421,7 +425,20 @@ public class AppSupervisorTest {
     assertTrue(status, status.contains("Sweet Home 3D isn't running"));
     assertTrue(status, status.contains("versions [1.0.0], current 1.0.0"));
     assertTrue(status, status.contains("Latest release: 1.1.0, newer than 1.0.0"));
-    launch();
+    assertTrue(status, status.contains("the next app_restart or app_update moves this version to " + new File(this.root, "app")));
+    // The version that is launched goes to the folder whose program keeps its path at each update
+    String launchAnswer = launch();
+    assertTrue(launchAnswer, launchAnswer.contains("Sweet Home 3D now runs from " + new File(this.root, "app/SweetHome3D-1.0.0.jar")
+        + ", a path that stays the same at each update"));
+    assertTrue(new File(this.root, "app/SweetHome3D-1.0.0.jar").isFile());
+    assertFalse(new File(this.root, "versions/1.0.0").exists());
+    assertEquals("1.0.0", read(this.root, "app.txt"));
+    assertEquals("1.0.0", this.supervisor.getAppVersion());
+    if (File.separatorChar == '/') {
+      assertTrue(read(this.root, "sweethome3d.sh"), read(this.root, "sweethome3d.sh").contains("folder=\"$root/app\""));
+    } else {
+      assertTrue(read(this.root, "Sweet Home 3D.vbs"), read(this.root, "Sweet Home 3D.vbs").contains("\\app\\Sweet Home 3D.exe"));
+    }
     long firstPid = getPid();
     // Launched by hand or by app_launch, a home has the permissions of a start by hand
     assertFalse(read("fake-session-1.0.0.json"), read("fake-session-1.0.0.json").contains("served"));
@@ -456,6 +473,16 @@ public class AppSupervisorTest {
     assertEquals("1.1.0", this.supervisor.getCurrentVersion());
     assertEquals("1.0.0", this.supervisor.getPreviousVersion());
     assertEquals(Arrays.asList("1.0.0", "1.1.0"), this.supervisor.getInstalledVersions());
+    // The new version took the place of the old one, which went back among the others
+    assertTrue(new File(this.root, "app/SweetHome3D-1.1.0.jar").isFile());
+    assertFalse(new File(this.root, "app/SweetHome3D-1.0.0.jar").exists());
+    assertTrue(new File(this.root, "versions/1.0.0/SweetHome3D-1.0.0.jar").isFile());
+    assertFalse(new File(this.root, "versions/1.1.0").exists());
+    assertEquals("1.1.0", read(this.root, "app.txt"));
+    assertFalse(answer, answer.contains("now runs from"));
+    status = call("app_status");
+    assertTrue(status, status.contains("Its program is " + new File(this.root, "app/SweetHome3D-1.1.0.jar")
+        + ": the same path for every version"));
     // The home was saved with the label of the update before the old version quit
     assertTrue(read("fake-saved"), read("fake-saved").contains("\"label\":\"before update to 1.1.0\""));
     assertTrue(read("fake-saved"), read("fake-saved").contains("\"unsaved\":\"save_version\""));
@@ -489,6 +516,9 @@ public class AppSupervisorTest {
     assertEquals("1.0.0", getRunningVersion());
     assertEquals("1.0.0", this.supervisor.getCurrentVersion());
     assertEquals("1.1.0", this.supervisor.getPreviousVersion());
+    assertTrue(new File(this.root, "app/SweetHome3D-1.0.0.jar").isFile());
+    assertTrue(new File(this.root, "versions/1.1.0/SweetHome3D-1.1.0.jar").isFile());
+    assertEquals(Arrays.asList("1.0.0", "1.1.0"), this.supervisor.getInstalledVersions());
 
     // Quit, then launched again with the homes it had: the permissions are the ones of a start by hand
     new File(this.folder, "fake-session-1.0.0.json").delete();
@@ -574,6 +604,10 @@ public class AppSupervisorTest {
     assertEquals("1.0.0", getRunningVersion());
     assertTrue(getPid() != pid);
     assertEquals("1.0.0", this.supervisor.getCurrentVersion());
+    // The version that works is back in the folder it's launched from
+    assertEquals("1.0.0", this.supervisor.getAppVersion());
+    assertTrue(new File(this.root, "app/SweetHome3D-1.0.0.jar").isFile());
+    assertTrue(new File(this.root, "versions/1.1.0/SweetHome3D-1.1.0.jar").isFile());
     // The homes and their permissions came back in the version that works
     String session = read("fake-session-1.0.0.json");
     assertTrue(session, session.contains("\"path\":\"" + this.home.getPath() + "\"") && session.contains("\"saving\":true"));
