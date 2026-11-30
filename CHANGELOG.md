@@ -1,5 +1,19 @@
 # Changelog
 
+## [7.40.0](https://github.com/mjcipriano/sweethome3d/compare/v7.39.0...v7.40.0) (2026-11-30)
+
+
+### Features
+
+* gates that follow the slope of the ground ([cbe03ac](https://github.com/mjcipriano/sweethome3d/commit/cbe03ac25622e2b4c7ae1ecb8b3a819414365a1b))
+* gates that follow the slope of the ground ([37aefa9](https://github.com/mjcipriano/sweethome3d/commit/37aefa9f3bfe60a52f6fed5d7dfadd04f8819bf8)), closes [#239](https://github.com/mjcipriano/sweethome3d/issues/239)
+
+
+### Bug Fixes
+
+* the front wall and the cheeks of a dormer meet at its corners ([4090fc5](https://github.com/mjcipriano/sweethome3d/commit/4090fc5cd2f9da70a41905f44e5cdd30304f740c))
+* the front wall and the cheeks of a dormer meet at its corners ([4be3ad4](https://github.com/mjcipriano/sweethome3d/commit/4be3ad41715e6ce735deb352223f672e14a761b7)), closes [#240](https://github.com/mjcipriano/sweethome3d/issues/240)
+
 ## [7.39.0](https://github.com/mjcipriano/sweethome3d/compare/v7.38.0...v7.39.0) (2026-11-30)
 
 
