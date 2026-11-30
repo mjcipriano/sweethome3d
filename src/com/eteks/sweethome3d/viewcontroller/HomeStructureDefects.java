@@ -87,6 +87,36 @@ final class HomeStructureDefects {
     checkDormerSeams(home, issues, counts);
     checkCeilingSlits(home, rooms, issues, counts);
     checkOpenRoofEnds(home, walls, issues, counts);
+    checkRoofPieces(home, furniture, issues, counts);
+  }
+
+  /**
+   * Tells the roofs made of pieces of furniture, as the halves of a gable taken in a catalog: where they
+   * meet the walls and each other isn't measured by the checks of the roofs.
+   */
+  private static void checkRoofPieces(Home home, List<HomePieceOfFurniture> furniture, List<Issue> issues, int [] counts) {
+    List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
+    for (HomePieceOfFurniture piece : furniture) {
+      String name = piece.getName() != null ? piece.getName().toLowerCase(java.util.Locale.ENGLISH) : "";
+      if (home.getFurniture().contains(piece) && piece.isVisible() && isViewable(piece.getLevel())
+          && piece.getProperty(AssistantShapeCommands.ROOF_SPEC_PROPERTY) == null && !HomeRoofs.isAutoRoof(piece)
+          && piece.getProperty(AssistantCommandExecutor.STRUCTURE_PROPERTY) == null
+          && HomeItemTags.hasTag(piece, "roof") && name.contains("roof")
+          && Math.min(piece.getWidth(), piece.getDepth()) > 15 && piece.getWidth() * piece.getDepth() >= 20000) {
+        pieces.add(piece);
+      }
+    }
+    if (!pieces.isEmpty()) {
+      StringBuilder ids = new StringBuilder();
+      for (int i = 0; i < pieces.size() && i < 12; i++) {
+        ids.append(i > 0 ? ", " : "").append(label(pieces.get(i), furniture));
+      }
+      HomeDiagnostics.add(issues, counts, new Issue(Type.ROOF_PIECES, pieces.size() + (pieces.size() == 1 ? " roof is a piece" : " roofs are pieces")
+          + " of furniture (" + ids + (pieces.size() > 12 ? "..." : "") + "): the gaps between such a piece, the walls under it and "
+          + "the panels of its gables aren't measured, only seen by the visual sweep. {\"action\":\"adopt_roof\",\"pieces\":[...]} "
+          + "with the pieces of one roof (its halves and the panels of its gables) replaces them by a roof as add_roof builds "
+          + "them, at the same place, which these checks measure and fix_home repairs", pieces.get(0), null));
+    }
   }
 
   /** An end of a roof open on less than this height is closed by what stands under it. */

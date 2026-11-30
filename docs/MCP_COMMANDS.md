@@ -327,6 +327,7 @@ its end.
 | `headroom` | The height of the ceiling of the rooms under a roof |
 | `auto_roof` | A simple roof over the walls of the selected level, on a level named `Roof` above them (the older command) |
 | `convert_roof` | Makes a roof built by `auto_roof` a roof as `add_roof` builds them, with the same top |
+| `adopt_roof` | Replaces the pieces of furniture that make a roof by a roof as `add_roof` builds them, measured from these pieces and from the walls under them |
 
 ```json
 {"action":"add_roof","level":"First floor",
@@ -485,6 +486,36 @@ has now.
 {"action":"convert_roof","roof":"F12"}
 {"action":"convert_roof","roof":"F12","thickness":20,"color":"#6B4A3A","gable_walls":false}
 ```
+
+`adopt_roof` is for a roof made of pieces of furniture: the halves of a gable
+taken in a catalog, with thin panels that fill its ends. The gaps between
+such pieces and the walls can't be measured nor repaired, so the command
+replaces them by one roof built as `add_roof` does:
+
+```json
+{"action":"adopt_roof","pieces":["F445","F446","F433","F434"]}
+{"action":"adopt_roof","pieces":["F445","F446"],"pitch":41,"overhang":25,"keep_pieces":true}
+```
+
+- the pieces less than 15 cm thick are the panels of the gables, the other
+  ones the slopes; they must be along the axes of the plan;
+- the ridge runs along the side that two halves share (`"ridge":"x"` or
+  `"y"` says otherwise);
+- the walls that bear the roof are the ones whose top is where the pieces
+  start: the roof goes on their level, its outline is their outside and its
+  eaves are at their top;
+- the pitch is the height of the tallest piece over what it covers across
+  the ridge, and the overhangs are how far the pieces go beyond the walls;
+- the two edges where the ridge ends are gables. An edge along a taller wall
+  over 90 % of its length is a `clip` edge, and a taller wall along a part of
+  an edge goes in `clip_to_walls`;
+- the color of the slopes and of the gables are the ones of the pieces.
+
+`points`, `pitch`, `eave_height`, `overhang`, `level`, `color`,
+`gable_color`, `gable_walls` and `thickness` give other values. The answer
+tells what was read. The pieces are deleted unless `"keep_pieces":true`; one
+undo brings them back. `check_home` lists the roofs still made of pieces as
+`roof_pieces`.
 
 `convert_roof` makes a roof built by `auto_roof` a roof as `add_roof` builds
 them, which `modify_roof`, `add_dormer` and `set_gutters` change. Its top
