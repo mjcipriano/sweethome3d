@@ -255,8 +255,10 @@ public class Home3DNavigationTest extends TestCase {
                 pointer.location.translate(stepLength, 0);
                 assertTrue("The pointer stays in the view", bounds.contains(pointer.location));
                 capture.update();
-                assertEquals("Back to the center after each move", center, pointer.location);
+                assertTrue("Never farther than a quarter of the view from its center, plus a move",
+                    pointer.location.distance(center) <= 100 + stepLength);
               }
+              assertTrue("Brought back now and then, not at each move: " + pointer.moves, pointer.moves > 50 && pointer.moves < steps);
               assertEquals(steps * stepLength, moved [0]);
               assertEquals(0, moved [1]);
               // Then up, and a pointer that didn't move reports nothing
@@ -273,6 +275,27 @@ public class Home3DNavigationTest extends TestCase {
               assertEquals(1, moved [0]);
               capture.update();
               assertEquals("Counted from where the pointer really is", 1, moved [0]);
+
+              // A system that moves the pointer a moment after it was asked to: the jump to the center
+              // isn't a move of the user
+              pointer.location.setLocation(center);
+              capture.update();
+              moved [0] = 0;
+              pointer.movable = false;
+              pointer.location.translate(150, 0);
+              capture.update();
+              assertEquals(150, moved [0]);
+              // It lands now
+              pointer.location.setLocation(center);
+              capture.update();
+              assertEquals("No move back", 150, moved [0]);
+              pointer.location.translate(7, 0);
+              capture.update();
+              assertEquals(157, moved [0]);
+              pointer.movable = true;
+              pointer.location.setLocation(center);
+              capture.update();
+              capture.update();
 
               // A system that doesn't let the pointer be moved: its moves are still reported,
               // once each, and the application stops trying after a while

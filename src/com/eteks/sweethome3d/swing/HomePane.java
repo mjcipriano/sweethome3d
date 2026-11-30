@@ -3389,7 +3389,7 @@ public class HomePane extends JRootPane implements HomeView {
         picture = addScreenshotStrip(picture, HomeScreenshots.getSummary(description), clickedPixel);
       }
       File file = HomeScreenshots.save(folder, picture, description);
-      if (getScreenshotOption(SCREENSHOT_CLIPBOARD_OPTION, false)) {
+      if (getScreenshotOption(SCREENSHOT_CLIPBOARD_OPTION, true)) {
         copyImageToClipboard(picture);
       }
       if (getScreenshotOption(SCREENSHOT_POINT_OF_VIEW_OPTION, false)) {
@@ -3455,7 +3455,7 @@ public class HomePane extends JRootPane implements HomeView {
     folderPanel.add(browseButton, java.awt.BorderLayout.EAST);
     String [] keys = {SCREENSHOT_TWICE_OPTION, SCREENSHOT_STRIP_OPTION, SCREENSHOT_MINIMAP_OPTION, SCREENSHOT_NOTE_OPTION,
         SCREENSHOT_CLIPBOARD_OPTION, SCREENSHOT_POINT_OF_VIEW_OPTION, SCREENSHOT_GLYPHS_OPTION};
-    boolean [] defaults = {false, true, true, false, false, false, false};
+    boolean [] defaults = {false, true, true, false, true, false, false};
     javax.swing.JCheckBox [] boxes = new javax.swing.JCheckBox [keys.length];
     JPanel panel = new JPanel(new java.awt.GridLayout(0, 1, 0, 3));
     panel.add(new JLabel(this.preferences.getLocalizedString(HomePane.class, "locatedScreenshotOptions.folder")));

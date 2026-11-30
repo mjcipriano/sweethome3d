@@ -332,7 +332,7 @@ taken from, so the spot it shows can be found again without guessing.
 
 The picture is drawn at the size of the view (1920 pixels wide at most) by
 the OpenGL renderer, apart from the view, and a message at the bottom of the
-view tells where it was saved. The home must have a file: the screenshots go
+view tells where it was saved. It is also copied to the clipboard. The home must have a file: the screenshots go
 to the folder `<file of the home>.screenshots` beside it, as two files with
 the same name:
 
@@ -353,7 +353,7 @@ beside it still tells its place.
 | Strip under the picture | On by default |
 | Map of the virtual visit in the picture | Draws the map in its corner when it shows on the screen, on by default; the description gets `"minimap":true` |
 | Ask for a note | A few words typed for each screenshot, kept as `note` and listed by `list_screenshots` |
-| Copy the picture to the clipboard | |
+| Copy the picture to the clipboard | On by default: each screenshot is saved in its file and copied, ready to paste |
 | Add its camera to the points of view | "Screenshot 2026-11-30 10:23:05", at the top of the points of view of the home |
 | Show where the screenshots were taken in the plan | A blue dot with the direction of the look, on the level of each screenshot. A double click on one opens its picture |
 

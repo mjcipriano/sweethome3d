@@ -91,6 +91,9 @@ public class MouseLookCapture {
   private Point           lastLocation;
   private Cursor          previousCursor;
   private int             failedMoves;
+  // Where the pointer was sent, while the system didn't tell yet that it's there
+  private Point           pendingMove;
+  private int             pendingTicks;
 
   /**
    * Creates the capture of the pointer in the given <code>view</code>.
@@ -113,6 +116,13 @@ public class MouseLookCapture {
   }
 
   /**
+   * Returns the view that keeps the pointer.
+   */
+  public Component getView() {
+    return this.view;
+  }
+
+  /**
    * Returns <code>true</code> while the pointer is captured.
    */
   public boolean isStarted() {
@@ -129,6 +139,7 @@ public class MouseLookCapture {
       }
       this.started = true;
       this.failedMoves = 0;
+      this.pendingMove = null;
       this.previousCursor = this.view.isCursorSet() ? this.view.getCursor() : null;
       try {
         this.view.setCursor(Toolkit.getDefaultToolkit().createCustomCursor(
@@ -192,6 +203,18 @@ public class MouseLookCapture {
     if (location == null) {
       return;
     }
+    if (this.pendingMove != null) {
+      // A system may move the pointer a moment after it was asked to: the jump of the pointer
+      // to the place it was sent to isn't a move of the user, and would turn the view back
+      if (location.distance(this.pendingMove) <= 3) {
+        this.pendingMove = null;
+        this.lastLocation = location;
+        this.failedMoves = 0;
+        return;
+      } else if (++this.pendingTicks >= 3) {
+        this.pendingMove = null;
+      }
+    }
     if (this.lastLocation != null
         && (location.x != this.lastLocation.x || location.y != this.lastLocation.y)) {
       this.listener.pointerMoved(location.x - this.lastLocation.x, location.y - this.lastLocation.y);
@@ -200,18 +223,23 @@ public class MouseLookCapture {
       }
     }
     this.lastLocation = location;
-    if (this.failedMoves < MAX_FAILED_MOVES && !location.equals(center)) {
+    // The pointer is brought back once it's a quarter of the view away from its center, not at each move:
+    // each time, a system that moves it late could report a move that the user didn't make
+    double reach = Math.max(20, Math.min(this.view.getWidth(), this.view.getHeight()) / 4.);
+    if (this.failedMoves < MAX_FAILED_MOVES && this.pendingMove == null && location.distance(center) > reach) {
       this.pointer.moveTo(center.x, center.y);
       // Counted from where the pointer really is: a system may round its location
       Point moved = this.pointer.getLocation();
       if (moved != null) {
         this.lastLocation = moved;
-        if (moved.equals(location) && location.distance(center) > 4) {
-          // A system that doesn't let programs move the pointer: after some tries,
+        if (moved.distance(center) <= 3) {
+          this.failedMoves = 0;
+        } else {
+          // Moved later, or a system that doesn't let programs move the pointer: after some tries,
           // the mouse is followed as far as the pointer can go
           this.failedMoves++;
-        } else {
-          this.failedMoves = 0;
+          this.pendingMove = center;
+          this.pendingTicks = 0;
         }
       }
     }
