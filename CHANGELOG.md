@@ -1,5 +1,19 @@
 # Changelog
 
+## [7.39.0](https://github.com/mjcipriano/sweethome3d/compare/v7.38.0...v7.39.0) (2026-11-30)
+
+
+### Features
+
+* every version runs from the same program path ([329a11c](https://github.com/mjcipriano/sweethome3d/commit/329a11c25299afce7e3210987f21d9050b1896a9)), closes [#236](https://github.com/mjcipriano/sweethome3d/issues/236)
+
+
+### Bug Fixes
+
+* a save that the system refuses tells why and names the program to allow ([b9a48dd](https://github.com/mjcipriano/sweethome3d/commit/b9a48ddaf8a91df44606a78bd3d89110cfe218cc)), closes [#235](https://github.com/mjcipriano/sweethome3d/issues/235)
+* check_home false alarms on doors between jambs, bay roofs, dormers and fireplaces ([91d18f8](https://github.com/mjcipriano/sweethome3d/commit/91d18f8cd402d36cb6b467ca40b952aad6226679)), closes [#235](https://github.com/mjcipriano/sweethome3d/issues/235)
+* check_home false alarms, fix_home passes, refused saves; one program path for every version ([5ad30df](https://github.com/mjcipriano/sweethome3d/commit/5ad30df9d9c87f64fac1be31460107fe3be3a993))
+
 ## [7.38.0](https://github.com/mjcipriano/sweethome3d/compare/v7.37.0...v7.38.0) (2026-11-29)
 
 
