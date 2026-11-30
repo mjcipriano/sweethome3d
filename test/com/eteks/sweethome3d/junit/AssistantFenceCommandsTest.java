@@ -438,6 +438,153 @@ public class AssistantFenceCommandsTest {
   /**
    * Returns the names of the materials of the model of a piece, between spaces.
    */
+  /**
+   * Returns the heights of the parts of the gates of a fence, at the two halves of their width:
+   * {lowest of the lower half, lowest of the higher half, highest of one half, highest of the other half},
+   * the halves taken along x in the model.
+   */
+  private static float [] getGateHeights(HomePieceOfFurniture piece) throws IOException {
+    InputStream in = piece.getModel().openStream();
+    try {
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      byte [] buffer = new byte [8192];
+      int count;
+      while ((count = in.read(buffer)) != -1) {
+        out.write(buffer, 0, count);
+      }
+      List<float []> vertices = new ArrayList<float []>();
+      List<float []> gateVertices = new ArrayList<float []>();
+      boolean gate = false;
+      for (String line : out.toString("ISO-8859-1").split("\n")) {
+        String [] fields = line.trim().split("\\s+");
+        if (fields [0].equals("v")) {
+          vertices.add(new float [] {Float.parseFloat(fields [1]), Float.parseFloat(fields [2]), Float.parseFloat(fields [3])});
+        } else if (fields [0].equals("usemtl")) {
+          gate = fields [1].startsWith("gate_") && !fields [1].startsWith("gate_hardware");
+        } else if (fields [0].equals("f") && gate) {
+          for (int i = 1; i < fields.length; i++) {
+            String index = fields [i].indexOf('/') >= 0 ? fields [i].substring(0, fields [i].indexOf('/')) : fields [i];
+            gateVertices.add(vertices.get(Integer.parseInt(index) - 1));
+          }
+        }
+      }
+      float minX = Float.MAX_VALUE;
+      float maxX = -Float.MAX_VALUE;
+      for (float [] vertex : gateVertices) {
+        minX = Math.min(minX, vertex [0]);
+        maxX = Math.max(maxX, vertex [0]);
+      }
+      float [] lows = {Float.MAX_VALUE, Float.MAX_VALUE};
+      float [] highs = {-Float.MAX_VALUE, -Float.MAX_VALUE};
+      for (float [] vertex : gateVertices) {
+        // The quarters at the ends of the gate
+        int half = vertex [0] < minX + (maxX - minX) / 4 ? 0 : vertex [0] > maxX - (maxX - minX) / 4 ? 1 : -1;
+        if (half >= 0) {
+          lows [half] = Math.min(lows [half], vertex [1]);
+          highs [half] = Math.max(highs [half], vertex [1]);
+        }
+      }
+      return new float [] {Math.min(lows [0], lows [1]), Math.max(lows [0], lows [1]), highs [0], highs [1]};
+    } finally {
+      in.close();
+    }
+  }
+
+  /**
+   * The gates that swing follow a ground with slopes: racked as the panels, their bottom cut along it, or level.
+   */
+  @Test
+  public void testGatesFollowGround() throws IOException {
+    // On flat ground, a gate is the rectangle it was
+    String summary = run("{\"action\":\"add_fence\",\"name\":\"Flat\",\"style\":\"chain_link\",\"points\":[[0,-500],[1000,-500]],"
+        + "\"openings\":[{\"at\":500,\"width\":200,\"type\":\"double_swing\"}]}");
+    assertTrue(summary, summary.contains("needs 100 cm free to open, gravity latch"));
+    float [] heights = getGateHeights(getPiece("Flat"));
+    assertEquals(heights [0], heights [1], 0.01f);
+    assertEquals(heights [2], heights [3], 0.01f);
+    this.home.deletePieceOfFurniture(getPiece("Flat"));
+
+    // A ground that rises by 10 cm each meter along x
+    run("{\"action\":\"set_terrain\",\"points\":[[-1000,-1000,-100],[3000,-1000,300],[3000,2000,300],[-1000,2000,-100]]}");
+    summary = run("{\"action\":\"add_fence\",\"name\":\"Slope\",\"style\":\"chain_link\",\"points\":[[0,0],[1000,0]],"
+        + "\"openings\":[{\"at\":500,\"width\":200,\"type\":\"double_swing\"}]}");
+    HomePieceOfFurniture fence = getPiece("Slope");
+    String id = HomeItemIds.getId(fence);
+    // Racked as the panels beside it, without being asked
+    assertTrue(summary, summary.contains("racked 5.7 deg (20 cm up from its start to its end), 5 cm above the ground"));
+    // The leaf hinged at the high end comes down to the middle: it meets the ground as it swings to where
+    // the ground is as high as at its hinge
+    assertTrue(summary, summary.contains("its bottom meets the ground once 60 deg open"));
+    heights = getGateHeights(fence);
+    assertEquals(20, heights [1] - heights [0], 6);
+    assertEquals(20, Math.abs(heights [3] - heights [2]), 6);
+    float rackedTop = Math.max(heights [2], heights [3]);
+
+    // A level top over a bottom cut along the ground
+    summary = run("{\"action\":\"modify_gate\",\"fence\":\"" + id + "\",\"gate\":1,\"follow_ground\":\"bottom\"}");
+    assertTrue(summary, summary.contains("level top and bottom cut along the ground (20 cm up"));
+    heights = getGateHeights(fence);
+    assertEquals(20, heights [1] - heights [0], 6);
+    assertEquals(heights [2], heights [3], 0.01f);
+    assertEquals(rackedTop, heights [2], 0.5f);
+
+    // Level, with what it leaves under it
+    summary = run("{\"action\":\"modify_gate\",\"fence\":\"" + id + "\",\"gate\":1,\"follow_ground\":\"level\"}");
+    assertTrue(summary, summary.contains("level over a ground that rises: 5 to 25 cm above it"));
+    heights = getGateHeights(fence);
+    assertEquals(heights [0], heights [1], 0.01f);
+    assertEquals(heights [2], heights [3], 0.01f);
+    // "rake":0 is a level gate too
+    summary = run("{\"action\":\"modify_gate\",\"fence\":\"" + id + "\",\"gate\":1,\"follow_ground\":null,\"rake\":0}");
+    assertTrue(summary, summary.contains("level over a ground that rises"));
+    // A slope given by hand, and what is left under the gate
+    summary = run("{\"action\":\"modify_gate\",\"fence\":\"" + id + "\",\"gate\":1,\"rake\":null,\"rise\":10,\"ground_clearance\":8}");
+    assertTrue(summary, summary.contains("racked 2.9 deg (10 cm up from its start to its end), 8 cm above the ground"));
+    heights = getGateHeights(fence);
+    assertEquals(10, heights [1] - heights [0], 4);
+    summary = run("{\"action\":\"modify_gate\",\"fence\":\"" + id + "\",\"gate\":1,\"follow_ground\":\"sideways\"}");
+    assertTrue(summary, summary.contains("the \"follow_ground\" of a gate is rack, bottom or level"));
+
+    // A single leaf, hinged at either end
+    for (String hinge : new String [] {"start", "end"}) {
+      summary = run("{\"action\":\"modify_gate\",\"fence\":\"" + id + "\",\"gate\":1,\"type\":\"single_swing\",\"hinge\":\"" + hinge
+          + "\",\"rise\":null,\"ground_clearance\":null,\"follow_ground\":null}");
+      assertTrue(summary, summary.contains("racked 5.7 deg (20 cm up from its start to its end)"));
+      heights = getGateHeights(fence);
+      assertEquals(20, heights [1] - heights [0], 4);
+      assertEquals(20, Math.abs(heights [3] - heights [2]), 4);
+    }
+    // A gate that slides isn't racked, and tells it when it's asked
+    summary = run("{\"action\":\"modify_gate\",\"fence\":\"" + id + "\",\"gate\":1,\"type\":\"sliding\"}");
+    assertFalse(summary, summary.contains("racked") || summary.contains("stays level"));
+    summary = run("{\"action\":\"modify_gate\",\"fence\":\"" + id + "\",\"gate\":1,\"follow_ground\":\"rack\"}");
+    assertTrue(summary, summary.contains("the sliding gate at 500 cm stays level: only the gates that swing are racked"));
+    heights = getGateHeights(fence);
+    assertEquals(heights [0], heights [1], 0.01f);
+    // A fence in steps keeps its gates level
+    summary = run("{\"action\":\"add_fence\",\"name\":\"Steps\",\"style\":\"picket\",\"follow_ground\":\"step\",\"points\":[[0,300],[1000,300]],"
+        + "\"openings\":[{\"at\":500,\"width\":100}]}");
+    assertTrue(summary, summary.contains("level over a ground that rises: 5 to 15 cm above it"));
+
+    // A gate across the slope: it opens downhill, and stops against the ground uphill
+    summary = run("{\"action\":\"add_fence\",\"name\":\"Across\",\"style\":\"chain_link\",\"points\":[[500,600],[500,1600]],"
+        + "\"openings\":[{\"at\":500,\"width\":120,\"swing\":\"in\",\"open_angle\":90}]}");
+    String acrossId = HomeItemIds.getId(getPiece("Across"));
+    String other = run("{\"action\":\"modify_gate\",\"fence\":\"" + acrossId + "\",\"gate\":1,\"swing\":\"out\"}");
+    String uphill = summary.contains("meets the ground") ? summary : other;
+    String downhill = summary.contains("meets the ground") ? other : summary;
+    assertTrue(uphill, uphill.contains("its bottom meets the ground once 24 deg open"));
+    assertTrue(uphill, uphill.contains("is open by 24 deg and not by 90"));
+    assertFalse(downhill, downhill.contains("meets the ground") || downhill.contains("racked"));
+    // More room under it lets it open farther
+    summary = run("{\"action\":\"modify_gate\",\"fence\":\"" + acrossId + "\",\"gate\":1,\"swing\":\""
+        + (uphill == summary ? "in" : "out") + "\",\"ground_clearance\":13}");
+    assertFalse(summary, summary.contains("meets the ground"));
+    // The report of the fences tells how each gate follows the ground
+    summary = run("{\"action\":\"schedule\",\"type\":\"gates\"}");
+    assertTrue(summary, summary.contains("level over a ground that rises"));
+  }
+
   private static String getMaterials(HomePieceOfFurniture piece) throws IOException {
     InputStream in = piece.getModel().openStream();
     try {
