@@ -875,13 +875,67 @@ The first step copies the application into one folder
 on Linux, `~/Library/Application Support/SweetHome3D-fork` on macOS):
 
 ```
-versions/7.35.0/     each release as it's unpacked
-versions/7.35.1/
+app/                 the version that is launched
+app.txt              the version that app holds
+versions/7.35.0/     the other versions, each as its release is unpacked
 current.txt          the version that is launched
 previous.txt         the version app_rollback goes back to
 supervisor/          the copy that runs the program Claude launches
+supervisor.txt       the version of that copy
 Sweet Home 3D.vbs    starts the current version (sweethome3d.sh elsewhere)
 ```
+
+The program that runs your homes is always `app\Sweet Home 3D.exe`
+(`app/bin/Sweet Home 3D` on Linux), whatever its version. An update or a
+rollback renames folders: `app` goes back to `versions/<its version>` and the
+version to launch becomes `app`. So what the system allowed that program once
+stays allowed after an update.
+
+An installation made by 7.38.0 or older has no `app` folder. The first
+`app_launch`, `app_restart` or `app_update` run by a program of `supervisor`
+of a newer version moves the current version there, and says so once. The
+program of `supervisor` isn't replaced by an update: click **Install again for
+automatic updates...** (the button has this name when the program of
+`supervisor` is older than the version that runs), with Claude closed, to
+renew it.
+
+### Windows: Controlled folder access
+
+With **Controlled folder access** on (Windows Security > Virus & threat
+protection > Ransomware protection), Windows lets only the programs you
+allowed write in Documents, OneDrive and the other protected folders, each
+known by its full path. Allow `...\SweetHome3D-fork\app\Sweet Home 3D.exe`
+once; it stays allowed for every update. In PowerShell run as administrator:
+
+```
+Add-MpPreference -ControlledFolderAccessAllowedApplications "<path of the program>"
+```
+
+- `app_status` gives the path of the program as Windows sees it.
+- When a save is refused, `save_home` and `save_version` tell the message of
+  the system, test whether a file can be written in the folder of the home,
+  and name the program to allow.
+- After `app_launch`, `app_restart`, `app_update` and `app_rollback`, the
+  application tests the folders of the open homes, and the answer says
+  "Saving is blocked" with the program to allow if one refuses.
+
+### Windows: installed from a Sweet Home 3D started by Claude Desktop
+
+Claude Desktop is installed as a package, and Windows gives the programs it
+starts a copy of `AppData\Local` of their own. A Sweet Home 3D started by
+Claude that installs itself for updates in `%LOCALAPPDATA%\SweetHome3D-fork`
+is really written in
+`AppData\Local\Packages\Claude_...\LocalCache\Local\SweetHome3D-fork`.
+Windows deletes that folder if Claude Desktop is uninstalled or reset, and
+its real path is the one Controlled folder access wants.
+
+- `app_status` shows the real folder, and says when it's a folder of a
+  package.
+- From such a Sweet Home 3D, **Install for automatic updates...** installs in
+  `%USERPROFILE%\SweetHome3D-fork`, which Windows doesn't copy.
+- An installation already in the folder of a package gets the button
+  **Install again for automatic updates...**: it installs out of the package
+  and connects Claude to the new folder. Delete the old folder afterwards.
 
 Claude is connected to the program of `supervisor`, never to a version. So no
 version folder is kept busy by Claude: an update needs no **Release program
@@ -901,8 +955,10 @@ before is left as it is; start Sweet Home 3D from the new folder from then on.
 3. Unpacks the release in `versions/<new>`, beside the old one. No file is
    written out of that folder.
 4. Saves the homes as `"unsaved"` tells, and asks the application to quit.
-5. Switches `current.txt` and starts the new version in the background with the
-   same homes.
+5. Switches `current.txt`, renames `app` to `versions/<old>` and
+   `versions/<new>` to `app`, and starts `app` in the background with the
+   same homes. If a folder can't be renamed, nothing else changes and the
+   version that ran is started again.
 6. Waits up to 90 s until the new version runs, its server answers with the
    new version number, lists its tools, and has the homes open.
 7. If it doesn't, the previous version is started again with the same homes,
@@ -945,8 +1001,11 @@ normal windows on your desktop.
 - At most 3 restarts in 10 minutes; then the tools refuse.
 - Updates are never made without a request.
 - The program in `supervisor` stays the one of the version that was installed
-  for updates. Click **Install for automatic updates...** again from a newer
+  for updates. Click **Install again for automatic updates...** from a newer
   version, with Claude closed, to renew it.
+- The real folder of an installation made from a packaged application, and a
+  save blocked by Controlled folder access, were tested with folders that
+  imitate them, not on Windows with Claude Desktop and Defender.
 - The smoke test after an update checks that the server answers, lists tools
   and has the homes open. It doesn't compare `check_home` before and after.
 

@@ -160,6 +160,104 @@ public class HomeStructureDefectsTest {
     assertSame(second, first.getWallAtEnd());
   }
 
+  /**
+   * One fix_home repairs what its own repairs leave to repair.
+   */
+  @Test
+  public void testFixHomeRepeats() {
+    // An end joined to a wall 2 m away, that stops 2 cm from the free end of a third wall
+    Wall first = addWall(450, 100, 600, 100, 274);
+    Wall second = addWall(700, 300, 700, 360, 274);
+    Wall third = addWall(602, 100, 602, 250, 274);
+    first.setWallAtEnd(second);
+    second.setWallAtStart(first);
+    String check = run("{\"action\":\"check_home\"}");
+    assertTrue(check, check.contains("[stale_join]"));
+    assertFalse(check, check.contains("[wall_gap] W8"));
+    String fix = run("{\"action\":\"fix_home\"}");
+    assertTrue(fix, fix.contains(" in 2 passes"));
+    assertSame(fix, third, first.getWallAtEnd());
+    assertSame(first, third.getWallAtStart());
+    check = run("{\"action\":\"check_home\"}");
+    assertFalse(check, check.contains("(fixable)"));
+    assertTrue(run("{\"action\":\"fix_home\"}").contains("Nothing to fix"));
+  }
+
+  /**
+   * A door between the ends of walls of another level, a piece over the lower ceiling of a room drawn in
+   * another one and a fireplace in its wall are where they should be.
+   */
+  @Test
+  public void testPiecesInTheirPlace() {
+    // A garage door on the floor of the garage, a level without walls, between two walls of the ground level
+    Level garageFloor = new Level("Garage Floor", 43, 12, 231);
+    this.home.addLevel(garageFloor);
+    addWall(1000, 0, 1000, 100, 274);
+    Wall jamb = addWall(1000, 400, 1000, 500, 274);
+    HomeDoorOrWindow door = new HomeDoorOrWindow((DoorOrWindow)this.executor.findCatalogPiece("Door", true));
+    door.setName("Garage door");
+    door.setWidth(300);
+    door.setHeight(213);
+    door.setX(1000);
+    door.setY(250);
+    door.setAngle((float)Math.PI / 2);
+    this.home.addPieceOfFurniture(door);
+    door.setLevel(garageFloor);
+    String check = run("{\"action\":\"check_home\"}");
+    assertFalse(check, check.contains("[door_off_wall]"));
+    // With a jamb 60 cm away, it isn't in an opening
+    jamb.setYStart(460);
+    check = run("{\"action\":\"check_home\"}");
+    assertTrue(check, check.contains("[door_off_wall] F1 \"Garage door\""));
+    // In a wall of the ground level that rises along it
+    door.setY(50);
+    door.setWidth(80);
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[door_off_wall]"));
+    this.home.deletePieceOfFurniture(door);
+    this.home.deleteLevel(garageFloor);
+
+    // The little roof of a bay window, 16 cm under the ceiling of the kitchen
+    addRoom("Bedroom", new float [][] {{0, 0}, {800, 0}, {800, 400}, {0, 400}}, this.upstairs);
+    HomePieceOfFurniture bayRoof = new HomePieceOfFurniture(this.executor.findCatalogPiece("Table", false));
+    bayRoof.setName("Bay roof");
+    bayRoof.setWidth(100);
+    bayRoof.setDepth(100);
+    bayRoof.setHeight(150);
+    bayRoof.setX(200);
+    bayRoof.setY(200);
+    bayRoof.setElevation(-28);
+    this.home.addPieceOfFurniture(bayRoof);
+    bayRoof.setLevel(this.upstairs);
+    assertTrue(run("{\"action\":\"check_home\"}").contains("[furniture_through_ceiling]"));
+    // Over the ceiling of the bay, 8 cm lower: nothing of it shows in the kitchen
+    run("{\"action\":\"add_ceiling\",\"points\":[[140,140],[260,140],[260,260],[140,260]],\"level\":\"Level 0\",\"height\":250}");
+    check = run("{\"action\":\"check_home\"}");
+    assertFalse(check, check.contains("[furniture_through_ceiling]"));
+    this.home.deletePieceOfFurniture(bayRoof);
+
+    // A cabinet through the partition is suspect, a fireplace isn't
+    HomePieceOfFurniture fireplace = new HomePieceOfFurniture(this.executor.findCatalogPiece("Table", false));
+    fireplace.setName("Cabinet");
+    fireplace.setWidth(120);
+    fireplace.setDepth(80);
+    fireplace.setHeight(120);
+    fireplace.setX(400);
+    fireplace.setY(300);
+    this.home.addPieceOfFurniture(fireplace);
+    fireplace.setLevel(this.ground);
+    check = run("{\"action\":\"check_home\",\"crossings\":true}");
+    assertTrue(check, check.contains("\"Cabinet\" passes through the wall W1"));
+    fireplace.setName("Fireplace with mantel");
+    check = run("{\"action\":\"check_home\",\"crossings\":true}");
+    assertFalse(check, check.contains("passes through the wall"));
+    assertTrue(check, check.contains("\"Fireplace with mantel\" is built in the wall W1"));
+    assertFalse(check, check.contains(" suspect"));
+    fireplace.setName("Cabinet");
+    run("{\"action\":\"tag\",\"ids\":[\"" + com.eteks.sweethome3d.viewcontroller.HomeItemIds.getId(fireplace) + "\"],\"tags\":[\"built_in\"]}");
+    check = run("{\"action\":\"check_home\",\"crossings\":true}");
+    assertTrue(check, check.contains("\"Cabinet\" is built in the wall W1"));
+  }
+
   @Test
   public void testWallTopInFloorAndHiddenFloor() {
     Room bedroom = addRoom("Bedroom", new float [][] {{0, 0}, {800, 0}, {800, 400}, {0, 400}}, this.upstairs);

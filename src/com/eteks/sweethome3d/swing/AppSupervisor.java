@@ -38,6 +38,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import com.eteks.sweethome3d.tools.OperatingSystem;
+import com.eteks.sweethome3d.tools.SavingAccess;
 import com.eteks.sweethome3d.viewcontroller.HomeMCPHandler;
 import com.eteks.sweethome3d.viewcontroller.JSONParser;
 
@@ -48,8 +49,9 @@ import com.eteks.sweethome3d.viewcontroller.JSONParser;
  * work when the application is closed too.
  * <p>Updates need the versions of the application installed side by side:</p>
  * <pre>
- * <i>root</i>/versions/7.35.0/     a release as it's unpacked
- * <i>root</i>/versions/7.35.1/
+ * <i>root</i>/app/                 the version that is launched: its program keeps the same path at each update
+ * <i>root</i>/app.txt              the version that <code>app</code> holds
+ * <i>root</i>/versions/7.35.0/     the other versions, each as its release is unpacked
  * <i>root</i>/current.txt          the version that is launched
  * <i>root</i>/previous.txt         the version to roll back to
  * <i>root</i>/supervisor/          the copy of a release that runs this program
@@ -65,6 +67,9 @@ import com.eteks.sweethome3d.viewcontroller.JSONParser;
  */
 public class AppSupervisor {
   private static final String VERSIONS_FOLDER = "versions";
+  private static final String APP_FOLDER = "app";
+  private static final String APP_FILE = "app.txt";
+  private static final String SUPERVISOR_FILE = "supervisor.txt";
   private static final String SUPERVISOR_FOLDER = "supervisor";
   private static final String DOWNLOADS_FOLDER = "downloads";
   private static final String CURRENT_FILE = "current.txt";
@@ -85,6 +90,8 @@ public class AppSupervisor {
   private List<String>             javaOptions;
   private long                     startTimeout = 90000;
   private long                     quitTimeout = 60000;
+  private long                     moveTimeout = 15000;
+  private String                   activationNote;
 
   /**
    * Creates the supervisor of the application whose data are in <code>folder</code>.
@@ -112,6 +119,7 @@ public class AppSupervisor {
   void setTimeouts(long startTimeout, long quitTimeout) {
     this.startTimeout = startTimeout;
     this.quitTimeout = quitTimeout;
+    this.moveTimeout = Math.min(this.moveTimeout, quitTimeout);
   }
 
   /**
@@ -291,6 +299,93 @@ public class AppSupervisor {
     return new File(this.installRoot, VERSIONS_FOLDER);
   }
 
+  private File getAppFolder() {
+    return new File(this.installRoot, APP_FOLDER);
+  }
+
+  /**
+   * Returns the version that the folder <code>app</code> holds, or <code>null</code> if it holds none.
+   */
+  String getAppVersion() {
+    String version = readVersionFile(APP_FILE);
+    return version != null && getLauncher(getAppFolder()) != null ? version : null;
+  }
+
+  /**
+   * Returns the folder where a version is: <code>app</code> for the one launched last, its folder
+   * among the versions otherwise.
+   */
+  File getVersionFolder(String version) {
+    return version.equals(getAppVersion()) ? getAppFolder() : new File(getVersionsFolder(), version);
+  }
+
+  /**
+   * Puts a version in the folder <code>app</code>, the version that was there going back among the
+   * others: the program that is launched keeps its path, so what the system allowed it once (as
+   * writing in the folders protected by Windows) stays allowed after an update.
+   * Sweet Home 3D mustn't run.
+   */
+  private void activate(String version) throws SupervisorException {
+    String appVersion = getAppVersion();
+    if (this.installRoot == null || version == null || version.equals(appVersion)) {
+      return;
+    }
+    File appFolder = getAppFolder();
+    File versionFolder = new File(getVersionsFolder(), version);
+    if (getLauncher(versionFolder) == null) {
+      throw new SupervisorException("The version " + version + " isn't installed in " + getVersionsFolder() + ".");
+    }
+    boolean firstTime = !appFolder.exists();
+    if (!firstTime) {
+      if (appVersion != null) {
+        File keptFolder = new File(getVersionsFolder(), appVersion);
+        deleteTree(keptFolder);
+        if (!move(appFolder, keptFolder)) {
+          throw new SupervisorException("The folder " + appFolder + " couldn't be renamed: a program or a window uses a file of it.");
+        }
+      } else {
+        deleteTree(appFolder);
+        if (appFolder.exists()) {
+          throw new SupervisorException("The folder " + appFolder + " couldn't be emptied: a program or a window uses a file of it.");
+        }
+      }
+      new File(this.installRoot, APP_FILE).delete();
+    }
+    if (!move(versionFolder, appFolder)) {
+      throw new SupervisorException("The version " + version + " couldn't be moved to " + appFolder
+          + ": a program or a window uses a file of " + versionFolder + ".");
+    }
+    try {
+      AppSession.writeText(new File(this.installRoot, APP_FILE), version);
+      writeLaunchScripts(this.installRoot);
+    } catch (IOException ex) {
+      throw new SupervisorException("The version " + version + " was moved to " + appFolder + ", but " + ex.getMessage() + ".");
+    }
+    if (firstTime) {
+      File launcher = getLauncher(appFolder);
+      this.activationNote = "Sweet Home 3D now runs from " + SavingAccess.getRealFile(launcher != null ? launcher : appFolder)
+          + ", a path that stays the same at each update"
+          + (OperatingSystem.isWindows() ? ": if Windows \"Controlled folder access\" is on, the user allows that program one "
+              + "last time, and the updates that follow need nothing" : "");
+    }
+  }
+
+  /**
+   * Renames a folder, trying again for a while: the files of a program that just quit may still be in use.
+   */
+  private boolean move(File folder, File target) {
+    target.getParentFile().mkdirs();
+    long end = System.currentTimeMillis() + this.moveTimeout;
+    while (true) {
+      if (folder.renameTo(target)) {
+        return true;
+      } else if (System.currentTimeMillis() >= end) {
+        return false;
+      }
+      sleep(500);
+    }
+  }
+
   private String readVersionFile(String name) {
     if (this.installRoot == null) {
       return null;
@@ -327,6 +422,10 @@ public class AppSupervisor {
           versions.add(versionFolder.getName());
         }
       }
+    }
+    String appVersion = this.installRoot != null ? getAppVersion() : null;
+    if (appVersion != null && !versions.contains(appVersion)) {
+      versions.add(appVersion);
     }
     java.util.Collections.sort(versions, new java.util.Comparator<String>() {
         public int compare(String version1, String version2) {
@@ -371,7 +470,7 @@ public class AppSupervisor {
    */
   String getAssetName(String version) {
     String current = getCurrentVersion();
-    File currentFolder = current != null ? new File(getVersionsFolder(), current) : null;
+    File currentFolder = current != null ? getVersionFolder(current) : null;
     if (currentFolder != null && getLauncher(currentFolder) != null
         && getLauncher(currentFolder).getName().endsWith(".jar")) {
       return "SweetHome3D-" + version + ".jar";
@@ -386,7 +485,7 @@ public class AppSupervisor {
   private List<String> getCommand(String version) throws SupervisorException {
     List<String> command = new ArrayList<String>();
     if (version != null && this.installRoot != null) {
-      File launcher = getLauncher(new File(getVersionsFolder(), version));
+      File launcher = getLauncher(getVersionFolder(version));
       if (launcher == null) {
         throw new SupervisorException("The version " + version + " isn't installed in " + getVersionsFolder() + ".");
       }
@@ -572,9 +671,26 @@ public class AppSupervisor {
           + "app_launch with \"homes\" opens homes with their server.\n");
     }
     if (this.installRoot != null && getCurrentVersion() != null) {
-      text.append("Installed for updates in ").append(this.installRoot).append(": versions ").append(getInstalledVersions())
+      File realRoot = SavingAccess.getRealFile(this.installRoot);
+      text.append("Installed for updates in ").append(realRoot).append(": versions ").append(getInstalledVersions())
           .append(", current ").append(getCurrentVersion())
           .append(getPreviousVersion() != null ? ", previous " + getPreviousVersion() + " (app_rollback)" : "").append(".\n");
+      File launcher = getLauncher(getVersionFolder(getCurrentVersion()));
+      if (launcher != null) {
+        text.append("Its program is ").append(SavingAccess.getRealFile(launcher))
+            .append(getCurrentVersion().equals(getAppVersion())
+                ? ": the same path for every version, so what the system allowed it once stays allowed after an update.\n"
+                : ": the next app_restart or app_update moves this version to " + new File(realRoot, APP_FOLDER)
+                  + ", a path that stays the same at each update.\n");
+      }
+      if (!realRoot.equals(this.installRoot)) {
+        text.append("This program sees that folder as ").append(this.installRoot).append(".\n");
+      }
+      if (SavingAccess.isInPackageFolder(realRoot)) {
+        text.append("That folder belongs to an application installed as a package (it was installed from a Sweet Home 3D "
+            + "started by that application): it's deleted if that application is uninstalled or reset. The user moves the "
+            + "installation out of it with Tools > Claude MCP server... > Install again for automatic updates... in Sweet Home 3D.\n");
+      }
     } else {
       text.append("Not installed for updates: app_update and app_rollback need the user to choose once "
           + "Tools > Claude MCP server... > Install for automatic updates... in Sweet Home 3D. "
@@ -826,6 +942,7 @@ public class AppSupervisor {
    * homes of a session.
    */
   private Process start(String version, List<Object> homes, boolean permissions) throws SupervisorException, IOException {
+    activate(version);
     List<String> command = new ArrayList<String>(getCommand(version));
     command.add(AppSession.BACKGROUND_OPTION);
     command.add(AppSession.AUTO_START_OPTION);
@@ -998,7 +1115,26 @@ public class AppSupervisor {
     return "Started Sweet Home 3D" + (version != null ? " " + version : "") + " in the background"
         + (homes.isEmpty() ? " without window: no home was open when it was last quit by this server. Give \"homes\" to open some."
             : ", opened " + describePaths(homes) + ", and its server answers. The permissions are the ones of a start by "
-              + "hand: the user ticks \"Allow saving\" if needed. Call get_home.");
+              + "hand: the user ticks \"Allow saving\" if needed. Call get_home.") + describeSavingAccess();
+  }
+
+  /**
+   * Returns what to tell after a start: where the program runs from now if it changed, and the folders of
+   * the open homes where the application can't write, with the program that the system should allow.
+   */
+  private String describeSavingAccess() {
+    StringBuilder text = new StringBuilder();
+    if (this.activationNote != null) {
+      text.append(' ').append(this.activationNote).append('.');
+      this.activationNote = null;
+    }
+    Map<String, Object> result = request(HomeMCPHandler.CHECK_SAVING_METHOD, new LinkedHashMap<String, Object>());
+    if (result != null && result.get("blocked") instanceof List) {
+      for (Object blocked : (List<?>)result.get("blocked")) {
+        text.append(" Saving is blocked: ").append(blocked).append('.');
+      }
+    }
+    return text.toString();
   }
 
   private static String describePaths(List<Object> homes) {
@@ -1063,8 +1199,15 @@ public class AppSupervisor {
     if (switched) {
       setCurrentVersion(target, current);
     }
-    Process process = start(target, homes, permissions);
-    String state = waitUntilUp(process, target, homes, pid);
+    Process process = null;
+    String state;
+    try {
+      process = start(target, homes, permissions);
+      state = waitUntilUp(process, target, homes, pid);
+    } catch (SupervisorException ex) {
+      // As a version that couldn't be moved to the folder it's launched from
+      state = "it couldn't be launched: " + ex.getMessage().replaceAll("\\.$", "");
+    }
     if (state != null) {
       // The version that ran comes back
       steps.append("started ").append(target != null ? target : "it").append(" but ").append(state).append(", ");
@@ -1073,8 +1216,13 @@ public class AppSupervisor {
       String recovery;
       if (switched) {
         AppSession.writeText(new File(this.installRoot, CURRENT_FILE), current);
-        Process previousProcess = start(current, homes, permissions);
-        String previousState = waitUntilUp(previousProcess, current, homes, -1);
+        String previousState;
+        try {
+          Process previousProcess = start(current, homes, permissions);
+          previousState = waitUntilUp(previousProcess, current, homes, -1);
+        } catch (SupervisorException ex) {
+          previousState = ex.getMessage().replaceAll("\\.$", "");
+        }
         recovery = previousState == null
             ? "switched back to " + current + " and started it again with the same homes: nothing was lost"
             : "switched back to " + current + ", which didn't come up either (" + previousState + "): app_launch tries again";
@@ -1097,7 +1245,7 @@ public class AppSupervisor {
           + " is kept: Claude can go back to it (app_rollback).");
     }
     return "Done: " + steps + ". " + (permissions ? "The homes have the permissions they had. " : "")
-        + "Call get_home: the ids are the same, but read the home again before editing.";
+        + "Call get_home: the ids are the same, but read the home again before editing." + describeSavingAccess();
   }
 
   private String getRunningVersionLabel(String current) {
@@ -1305,7 +1453,9 @@ public class AppSupervisor {
     String home = System.getProperty("user.home");
     if (OperatingSystem.isWindows()) {
       String localAppData = System.getenv("LOCALAPPDATA");
-      return new File(localAppData != null ? localAppData : home + "\\AppData\\Local", "SweetHome3D-fork");
+      // Not in the copy of that folder that an application installed as a package gives the programs it starts
+      return SavingAccess.isLocalAppDataRedirected() ? new File(home, "SweetHome3D-fork")
+          : new File(localAppData != null ? localAppData : home + "\\AppData\\Local", "SweetHome3D-fork");
     } else if (OperatingSystem.isMacOSX()) {
       return new File(home, "Library/Application Support/SweetHome3D-fork");
     } else {
@@ -1351,16 +1501,41 @@ public class AppSupervisor {
       throw new IOException("this application has no release version (" + version + ")");
     }
     File versionFolder = new File(new File(root, VERSIONS_FOLDER), version);
+    File appFolder = new File(root, APP_FOLDER);
+    File appFile = new File(root, APP_FILE);
     File supervisorFolder = new File(root, SUPERVISOR_FOLDER);
-    if (image.getCanonicalPath().startsWith(root.getCanonicalPath() + File.separator)
-        && !image.getCanonicalPath().startsWith(versionFolder.getCanonicalPath())) {
+    boolean mac = image.getName().endsWith(".app");
+    File imageFolder = mac || image.isFile() ? image.getParentFile() : image;
+    boolean runsFromApp = appFolder.getCanonicalPath().equals(imageFolder.getCanonicalPath());
+    boolean runsFromVersion = versionFolder.getCanonicalPath().equals(imageFolder.getCanonicalPath());
+    if (image.getCanonicalPath().startsWith(root.getCanonicalPath() + File.separator) && !runsFromApp && !runsFromVersion) {
       throw new IOException("this application runs from " + image + ", inside " + root + ": start the current version first");
     }
-    boolean mac = image.getName().endsWith(".app");
-    if (!versionFolder.getCanonicalPath().equals((mac || image.isFile() ? image.getParentFile() : image).getCanonicalPath())) {
+    if (!runsFromApp && !runsFromVersion) {
+      // In the folder whose program keeps its path at each update; the version it held goes among the others
+      String appVersion = null;
+      try {
+        appVersion = AppSession.readText(appFile).trim();
+      } catch (IOException ex) {
+        // No version there
+      }
+      if (appFolder.exists() && appVersion != null && AppReleases.isVersion(appVersion) && !appVersion.equals(version)
+          && getLauncher(appFolder) != null) {
+        File keptFolder = new File(new File(root, VERSIONS_FOLDER), appVersion);
+        deleteTree(keptFolder);
+        keptFolder.getParentFile().mkdirs();
+        appFolder.renameTo(keptFolder);
+      }
+      deleteTree(appFolder);
+      if (appFolder.exists()) {
+        throw new IOException(appFolder + " is busy and can't be replaced: quit the Sweet Home 3D that runs from it, then try again");
+      }
+      appFile.delete();
       deleteTree(versionFolder);
-      copyTree(image, mac || image.isFile() ? new File(versionFolder, image.getName()) : versionFolder);
+      copyTree(image, mac || image.isFile() ? new File(appFolder, image.getName()) : appFolder);
+      AppSession.writeText(appFile, version);
     }
+    // A version that runs from its folder among the others is moved the next time it's restarted by the program for clients
     // The program launched by clients runs from its own copy
     File newSupervisor = new File(root, SUPERVISOR_FOLDER + ".new");
     deleteTree(newSupervisor);
@@ -1372,6 +1547,8 @@ public class AppSupervisor {
         throw new IOException(supervisorFolder + " is busy and can't be replaced: quit Claude, then try again");
       }
       // A client runs the copy made by a previous installation, which stays
+    } else {
+      AppSession.writeText(new File(root, SUPERVISOR_FILE), version);
     }
     String current = null;
     try {
@@ -1398,14 +1575,40 @@ public class AppSupervisor {
   }
 
   /**
+   * Returns why the application that runs, installed for updates in <code>root</code>, should be installed
+   * for updates again, or <code>null</code> if nothing calls for it.
+   * @param version the version that runs
+   */
+  public static String getReinstallReason(File root, String version) {
+    if (SavingAccess.isInPackageFolder(SavingAccess.getRealFile(root))) {
+      return "It is installed in " + SavingAccess.getRealFile(root) + ", a folder of an application installed as a "
+          + "package, which is deleted with that application";
+    }
+    String supervisorVersion = null;
+    try {
+      supervisorVersion = AppSession.readText(new File(root, SUPERVISOR_FILE)).trim();
+    } catch (IOException ex) {
+      // Installed by a version that didn't record it
+    }
+    if (AppReleases.isVersion(version)
+        && (supervisorVersion == null || !AppReleases.isVersion(supervisorVersion)
+            || AppReleases.compareVersions(supervisorVersion, version) < 0)) {
+      return "The program Claude launches is the one of " + (supervisorVersion != null ? "the version " + supervisorVersion
+          : "an older version") + ": it's renewed to work as the one of " + version;
+    }
+    return null;
+  }
+
+  /**
    * Returns the folder where the application that runs is installed for updates, or <code>null</code>
    * if it runs from elsewhere: it's one of the versions of that folder.
    */
   public static File getInstallRootOfRunningImage() {
     File image = getRunningImage();
     for (File file = image; file != null; file = file.getParentFile()) {
-      if (VERSIONS_FOLDER.equals(file.getName()) && file.getParentFile() != null
-          && new File(file.getParentFile(), CURRENT_FILE).isFile()) {
+      if ((VERSIONS_FOLDER.equals(file.getName())
+              || APP_FOLDER.equals(file.getName()) && file.getParentFile() != null && new File(file.getParentFile(), APP_FILE).isFile())
+          && file.getParentFile() != null && new File(file.getParentFile(), CURRENT_FILE).isFile()) {
         return file.getParentFile();
       }
     }
@@ -1470,13 +1673,16 @@ public class AppSupervisor {
           + "For Each argument In WScript.Arguments\r\n"
           + "  arguments = arguments & \" \"\"\" & argument & \"\"\"\"\r\n"
           + "Next\r\n"
-          + "CreateObject(\"WScript.Shell\").Run \"\"\"\" & root & \"\\" + VERSIONS_FOLDER + "\\\" & version & \"\\Sweet Home 3D.exe\"\"\" & arguments, 1, False\r\n");
+          + "program = root & \"\\" + APP_FOLDER + "\\Sweet Home 3D.exe\"\r\n"
+          + "If Not fso.FileExists(program) Then program = root & \"\\" + VERSIONS_FOLDER + "\\\" & version & \"\\Sweet Home 3D.exe\"\r\n"
+          + "CreateObject(\"WScript.Shell\").Run \"\"\"\" & program & \"\"\"\" & arguments, 1, False\r\n");
     } else {
       File script = new File(root, "sweethome3d.sh");
       AppSession.writeText(script, "#!/bin/sh\n"
           + "root=\"$(cd \"$(dirname \"$0\")\" && pwd)\"\n"
           + "version=\"$(tr -d '\\r\\n ' < \"$root/" + CURRENT_FILE + "\")\"\n"
-          + "folder=\"$root/" + VERSIONS_FOLDER + "/$version\"\n"
+          + "folder=\"$root/" + APP_FOLDER + "\"\n"
+          + "if [ ! -d \"$folder\" ]; then folder=\"$root/" + VERSIONS_FOLDER + "/$version\"; fi\n"
           + "if [ -x \"$folder/bin/Sweet Home 3D\" ]; then exec \"$folder/bin/Sweet Home 3D\" \"$@\"; fi\n"
           + "if [ -x \"$folder/Sweet Home 3D.app/Contents/MacOS/Sweet Home 3D\" ]; then exec \"$folder/Sweet Home 3D.app/Contents/MacOS/Sweet Home 3D\" \"$@\"; fi\n"
           + "exec java -jar \"$folder\"/SweetHome3D-*.jar \"$@\"\n");

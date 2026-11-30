@@ -6108,11 +6108,17 @@ public class HomePane extends JRootPane implements HomeView {
     buttonsPanel.add(releaseButton);
     // Versions installed side by side, which Claude can update
     final File installRoot = AppSupervisor.getInstallRootOfRunningImage();
-    final JButton installButton = new JButton(installRoot != null ? "Installed for automatic updates" : "Install for automatic updates...");
-    installButton.setEnabled(installRoot == null && AppSupervisor.getRunningImage() != null);
+    // An installation made by an older version, or in the folders of a packaged application, is made again
+    Map<String, Object> runningApplication = AppSession.readRunning(applicationFolder);
+    final String reinstallReason = installRoot != null ? AppSupervisor.getReinstallReason(installRoot,
+        runningApplication != null && runningApplication.get("version") != null ? runningApplication.get("version").toString() : "") : null;
+    final JButton installButton = new JButton(reinstallReason != null ? "Install again for automatic updates..."
+        : installRoot != null ? "Installed for automatic updates" : "Install for automatic updates...");
+    installButton.setEnabled((installRoot == null || reinstallReason != null) && AppSupervisor.getRunningImage() != null);
     installButton.setToolTipText("<html>Copies this version in a folder where versions are installed side by side, and connects Claude<br>"
         + "to a program of that folder which no update replaces. After it, Claude can install a newer release<br>"
-        + "and restart Sweet Home 3D in it, when you allow it with the box above.</html>");
+        + "and restart Sweet Home 3D in it, when you allow it with the box above."
+        + (reinstallReason != null ? "<br>" + reinstallReason + "." : "") + "</html>");
     installButton.addActionListener(new ActionListener() {
         public void actionPerformed(ActionEvent ev) {
           installForUpdates(SwingUtilities.getWindowAncestor(installButton), applicationFolder, dialogTitle);
@@ -6185,7 +6191,10 @@ public class HomePane extends JRootPane implements HomeView {
             + root + "</b><br>(once as the version that runs, once for the program Claude launches, which no update replaces), "
             + "and connects Claude Desktop and Claude Code to that program.<br><br>"
             + "The folder this application runs from is left as it is: you may delete it later.<br>"
-            + "After it, start Sweet Home 3D from the launcher written in that folder.</body></html>",
+            + "After it, start Sweet Home 3D from the launcher written in that folder.<br><br>"
+            + "Its program will be <b>" + new File(new File(root, "app"), OperatingSystem.isWindows() ? "Sweet Home 3D.exe" : "")
+            + "</b> for every version: if Windows \"Controlled folder access\" is on, allow it once.<br>"
+            + "If Claude runs, quit it first: the program it launches can't be replaced while it runs.</body></html>",
             dialogTitle, JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
       return;
     }

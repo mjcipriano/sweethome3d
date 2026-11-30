@@ -2008,7 +2008,7 @@ game mode start. Camera moves aren't undoable.
 | Command | What it does |
 | --- | --- |
 | `check_home` | Reports plan defects with ids: walls that don't meet, duplicates, rooms without door, doors out of walls, doors and windows above the underside of the roof, walls beyond a setback or a property line, furniture under the floor or out of rooms, heavy models |
-| `fix_home` | Repairs the defects marked fixable; `"types":["wall_gap"]` limits it (`"fix":"ceiling_gap"` is read too) |
+| `fix_home` | Repairs the defects marked fixable; `"types":["wall_gap"]` limits it (`"fix":"ceiling_gap"` is read too). It checks the home again after its repairs and repairs what they left, up to 4 times |
 | `home_report` | Floor areas, wall lengths and surfaces, furniture counts and prices; roofs, slabs and the ground are listed apart |
 | `set_unit_prices` | `paint`, `flooring`, `ceiling`, `baseboard`, `currency`: the report then ends with a budget |
 | `export_elevation` | Writes a SVG elevation drawing: `side`, `path`, `section`. Roofs, slabs, pieces made of parts and the ground are drawn with their real shape, catalog furniture as boxes |
@@ -2060,7 +2060,22 @@ finishes of wall sides (`wall_outside_finish_indoors`,
 yard counts as the outside; `modify_room` with `"outdoor":true` or `false`
 tells it for a room that its ceiling and its open sides don't tell, and
 `null` lets the check decide again. `"crossings":true`
-lists the items that cross another item, level by level. `fix_home` cuts a
+lists the items that cross another item, level by level; a fireplace, a
+chimney or a piece with the tag `built_in` is set in its wall on purpose and
+isn't listed as suspect.
+
+Some places are right as they are:
+
+- A door or a window is in a wall when it stands in a wall of any level that
+  rises along it, or between the ends of two such walls: a garage door on the
+  level of the garage floor, between jambs drawn on the level below.
+- A piece just over a room isn't through its ceiling where another room drawn
+  at the same place, as a bay window, has a lower ceiling under the piece.
+- The floor that a dormer misses doesn't count the walls that come up through
+  that floor from a level below. The message gives the outline of the part
+  without floor.
+
+`fix_home` cuts a
 roof along the walls of the room it comes into (as `clip_to_rooms` does),
 keeps one of two overlapping walls, lines doors up, fits walls to the roof
 and raises the walls of a two-story room. See

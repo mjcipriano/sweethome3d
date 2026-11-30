@@ -147,6 +147,7 @@ public class AssistantSiteAndRoofTest {
     String dormerCheck = run("{\"action\":\"check_home\"}");
     assertTrue(dormerCheck, dormerCheck.contains("warning [dormer_open_below] The dormer 1 of the roof " + roofId));
     assertTrue(dormerCheck, dormerCheck.contains("whose floor stops short of it"));
+    assertTrue(dormerCheck, dormerCheck.contains("; outline of that part [["));
     atticRoom.setPoints(atticPoints);
     assertFalse(run("{\"action\":\"check_home\"}").contains("[dormer_open_below]"));
     List<HomePieceOfFurniture> windows = getPieces("Zz roof window");
