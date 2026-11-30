@@ -2603,7 +2603,7 @@ class AssistantShapeCommands {
   private void modifyRoof(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
     final HomePieceOfFurniture roofPiece = getRoof(command, "modify_roof");
     List<String> commandKeys = new ArrayList<String>(java.util.Arrays.asList(ROOF_PARAMETERS));
-    commandKeys.addAll(java.util.Arrays.asList("action", "roof", "id", "edge", "raise_walls"));
+    commandKeys.addAll(java.util.Arrays.asList("action", "roof", "id", "edge", "raise_walls", "rebuild"));
     this.executor.warnUnknownKeys(command, commandKeys);
     Map<String, Object> oldSpec = getRoofSpec(roofPiece);
     AssistantRoofModel oldRoof = AssistantRoofModel.create(oldSpec);
@@ -2654,8 +2654,8 @@ class AssistantShapeCommands {
     if (!edgeChanges.isEmpty()) {
       changes += changeEdges("modify_roof", spec, edgeChanges, null, notes);
     }
-    if (changes == 0) {
-      throw new IOException("give what changes: eave_height, pitch, overhang, type, edges, \"edge\":{\"index\":N,\"type\":\"hip|gable|abut|clip\"}, "
+    if (changes == 0 && !command.getBoolean("rebuild", false)) {
+      throw new IOException("give what changes (or \"rebuild\":true to build the roof again as it is): eave_height, pitch, overhang, type, edges, \"edge\":{\"index\":N,\"type\":\"hip|gable|abut|clip\"}, "
           + "points, thickness, color, texture, gutters, soffit, ridge_cap, gable_walls, clip_to_walls...");
     }
     if (spec.get("dormers") instanceof List) {

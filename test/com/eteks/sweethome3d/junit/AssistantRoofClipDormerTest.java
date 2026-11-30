@@ -537,4 +537,67 @@ public class AssistantRoofClipDormerTest {
         + "{\"type\":\"hip\"},{\"type\":\"hip\"}]}");
     assertTrue(summary, summary.contains("4 eaves and 0 gables"));
   }
+
+  /**
+   * Builds the dormers of the roofs as the versions that left their corners open did, or as now.
+   */
+  private static void setClosedDormerCorners(boolean closed) throws Exception {
+    java.lang.reflect.Field field = Class.forName("com.eteks.sweethome3d.viewcontroller.AssistantRoofModel")
+        .getDeclaredField("closedDormerCorners");
+    field.setAccessible(true);
+    field.setBoolean(null, closed);
+  }
+
+  /**
+   * The front wall and the cheeks of a dormer meet at its corners, whatever its type and its setback;
+   * the roofs built with open corners are reported, and built again by fix_home.
+   */
+  @Test
+  public void testDormerCornersAreClosed() throws Exception {
+    run("{\"action\":\"add_rectangular_room\",\"name\":\"Attic\",\"x\":0,\"y\":0,\"width\":1000,\"depth\":600,"
+        + "\"thickness\":20,\"height\":250}");
+    String [] dormers = {
+        "\"type\":\"gable\",\"setback\":25", "\"type\":\"gable\",\"setback\":0", "\"type\":\"gable\",\"setback\":60,\"ridge\":\"match\"",
+        "\"type\":\"shed\",\"setback\":25", "\"type\":\"shed\",\"setback\":0",
+        "\"type\":\"hip\",\"setback\":25", "\"type\":\"hip\",\"setback\":0",
+        "\"type\":\"flat\",\"setback\":25", "\"type\":\"flat\",\"setback\":0",
+        "\"type\":\"gable\",\"setback\":25,\"window\":\"Zz roof window\",\"windows\":2"};
+    try {
+      for (String dormer : dormers) {
+        String roofCommand = "{\"action\":\"add_roof\",\"points\":[[-10,-10],[1010,-10],[1010,610],[-10,610]],\"eave_height\":120,"
+            + "\"pitch\":40,\"overhang\":30,\"type\":\"gable\",\"dormers\":[{\"side\":\"south\",\"offset\":500,\"width\":200,"
+            + "\"height\":150," + dormer + "}]}";
+        // As the earlier versions built it: a slit at a corner
+        setClosedDormerCorners(false);
+        String summary = run(roofCommand);
+        assertFalse(summary, summary.contains("NOT BUILT"));
+        HomePieceOfFurniture roof = getRoof();
+        String check = run("{\"action\":\"check_home\"}");
+        assertTrue(dormer + "\n" + check, check.contains("[dormer_seam] The walls of the dormer 1 of the roof " + HomeItemIds.getId(roof)));
+        setClosedDormerCorners(true);
+        // Built again by fix_home
+        summary = run("{\"action\":\"fix_home\"}");
+        check = run("{\"action\":\"check_home\"}");
+        assertFalse(dormer + "\n" + summary + "\n" + check, check.contains("[dormer_seam]"));
+        this.home.deletePieceOfFurniture(getRoof());
+        for (HomeDoorOrWindow window : getDormerWindows()) {
+          this.home.deletePieceOfFurniture(window);
+        }
+        // Built now
+        run(roofCommand);
+        check = run("{\"action\":\"check_home\"}");
+        assertFalse(dormer + "\n" + check, check.contains("[dormer_seam]"));
+        // Built again as it is
+        setClosedDormerCorners(false);
+        summary = run("{\"action\":\"modify_roof\",\"roof\":\"" + HomeItemIds.getId(getRoof()) + "\",\"rebuild\":true}");
+        assertTrue(dormer + "\n" + summary, run("{\"action\":\"check_home\"}").contains("[dormer_seam]"));
+        this.home.deletePieceOfFurniture(getRoof());
+        for (HomeDoorOrWindow window : getDormerWindows()) {
+          this.home.deletePieceOfFurniture(window);
+        }
+      }
+    } finally {
+      setClosedDormerCorners(true);
+    }
+  }
 }

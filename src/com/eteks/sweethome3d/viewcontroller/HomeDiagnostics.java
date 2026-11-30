@@ -130,6 +130,8 @@ public class HomeDiagnostics {
     DOWNSPOUT_OFF_WALL(true),
     /** The floor of the room a dormer opens on stops short of the walls of the dormer. */
     DORMER_OPEN_BELOW(false),
+    /** The walls of a dormer of a roof built by an earlier version don't meet at its corners. */
+    DORMER_SEAM(true),
     /** A finish of a wall side stops above or under the line where a lower roof meets the wall. */
     FINISH_BAND_CROSSES_ROOF(false),
     /** The ceiling of a room under a roof leaves slits over the walls that stop under it. */

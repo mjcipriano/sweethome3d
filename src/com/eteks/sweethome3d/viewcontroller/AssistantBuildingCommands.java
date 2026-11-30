@@ -1678,6 +1678,7 @@ class AssistantBuildingCommands {
     // The rooms that each roof comes into, where it's cut
     final java.util.Map<Selectable, List<Selectable>> roofRooms = new java.util.LinkedHashMap<Selectable, List<Selectable>>();
     final List<Selectable> rebuiltRoofs = new ArrayList<Selectable>();
+    final List<Selectable> seamedRoofs = new ArrayList<Selectable>();
     final List<Selectable> rebuiltCeilings = new ArrayList<Selectable>();
     for (Issue issue : issues) {
       switch (issue.getType()) {
@@ -1729,6 +1730,9 @@ class AssistantBuildingCommands {
         case STALE_JOIN :
           addOnce(modifiedItems, issue.getItem());
           addOnce(modifiedItems, issue.getOtherItem());
+          break;
+        case DORMER_SEAM :
+          addOnce(seamedRoofs, issue.getItem());
           break;
         case DOWNSPOUT_OFF_WALL :
           // Built again once the other repairs are done
@@ -1970,6 +1974,27 @@ class AssistantBuildingCommands {
           fixed [0]++;
         }
         notes.addAll(gutterNotes);
+      }
+    }
+    // The roofs whose dormers have open corners are built again as they are
+    for (Selectable roof : seamedRoofs) {
+      if (!deletedItems.contains(roof) && this.home.getFurniture().contains(roof)) {
+        java.util.Map<String, Object> parameters = new java.util.LinkedHashMap<String, Object>();
+        parameters.put("action", "modify_roof");
+        parameters.put("roof", this.executor.getId(roof));
+        parameters.put("rebuild", Boolean.TRUE);
+        List<String> roofNotes = new ArrayList<String>();
+        int [] roofTally = new int [tally.length];
+        this.executor.applySubCommand(new AssistantCommand("modify_roof", parameters), roofTally, roofNotes);
+        int changes = 0;
+        for (int i = 0; i < tally.length; i++) {
+          tally [i] += roofTally [i];
+          changes += roofTally [i];
+        }
+        if (changes > 0) {
+          fixed [0]++;
+        }
+        notes.addAll(roofNotes);
       }
     }
     // The roofs that come into a room are cut along the walls of that room, their shape kept
