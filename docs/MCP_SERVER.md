@@ -329,6 +329,7 @@ when you walk through the home in 3D. Each one names its items by id.
 | `dormer_seam` | warning | The front wall and a side wall of a dormer don't meet at their corner in the model of a roof built by an earlier version: the outside shows through a slit as high as these walls. The corners where walls of the home cut the roof aren't looked at | Yes: builds the roof again as it is (as `modify_roof` with `"rebuild":true`) |
 | `roof_seam` | warning | A roof built by `add_roof` has a dormer whose roof is thinner than its own, and its model was built by a version that didn't join their undersides along the valleys where their tops meet: the sky shows from the rooms under these valleys, through the roof and through the ceilings that follow it. Or a roof cut by walls was built by a version that left its end open along them: above a wall fitted up to its underside, the inside shows through a slot as high as the roof is thick | Yes: builds the roof again as it is, with the ceilings that follow it |
 | `roof_end_open` | warning | An end of a roof built by `add_roof` has no wall of its own (an edge along a taller wall, a gable of a roof built with `"gable_walls":false`, the front of a dormer at a wall that clips the roof, a side where walls cut the roof), and over 20 cm or more the walls under it stop more than 3 cm under its underside, where no other roof passes: the inside shows from outside. The message gives the ends of the open part, its height and the wall under it | Yes: raises the wall under it to the roof (`fit_walls_to_roof` with `"raise_only":true`), or gives the roof its gable walls when no wall stands there |
+| `wall_seam` | warning | Two straight walls of different levels stand in line, less than a centimeter beside each other's line, and one stops 0.05 to 2.5 cm before the other one starts, where both rise over 30 cm or more: a line shows between them, as between a wall two stories high and the wall of the level above that goes on from it. The walls of one level are joined by `wall_gap` | Yes: lengthens the shorter wall up to the end of the other one |
 | `roof_pieces` | info | Roofs are pieces of furniture with the tag `roof` and "roof" in their name, not built by `add_roof` nor `auto_roof`: the gaps between such a piece, the walls and the panels of its gables aren't measured | No: `adopt_roof` with the pieces of a roof replaces them by a roof that the checks measure |
 | `ceiling_seam` | warning | Two rooms of a level whose ceilings are at the same height have sides that run along each other 0.1 to 4 cm apart over 30 cm or more, with no wall between them: a line shows between their ceilings and between their floors, as in an open space drawn as several rooms | Yes: moves the shorter side onto the other one. The rooms keep their names and stay two rooms |
 | `ceiling_through_wall` | warning | The outline of a room passes a wall of its level by 1 to 30 cm, over 30 cm or more, into a room whose ceiling is at another height: its ceiling shows as an edge there | Yes: brings the outline back to the middle of the wall |
@@ -480,7 +481,12 @@ the roof isn't seen from, and the answer counts these places. The home is seen
 from above, from above its four corners and from its four sides. At `normal`
 and `high`, each of its eight largest roofs (built by `add_roof` or
 `auto_roof`, or tagged `roof`) is also seen from above each of its four sides,
-close enough to see a slot between it and a wall. Nothing is drawn: for a grid of pixels of each view, the
+close enough to see a slot between it and a wall. Each end of a roof built by
+`add_roof` that has no wall of its own (an edge along a taller wall, a gable
+without gable walls, a side where walls cut it) is also seen from above and
+from close, 55 degrees down, in as many views as its length takes and 40 at
+most: what `roof_end_open` measures shows there as a floor or as the side of
+a wall indoors. Nothing is drawn: for a grid of pixels of each view, the
 sweep asks the OpenGL renderer which item a picture would show there, as
 `identify` does. It reports:
 

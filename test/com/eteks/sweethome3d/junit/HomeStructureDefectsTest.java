@@ -430,6 +430,37 @@ public class HomeStructureDefectsTest {
   }
 
   /**
+   * A wall two stories high and the wall of the level above that goes on from it, a hair apart, leave a line between them.
+   */
+  @Test
+  public void testWallSeamsBetweenLevels() {
+    Wall tall = addWall(9000, 0, 9300, 0, 540);
+    Wall upper = addWall(9300.4f, 0.2f, 9500, 0.2f, 244);
+    upper.setLevel(this.upstairs);
+    String check = run("{\"action\":\"check_home\"}");
+    assertTrue(check, check.contains("[wall_seam] "));
+    assertTrue(check, check.contains(", walls of two levels in line, end 0.4 cm apart at (9300, 0), where both rise from 286 to 530 cm"));
+    String fix = run("{\"action\":\"fix_home\",\"types\":[\"wall_seam\"]}");
+    assertTrue(fix, fix.contains("Lengthened " + com.eteks.sweethome3d.viewcontroller.HomeItemIds.getId(upper) + " up to the end of "
+        + com.eteks.sweethome3d.viewcontroller.HomeItemIds.getId(tall)));
+    assertEquals(9300f, upper.getXStart(), 0.001f);
+    assertEquals(0f, upper.getYStart(), 0.001f);
+    assertEquals(9300f, tall.getXEnd(), 0.001f);
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[wall_seam]"));
+    this.homeController.undo();
+    assertEquals(9300.4f, upper.getXStart(), 0.001f);
+    // Not between walls that don't rise side by side, nor farther apart, nor at an angle
+    tall.setHeight(274f);
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[wall_seam]"));
+    tall.setHeight(540f);
+    upper.setXStart(9310);
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[wall_seam]"));
+    upper.setXStart(9300.4f);
+    upper.setYEnd(60);
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[wall_seam]"));
+  }
+
+  /**
    * Two rooms drawn a hair apart, with no wall between them, leave a line between their ceilings.
    */
   @Test

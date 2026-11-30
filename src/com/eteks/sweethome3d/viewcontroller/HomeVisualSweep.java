@@ -61,6 +61,8 @@ final class HomeVisualSweep {
   private static final int   ABOVE_VIEWS = 5;
   /** The largest count of roofs looked at from above their sides. */
   private static final int   MAX_ROOFS = 8;
+  /** The largest count of views of the ends of roofs that have no wall of their own. */
+  private static final int   MAX_END_VIEWS = 40;
 
   /** A room is seen from places this far from its sides at least. */
   private static final float PLACE_MARGIN = 35;
@@ -613,6 +615,39 @@ final class HomeVisualSweep {
             exteriorNames.add("from above " + roofSideNames [side] + " of the roof "
                 + HomeDefects.name(HomeItemIds.getId(piece), piece.getName()));
             roofViews.add(Integer.valueOf(exteriorNames.size()));
+          }
+        }
+        // Each end of a roof that has no wall of its own, from above and from close: the walls of the home close it
+        int endViews = 0;
+        for (HomeRoofs.Roof roof : roofs) {
+          for (double [] end : roof.model.getOpenEnds()) {
+            double length = Math.hypot(end [2] - end [0], end [3] - end [1]);
+            // As many views as it takes to see the whole end: a view shows about 0.75 times its distance of it
+            double middleUnderside = roof.elevation + roof.model.getGeometry().getCeilingHeight(
+                (end [0] + end [2]) / 2 + end [4] * 0.5, (end [1] + end [3]) / 2 + end [5] * 0.5);
+            double range = (top + 150 - (Double.isNaN(middleUnderside) ? roof.elevation + roof.model.getEaveHeight() : middleUnderside))
+                / Math.sin(Math.toRadians(55));
+            int parts = (int)Math.max(1, Math.ceil(length / Math.max(100, 0.75 * range)));
+            for (int part = 0; part < parts && length >= 60 && quality > 0 && endViews < MAX_END_VIEWS && poses.size() < budget; part++) {
+              double x = end [0] + (end [2] - end [0]) * (part + 0.5) / parts;
+              double y = end [1] + (end [3] - end [1]) * (part + 0.5) / parts;
+              double underside = roof.elevation + roof.model.getGeometry().getCeilingHeight(x + end [4] * 0.5, y + end [5] * 0.5);
+              if (Double.isNaN(underside)) {
+                continue;
+              }
+              // From above everything, 55 degrees down toward the end, on the side where the roof stops
+              double height = top + 150 - underside;
+              double distance = height / Math.tan(Math.toRadians(55));
+              float cameraX = (float)(x - end [4] * distance);
+              float cameraY = (float)(y - end [5] * distance);
+              float yaw = (float)Math.atan2(-(x - cameraX), y - cameraY);
+              poses.add(new HomeViewpoints.Pose(cameraX, cameraY, top + 150, yaw, (float)Math.toRadians(55), (float)Math.toRadians(50), true));
+              poseRooms.add(null);
+              exteriorNames.add("from above the end of the roof " + HomeDefects.name(HomeItemIds.getId(roof.piece), roof.piece.getName())
+                  + " at (" + Math.round(x) + ", " + Math.round(y) + ")");
+              roofViews.add(Integer.valueOf(exteriorNames.size()));
+              endViews++;
+            }
           }
         }
       }

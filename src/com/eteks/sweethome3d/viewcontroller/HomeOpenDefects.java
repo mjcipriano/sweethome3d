@@ -83,6 +83,7 @@ final class HomeOpenDefects {
     checkRoomOverlaps(home, rooms, issues, counts);
     checkCeilingsThroughWalls(home, walls, rooms, issues, counts);
     checkCeilingSeams(home, walls, rooms, issues, counts);
+    checkWallSeams(home, walls, issues, counts);
     Map<Level, LevelPlan> plans = new HashMap<Level, LevelPlan>();
     checkWallJogs(home, walls, finishedRooms, plans, issues, counts);
     checkWallCavities(home, walls, rooms, finishedRooms, plans, issues, counts);
@@ -541,6 +542,87 @@ final class HomeOpenDefects {
       }
     }
     return Math.abs(surface) / 2;
+  }
+
+  /** Walls in line that end farther apart than this aren't meant to meet. */
+  private static final float MAX_WALL_SEAM = 2.5f;
+
+  /**
+   * Returns the ends of two walls in line that face each other a hair apart, as {x and y of the end of
+   * <code>wall</code>, x and y of the end of <code>other</code>, 0 or 1 for the start or the end of
+   * <code>wall</code>}, or <code>null</code>: both walls are straight, run in the same direction less than
+   * a centimeter beside each other's line, and one stops from 0.05 to 2.5 cm before the other one starts.
+   */
+  static double [] getWallSeam(Wall wall, Wall other) {
+    if (wall.getLength() < 10 || other.getLength() < 10
+        || wall.getArcExtent() != null && wall.getArcExtent().floatValue() != 0
+        || other.getArcExtent() != null && other.getArcExtent().floatValue() != 0) {
+      return null;
+    }
+    double ux = (wall.getXEnd() - wall.getXStart()) / wall.getLength();
+    double uy = (wall.getYEnd() - wall.getYStart()) / wall.getLength();
+    double vx = (other.getXEnd() - other.getXStart()) / other.getLength();
+    double vy = (other.getYEnd() - other.getYStart()) / other.getLength();
+    if (Math.abs(ux * vy - uy * vx) > 0.02) {
+      return null;
+    }
+    for (int end = 0; end < 2; end++) {
+      double ex = end == 0 ? wall.getXStart() : wall.getXEnd();
+      double ey = end == 0 ? wall.getYStart() : wall.getYEnd();
+      // Away from the wall, beyond that end
+      double outward = end == 0 ? -1 : 1;
+      for (int otherEnd = 0; otherEnd < 2; otherEnd++) {
+        double fx = otherEnd == 0 ? other.getXStart() : other.getXEnd();
+        double fy = otherEnd == 0 ? other.getYStart() : other.getYEnd();
+        double along = ((fx - ex) * ux + (fy - ey) * uy) * outward;
+        double lateral = Math.abs((fx - ex) * -uy + (fy - ey) * ux);
+        // The other wall goes on from there, away from this one
+        double otherAway = (otherEnd == 0 ? 1 : -1) * (ux * vx + uy * vy) * outward;
+        if (along >= 0.05 && along <= MAX_WALL_SEAM && lateral <= 1 && otherAway > 0) {
+          return new double [] {ex, ey, fx, fy, end};
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Reports the walls of different levels that stand in line side by side and end a hair apart: the walls
+   * of a level are joined by the check of their ends, but a wall two stories high and the wall of the level
+   * above that goes on from it aren't, and a line shows between them where both rise.
+   */
+  private static void checkWallSeams(Home home, List<Wall> walls, List<Issue> issues, int [] counts) {
+    for (int i = 0; i < walls.size(); i++) {
+      Wall wall = walls.get(i);
+      if (!home.getWalls().contains(wall) || !isViewable(wall.getLevel())) {
+        continue;
+      }
+      float base = HomeDefects.getElevation(wall.getLevel());
+      float top = base + Math.max(HomeDefects.getWallHeight(home, wall, 0), HomeDefects.getWallHeight(home, wall, 1));
+      for (int j = i + 1; j < walls.size(); j++) {
+        Wall other = walls.get(j);
+        if (other.getLevel() == wall.getLevel() || !home.getWalls().contains(other) || !isViewable(other.getLevel())) {
+          continue;
+        }
+        float otherBase = HomeDefects.getElevation(other.getLevel());
+        float otherTop = otherBase + Math.max(HomeDefects.getWallHeight(home, other, 0), HomeDefects.getWallHeight(home, other, 1));
+        // Side by side over 30 cm of their height at least
+        if (Math.min(top, otherTop) - Math.max(base, otherBase) < 30) {
+          continue;
+        }
+        double [] seam = getWallSeam(wall, other);
+        if (seam != null) {
+          // The shorter wall is the one to lengthen
+          boolean moveOther = other.getLength() <= wall.getLength();
+          HomeDiagnostics.add(issues, counts, new Issue(Type.WALL_SEAM, wallId(wall, walls) + " and " + wallId(other, walls)
+              + ", walls of two levels in line, end " + HomeDefects.format(Math.max(0.1, Math.round(Math.hypot(seam [2] - seam [0], seam [3] - seam [1]) * 10) / 10.))
+              + " cm apart at (" + Math.round(seam [0]) + ", " + Math.round(seam [1]) + "), where both rise from "
+              + Math.round(Math.max(base, otherBase)) + " to " + Math.round(Math.min(top, otherTop))
+              + " cm: a line shows between them. Give them the same end (modify_wall with \"x1\", \"y1\" or \"x2\", \"y2\", or fix_home)",
+              moveOther ? other : wall, moveOther ? wall : other));
+        }
+      }
+    }
   }
 
   /** Sides of rooms closer than this meet. */
