@@ -134,6 +134,14 @@ public class HomeDiagnostics {
     DORMER_SEAM(true),
     /** The undersides of a roof and of its dormers, built by an earlier version, leave a slit along their valleys. */
     ROOF_SEAM(true),
+    /** A part of a side of a room indoors that nothing closes down to its floor. */
+    ROOM_OPEN_SIDE(false),
+    /** Two rooms of a level whose floors show are drawn one over the other. */
+    ROOMS_OVERLAP(false),
+    /** Two walls in the same direction end side by side without meeting. */
+    WALL_JOG_OPEN(false),
+    /** The gap between two walls that run side by side is open on a room at the end of one of them. */
+    WALL_CAVITY_OPEN(false),
     /** A finish of a wall side stops above or under the line where a lower roof meets the wall. */
     FINISH_BAND_CROSSES_ROOF(false),
     /** The ceiling of a room under a roof leaves slits over the walls that stop under it. */
@@ -310,6 +318,7 @@ public class HomeDiagnostics {
     HomeCeilingGaps.check(home, furniture, walls, rooms, issues, counts);
     HomeVisibleDefects.check(home, furniture, walls, rooms, issues, counts);
     HomeStructureDefects.check(home, furniture, walls, rooms, issues, counts);
+    HomeOpenDefects.check(home, furniture, walls, rooms, issues, counts);
     AssistantCutOutCommands.check(home, furniture, rooms, issues, counts);
     return issues;
   }
