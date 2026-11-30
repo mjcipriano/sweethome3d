@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.42.1](https://github.com/mjcipriano/sweethome3d/compare/v7.42.0...v7.42.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* mouse look after full screen, smoother pointer capture, screenshots copied to the clipboard ([2e427e8](https://github.com/mjcipriano/sweethome3d/commit/2e427e84c5c33207cb58e4a7e8598e3390da8c8c))
+* mouse look after the 3D view was full screen, smoother pointer capture, screenshots copied to the clipboard ([1de4931](https://github.com/mjcipriano/sweethome3d/commit/1de493194a6831a53bb99324f412591ea4d54990))
+
 ## [7.42.0](https://github.com/mjcipriano/sweethome3d/compare/v7.41.0...v7.42.0) (2026-11-30)
 
 
