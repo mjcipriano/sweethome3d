@@ -54,11 +54,14 @@ final class HomeVisualSweep {
    */
   private static final int [][] QUALITIES = {
       {8, 6, 2, 64, 48, 8, 1},
-      {16, 12, 2, 96, 72, 12, 1},
-      {32, 24, 4, 160, 120, 20, 5}};
+      {16, 12, 2, 96, 72, 12, 5},
+      {40, 30, 3, 160, 120, 20, 5}};
   private static final String [] QUALITY_NAMES = {"fast", "normal", "high"};
   /** The count of pictures drawn from above the home, before the ones from its sides. */
   private static final int   ABOVE_VIEWS = 5;
+
+  /** A room is seen from places this far from its sides at least. */
+  private static final float PLACE_MARGIN = 35;
 
   private static final int   DEFAULT_BUDGET = 1500;
   private static final int   MAX_BUDGET = 6000;
@@ -90,11 +93,14 @@ final class HomeVisualSweep {
         || HomeItemTags.hasTag(piece, "roof");
   }
 
-  private static List<int []> getGrid(int width, int height, int columns, int rows) {
+  private static List<int []> getGrid(int width, int height, int columns, int rows, boolean staggered) {
     List<int []> pixels = new ArrayList<int []>();
     for (int row = 0; row < rows; row++) {
       for (int column = 0; column < columns; column++) {
-        pixels.add(new int [] {(int)((column + 0.5f) * width / columns), (int)((row + 0.5f) * height / rows)});
+        // Each row starts a little farther than the one above: a thin slot that runs up a picture between
+        // two columns of a square grid crosses the pixels of some rows of this one
+        double shift = staggered ? row * 0.6180339887 % 1 : 0.5;
+        pixels.add(new int [] {Math.min(width - 1, (int)((column + shift) * width / columns)), (int)((row + 0.5f) * height / rows)});
       }
     }
     return pixels;
@@ -170,6 +176,95 @@ final class HomeVisualSweep {
   }
 
   /**
+   * Returns the direction of the look at a pixel of a picture taken from a place: x and y of the plan, and
+   * the elevation. The yaw 0 looks down the plan, a positive pitch looks down, and the field of view is the
+   * one of the width of the picture.
+   */
+  static double [] getDirection(HomeViewpoints.Pose pose, int x, int y, int width, int height) {
+    double yaw = pose.getYaw();
+    double pitch = pose.getPitch();
+    double [] forward = {-Math.sin(yaw), Math.cos(yaw)};
+    double [] right = {-Math.cos(yaw), -Math.sin(yaw)};
+    double tangent = Math.tan(pose.getFieldOfView() / 2);
+    double across = (2 * (x + 0.5) / width - 1) * tangent;
+    double up = (1 - 2 * (y + 0.5) / height) * tangent * height / width;
+    double [] direction = {
+        forward [0] * Math.cos(pitch) + right [0] * across + forward [0] * Math.sin(pitch) * up,
+        forward [1] * Math.cos(pitch) + right [1] * across + forward [1] * Math.sin(pitch) * up,
+        -Math.sin(pitch) + Math.cos(pitch) * up};
+    double length = Math.sqrt(direction [0] * direction [0] + direction [1] * direction [1] + direction [2] * direction [2]);
+    return new double [] {direction [0] / length, direction [1] / length, direction [2] / length};
+  }
+
+  /**
+   * Returns <code>true</code> if a look goes through a door or a window, open or with panes, within
+   * <code>distance</code> cm: what shows beyond is seen as from any room.
+   * @param eye       x, y and elevation of the eye
+   * @param direction a vector of length 1
+   */
+  static boolean isThroughOpening(Home home, double [] eye, double [] direction, double distance) {
+    for (HomePieceOfFurniture piece : home.getFurniture()) {
+      if (!piece.isDoorOrWindow() || !piece.isVisible() || piece.getLevel() != null && !piece.getLevel().isViewable()) {
+        continue;
+      }
+      double centerX = piece.getX() - eye [0];
+      double centerY = piece.getY() - eye [1];
+      double bottom = piece.getGroundElevation() - eye [2];
+      double centerZ = bottom + piece.getHeight() / 2.;
+      if (piece.getPitch() != 0 || piece.getRoll() != 0) {
+        // A window in a slope: within the sphere around it
+        double along = centerX * direction [0] + centerY * direction [1] + centerZ * direction [2];
+        double radius = Math.max(piece.getWidth(), Math.max(piece.getDepth(), piece.getHeight())) / 2. + OPENING_MARGIN;
+        if (along > 0 && along < distance + radius
+            && centerX * centerX + centerY * centerY + centerZ * centerZ - along * along <= radius * radius) {
+          return true;
+        }
+        continue;
+      }
+      // Upright: through the rectangle of its width and its height, at any point of its depth
+      double cos = Math.cos(piece.getAngle());
+      double sin = Math.sin(piece.getAngle());
+      double facing = -sin * direction [0] + cos * direction [1];
+      if (Math.abs(facing) < 1E-6) {
+        continue;
+      }
+      for (int side = -1; side <= 1; side++) {
+        double offset = side * piece.getDepth() / 2.;
+        double t = (-sin * (centerX - sin * offset) + cos * (centerY + cos * offset)) / facing;
+        if (t <= 0 || t > distance) {
+          continue;
+        }
+        double across = cos * (direction [0] * t - centerX) + sin * (direction [1] * t - centerY);
+        double height = direction [2] * t - bottom;
+        if (Math.abs(across) <= piece.getWidth() / 2. + OPENING_MARGIN && height >= -OPENING_MARGIN
+            && height <= piece.getHeight() + OPENING_MARGIN) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** How far around a door or a window a look still goes through it: its frame is in the wall. */
+  private static final double OPENING_MARGIN = 4;
+
+  /**
+   * Returns the point where a look leaves a room, by its sides, its floor or its ceiling: x, y and elevation.
+   */
+  private static float [] getExit(Room room, double [] eye, double [] direction, double floor, double ceiling) {
+    double [] point = eye.clone();
+    for (int step = 0; step < 600; step++) {
+      point [0] += direction [0] * 5;
+      point [1] += direction [1] * 5;
+      point [2] += direction [2] * 5;
+      if (point [2] > ceiling || point [2] < floor || !room.containsPoint((float)point [0], (float)point [1], 0)) {
+        break;
+      }
+    }
+    return new float [] {(float)point [0], (float)point [1], (float)point [2]};
+  }
+
+  /**
    * Returns the elevation of the eyes of who stands in a room: 160 cm above its floor, or 40 cm under a lower ceiling.
    */
   private static float getEyeElevation(Home home, Room room) {
@@ -237,7 +332,7 @@ final class HomeVisualSweep {
       }
       rooms.add(room);
     }
-    List<int []> grid = getGrid(WIDTH, HEIGHT, columns, rows);
+    List<int []> grid = getGrid(WIDTH, HEIGHT, columns, rows, quality > 0);
     // The places the home is seen from: six for each room, then five above the home
     List<HomeViewpoints.Pose> poses = new ArrayList<HomeViewpoints.Pose>();
     List<Room> poseRooms = new ArrayList<Room>();
@@ -261,7 +356,13 @@ final class HomeVisualSweep {
         for (int corner = 0; corner < 4 && places.size() < placesPerRoom; corner++) {
           float x = (float)(box.getMinX() + box.getWidth() * (corner % 2 == 0 ? 0.25 : 0.75));
           float y = (float)(box.getMinY() + box.getHeight() * (corner < 2 ? 0.25 : 0.75));
-          if (room.containsPoint(x, y, 0) && Math.hypot(x - place [0], y - place [1]) >= 80) {
+          // Not in a wall along a side of the room, from where everything around would show
+          boolean inside = room.containsPoint(x, y, 0);
+          for (int around = 0; around < 8 && inside; around++) {
+            inside = room.containsPoint(x + (float)Math.cos(around * Math.PI / 4) * PLACE_MARGIN,
+                y + (float)Math.sin(around * Math.PI / 4) * PLACE_MARGIN, 0);
+          }
+          if (inside && Math.hypot(x - place [0], y - place [1]) >= 80) {
             places.add(new float [] {x, y});
           }
         }
@@ -337,7 +438,7 @@ final class HomeVisualSweep {
     }
     // Every picture from one scene if the provider can, otherwise one by one
     // The pictures from outside are looked at closely: a strip of wall between two roofs is a few pixels wide
-    List<int []> exteriorGrid = getGrid(WIDTH, HEIGHT, exteriorColumns, exteriorRows);
+    List<int []> exteriorGrid = getGrid(WIDTH, HEIGHT, exteriorColumns, exteriorRows, false);
     int roomPoses = poses.size() - exteriorNames.size();
     List<List<int []>> posePixels = new ArrayList<List<int []>>();
     for (int i = 0; i < poses.size(); i++) {
@@ -362,6 +463,42 @@ final class HomeVisualSweep {
     Map<String, Finding> findings = new LinkedHashMap<String, Finding>();
     Map<Wall, Room []> facedRooms = new java.util.HashMap<Wall, Room []>();
     int exteriorIndex = 0;
+    // What the rooms indoors and their walls cover, at any level
+    java.awt.geom.Area indoors = new java.awt.geom.Area();
+    for (Room indoorRoom : home.getRooms()) {
+      if (indoorIds.contains(HomeItemIds.getId(indoorRoom))) {
+        indoors.add(new java.awt.geom.Area(new java.awt.BasicStroke(60).createStrokedShape(HomeDefects.getArea(indoorRoom.getPoints()))));
+        indoors.add(HomeDefects.getArea(indoorRoom.getPoints()));
+      }
+    }
+    // The direction of the look at a pixel is computed from the place of the view: checked against what was identified
+    int measured = 0;
+    int agreeing = 0;
+    for (int i = 0; i < roomPoses; i++) {
+      HomeViewpoints.Pose pose = poses.get(i);
+      List<HomeMCPHandler.IdentifiedItem> items = views.get(i);
+      for (int k = 0; k < items.size(); k += 7) {
+        float [] point = items.get(k).getPoint();
+        if (point != null) {
+          double [] direction = getDirection(pose, grid.get(k) [0], grid.get(k) [1], WIDTH, HEIGHT);
+          double dx = point [0] - pose.getX();
+          double dy = point [1] - pose.getY();
+          double dz = point [2] - pose.getZ();
+          double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
+          if (length > 20) {
+            measured++;
+            if ((dx * direction [0] + dy * direction [1] + dz * direction [2]) / length > 0.9994) {
+              // Less than 2 degrees apart
+              agreeing++;
+            }
+          }
+        }
+      }
+    }
+    boolean cameraKnown = measured >= 10 && agreeing >= measured * 0.9;
+    if (Boolean.getBoolean("com.eteks.sweethome3d.viewsTiming")) {
+      System.err.println("Visual sweep: " + agreeing + " of " + measured + " looks agree with the pixels identified");
+    }
     for (int i = 0; i < poses.size(); i++) {
       Room room = poseRooms.get(i);
       List<HomeMCPHandler.IdentifiedItem> items = views.get(i);
@@ -406,6 +543,36 @@ final class HomeVisualSweep {
       String roomId = HomeItemIds.getId(room);
       String prefix = label(home, room) + (level != null ? " (" + level.getName() + ")" : "") + ", " + VIEW_NAMES [view]
           + posePlaces.get(i) + ": ";
+      // What is outside and shows where no door nor window opens: the sky, the ground, a plant, a fence
+      HomeViewpoints.Pose pose = poses.get(i);
+      double [] eyePoint = {pose.getX(), pose.getY(), pose.getZ()};
+      for (int k = 0; k < items.size() && cameraKnown; k++) {
+        HomeMCPHandler.IdentifiedItem identified = items.get(k);
+        Object item = identified.getItem();
+        float [] point = identified.getPoint();
+        String shown = null;
+        double distance = 100000;
+        if (item == null || point == null) {
+          shown = "the sky or the background";
+        } else if (item instanceof HomePieceOfFurniture) {
+          HomePieceOfFurniture piece = (HomePieceOfFurniture)item;
+          boolean outdoorPiece = HomeTerrain.isTerrain(piece) || piece.getProperty(AssistantPlantCommands.PLANT_PROPERTY) != null
+              || piece.getProperty(AssistantFenceCommands.FENCE_PROPERTY) != null;
+          if (outdoorPiece && !indoors.contains(point [0], point [1])) {
+            shown = (HomeTerrain.isTerrain(piece) ? "the ground " : "") + HomeDefects.name(HomeItemIds.getId(piece), piece.getName());
+            distance = Math.sqrt((point [0] - eyePoint [0]) * (point [0] - eyePoint [0])
+                + (point [1] - eyePoint [1]) * (point [1] - eyePoint [1]) + (point [2] - eyePoint [2]) * (point [2] - eyePoint [2]));
+          }
+        }
+        if (shown != null) {
+          int [] pixel = grid.get(k);
+          double [] direction = getDirection(pose, pixel [0], pixel [1], WIDTH, HEIGHT);
+          if (!isThroughOpening(home, eyePoint, direction, distance)) {
+            add(findings, prefix + "outside", prefix + shown + " shows where no door nor window opens: the look leaves the room there",
+                getExit(room, eyePoint, direction, floor, ceiling), grid.size());
+          }
+        }
+      }
       for (HomeMCPHandler.IdentifiedItem identified : items) {
         Object item = identified.getItem();
         float [] point = identified.getPoint();
@@ -489,7 +656,7 @@ final class HomeVisualSweep {
     }
     if (count == 0) {
       text.append("\nNothing shows where it shouldn't: no sky, roof nor floor underside seen from a room with a ceiling, ")
-          .append("no room seen through a floor or from above the home.");
+          .append("nothing of the outside seen where no door nor window opens, no room seen through a floor or from above the home.");
     } else {
       text.append("\n").append(count).append(count == 1 ? " finding" : " findings")
           .append(". A grid of pixels is looked at, so a thin slot may be missed: ")
