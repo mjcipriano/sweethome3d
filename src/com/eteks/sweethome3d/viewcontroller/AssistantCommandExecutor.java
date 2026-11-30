@@ -2925,6 +2925,8 @@ public class AssistantCommandExecutor {
     private HomeTexture texture1, texture2;
     // Walls joined to a wall
     private Wall      wallAtStart, wallAtEnd;
+    // The bands of finish of the sides of a wall
+    private String    leftBands, rightBands;
     private Level     level;
 
     private ItemState(Selectable item) {
@@ -2972,6 +2974,8 @@ public class AssistantCommandExecutor {
         state.texture2 = wall.getRightSideTexture();
         state.wallAtStart = wall.getWallAtStart();
         state.wallAtEnd = wall.getWallAtEnd();
+        state.leftBands = wall.getProperty(WallFinishBands.LEFT_SIDE_PROPERTY);
+        state.rightBands = wall.getProperty(WallFinishBands.RIGHT_SIDE_PROPERTY);
         state.level = wall.getLevel();
       } else if (item instanceof Room) {
         Room room = (Room)item;
@@ -3077,6 +3081,14 @@ public class AssistantCommandExecutor {
         wall.setRightSideColor(this.color2);
         wall.setLeftSideTexture(this.texture1);
         wall.setRightSideTexture(this.texture2);
+        if (this.leftBands == null ? wall.getProperty(WallFinishBands.LEFT_SIDE_PROPERTY) != null
+                : !this.leftBands.equals(wall.getProperty(WallFinishBands.LEFT_SIDE_PROPERTY))) {
+          wall.setProperty(WallFinishBands.LEFT_SIDE_PROPERTY, this.leftBands);
+        }
+        if (this.rightBands == null ? wall.getProperty(WallFinishBands.RIGHT_SIDE_PROPERTY) != null
+                : !this.rightBands.equals(wall.getProperty(WallFinishBands.RIGHT_SIDE_PROPERTY))) {
+          wall.setProperty(WallFinishBands.RIGHT_SIDE_PROPERTY, this.rightBands);
+        }
         wall.setWallAtStart(this.wallAtStart);
         wall.setWallAtEnd(this.wallAtEnd);
         if (wall.getLevel() != this.level) {

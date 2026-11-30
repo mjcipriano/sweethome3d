@@ -289,7 +289,8 @@ class AssistantWallSplitCommands {
     walls.add(wall);
     List<Wall> newWalls = new ArrayList<Wall>();
     for (int i = 1; i < parts.size(); i++) {
-      Wall part = wall.clone();
+      // A wall of its own: a clone would share the identifier of the wall
+      Wall part = (Wall)wall.duplicate();
       part.setProperty(HomeItemIds.ID_PROPERTY, null);
       walls.add(part);
       newWalls.add(part);
@@ -313,6 +314,8 @@ class AssistantWallSplitCommands {
       ends [parts.size() - 1] = new float [] {wall.getXEnd(), wall.getYEnd()};
     }
     final boolean heightGiven = wall.getHeight() != null;
+    final String [] bands = {wall.getProperty(WallFinishBands.LEFT_SIDE_PROPERTY),
+        wall.getProperty(WallFinishBands.RIGHT_SIDE_PROPERTY)};
     final Wall wallAtEnd = wall.getWallAtEnd();
     final float [] oldEnd = {wall.getXEnd(), wall.getYEnd()};
     final boolean endKept = parts.get(parts.size() - 1) [1] >= 1;
@@ -364,6 +367,8 @@ class AssistantWallSplitCommands {
               // A part of the arc of the wall, around the same center
               part.setArcExtent(Float.valueOf((float)(sweep * (parts.get(i) [1] - parts.get(i) [0]))));
             }
+            // A band of finish whose top slopes keeps its line
+            WallFinishBands.setPartBands(part, bands, parts.get(i) [0], parts.get(i) [1]);
           }
           wall.setWallAtEnd(null);
           for (int i = 0; i + 1 < walls.size(); i++) {
@@ -501,7 +506,7 @@ class AssistantWallSplitCommands {
     }
     List<Wall> walls = cut(wall, parts);
     updateOpenings(id, length, walls, parts);
-    tally [1] += walls.size() - 1;
+    tally [3] += walls.size() - 1;
     tally [4]++;
     StringBuilder text = new StringBuilder();
     for (Wall part : walls) {
@@ -662,7 +667,7 @@ class AssistantWallSplitCommands {
       walls = cut(wall, parts);
     }
     updateOpenings(id, length, walls, parts);
-    tally [1] += walls.size() - 1;
+    tally [3] += walls.size() - 1;
     tally [4]++;
     StringBuilder text = new StringBuilder();
     for (Wall part : walls) {

@@ -177,6 +177,71 @@ public class WallFinishBands {
   }
 
   /**
+   * Returns the description of the bands of a side of a wall for the part of that wall between
+   * two places of its length: a band whose top slopes keeps its line across the parts.
+   * @param description the value of the property of the wall, that may be <code>null</code>
+   * @param from the place where the part starts, from 0 at the start of the wall to 1 at its end
+   * @param to   the place where the part ends
+   */
+  @SuppressWarnings("unchecked")
+  static String getPartDescription(String description, double from, double to) {
+    if (description == null || description.length() == 0 || from <= 0 && to >= 1) {
+      return description;
+    }
+    try {
+      Object parsed = JSONParser.parse(description);
+      if (!(parsed instanceof List)) {
+        return description;
+      }
+      List<Object> bands = new ArrayList<Object>();
+      boolean changed = false;
+      for (Object item : (List<?>)parsed) {
+        if (item instanceof Map) {
+          Map<String, Object> band = new LinkedHashMap<String, Object>((Map<String, Object>)item);
+          float top = getNumber(band, "to", Float.NaN);
+          float topAtEnd = getNumber(band, "toAtEnd", top);
+          if (!Float.isNaN(top) && topAtEnd != top) {
+            double partTop = top + (topAtEnd - top) * from;
+            double partTopAtEnd = top + (topAtEnd - top) * to;
+            // Rebuilt in the order "to", "toAtEnd", then the finish
+            Map<String, Object> partBand = new LinkedHashMap<String, Object>();
+            partBand.put("to", Double.valueOf(Math.round(partTop * 100) / 100.));
+            partBand.put("toAtEnd", Double.valueOf(Math.round(partTopAtEnd * 100) / 100.));
+            for (Map.Entry<String, Object> entry : band.entrySet()) {
+              if (!"to".equals(entry.getKey()) && !"toAtEnd".equals(entry.getKey())) {
+                partBand.put(entry.getKey(), entry.getValue());
+              }
+            }
+            band = partBand;
+            changed = true;
+          }
+          bands.add(band);
+        } else {
+          bands.add(item);
+        }
+      }
+      return changed ? AssistantShapeCommands.toJson(bands) : description;
+    } catch (RuntimeException ex) {
+      return description;
+    }
+  }
+
+  /**
+   * Gives to the parts a wall was cut in their share of the bands of its sides.
+   * @param descriptions the bands of the left and of the right side of the wall before it was cut
+   */
+  static void setPartBands(Wall part, String [] descriptions, double from, double to) {
+    for (int side = 0; side < 2; side++) {
+      if (descriptions [side] != null) {
+        String partDescription = getPartDescription(descriptions [side], from, to);
+        if (!partDescription.equals(part.getProperty(getProperty(side == 0)))) {
+          part.setProperty(getProperty(side == 0), partDescription);
+        }
+      }
+    }
+  }
+
+  /**
    * Returns the color written as <code>RRGGBB</code>, or <code>null</code> if it can't be read.
    */
   static Integer parseColor(String text) {

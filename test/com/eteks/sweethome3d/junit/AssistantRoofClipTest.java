@@ -284,6 +284,18 @@ public class AssistantRoofClipTest {
     assertEquals(wallFace, bounds.get(ROOF_COLOR) [3], 0.02f);
     assertEquals("The slopes keep their planes", top, getTop(summary), 0.01);
     assertEquals(-42, bounds.get("all") [0], 0.01f);
+    // The end of the roof is closed at the wall: a wall fitted up to its underside would leave it open
+    assertTrue(hasFaceAtX(roof, wallFace));
+    // A roof built before its ends were closed is reported, and built again by fix_home
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[roof_seam]"));
+    roof.setProperty("assistantRoofBuild", "3");
+    String check = run("{\"action\":\"check_home\"}");
+    assertTrue(check, check.contains("[roof_seam] The roof F1 \"Roof\" was built by a version that left its end open along the walls that cut it"));
+    run("{\"action\":\"fix_home\",\"types\":[\"roof_seam\"]}");
+    assertEquals("4", roof.getProperty("assistantRoofBuild"));
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[roof_seam]"));
+    this.homeController.undo();
+    roof.setProperty("assistantRoofBuild", "4");
     assertTrue(run("{\"action\":\"describe_item\",\"id\":\"F1\"}"), run("{\"action\":\"describe_item\",\"id\":\"F1\"}").contains("clipped by walls in 1 place"));
     // What was cut isn't under the roof anymore
     assertTrue(summary, !summary.contains("above this roof"));
@@ -335,14 +347,14 @@ public class AssistantRoofClipTest {
     assertTrue("Against the wall: " + foot [2] + " to " + foot [5], foot [2] >= -14 && foot [5] <= 0);
     assertTrue("Along the wall: " + foot [0] + " to " + foot [3], foot [0] >= 0 && foot [3] <= 1000);
     // A roof built before that is reported, and built again by fix_home
-    assertEquals("3", roof.getProperty("assistantRoofBuild"));
+    assertEquals("4", roof.getProperty("assistantRoofBuild"));
     assertFalse(run("{\"action\":\"check_home\"}").contains("[downspout_off_wall]"));
     roof.setProperty("assistantRoofBuild", null);
     String check = run("{\"action\":\"check_home\"}");
     assertTrue(check, check.contains("warning [downspout_off_wall] F1 \"Roof\" has downspouts placed at the start of each gutter"));
     assertTrue(check, check.contains("with its overhang of 30 cm"));
     String fix = run("{\"action\":\"fix_home\",\"types\":[\"downspout_off_wall\"]}");
-    assertEquals(fix, "3", roof.getProperty("assistantRoofBuild"));
+    assertEquals(fix, "4", roof.getProperty("assistantRoofBuild"));
     assertFalse(run("{\"action\":\"check_home\"}").contains("[downspout_off_wall]"));
 
     // Along every edge but the east one
@@ -507,5 +519,151 @@ public class AssistantRoofClipTest {
     summary = run("{\"action\":\"modify_roof\",\"roof\":\"F1\",\"pitch\":21}");
     assertFalse(summary, summary.contains("above this roof"));
     assertTrue(summary, summary.contains("Run fit_walls_to_roof again if walls were fitted"));
+  }
+
+  /**
+   * Returns <code>true</code> if a face of the model of a piece, 5 cm high at least, stands in the
+   * plane of the given abscissa.
+   */
+  private static boolean hasFaceAtX(HomePieceOfFurniture piece, float x) throws IOException {
+    InputStream in = piece.getModel().openStream();
+    try {
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      byte [] buffer = new byte [8192];
+      int count;
+      while ((count = in.read(buffer)) != -1) {
+        out.write(buffer, 0, count);
+      }
+      List<float []> vertices = new ArrayList<float []>();
+      for (String line : out.toString("ISO-8859-1").split("\n")) {
+        String [] fields = line.trim().split("\\s+");
+        if (fields [0].equals("v")) {
+          vertices.add(new float [] {Float.parseFloat(fields [1]), Float.parseFloat(fields [2]), Float.parseFloat(fields [3])});
+        } else if (fields [0].equals("f")) {
+          boolean inPlane = true;
+          float minHeight = Float.MAX_VALUE;
+          float maxHeight = -Float.MAX_VALUE;
+          for (int i = 1; i < fields.length; i++) {
+            String index = fields [i].indexOf('/') >= 0 ? fields [i].substring(0, fields [i].indexOf('/')) : fields [i];
+            float [] vertex = vertices.get(Integer.parseInt(index) - 1);
+            inPlane &= Math.abs(vertex [0] - x) < 0.03f;
+            minHeight = Math.min(minHeight, vertex [1]);
+            maxHeight = Math.max(maxHeight, vertex [1]);
+          }
+          if (inPlane && maxHeight - minHeight >= 5) {
+            return true;
+          }
+        }
+      }
+      return false;
+    } finally {
+      in.close();
+    }
+  }
+
+  /**
+   * A wall that runs past a side of a roof cuts only what the other walls and it enclose.
+   */
+  @Test
+  public void testWallPastASideOfRoofClipsOnlyBehindIt() throws Exception {
+    // The two-story wall at the west of the roof, and the wall that leaves it toward the west
+    Wall westWall = addWall(400, 270, 400, 450, 550);
+    Wall sideWall = addWall(100, 270, 410, 270, 550);
+    String roofCommand = "{\"action\":\"add_roof\",\"points\":[[400,100],[800,100],[800,450],[400,450]],"
+        + "\"eave_height\":250,\"pitch\":30,\"overhang\":25";
+    String summary = run(roofCommand + ",\"clip_to_walls\":[\"" + HomeItemIds.getId(westWall) + "\",\""
+        + HomeItemIds.getId(sideWall) + "\"]}");
+    assertTrue(summary, summary.contains("clipped at the face of"));
+    assertFalse(summary, summary.contains("runs past a side"));
+    HomePieceOfFurniture roof = getRoof();
+    List<?> areas = (List<?>)((Map<?, ?>)com.eteks.sweethome3d.viewcontroller.JSONParser.parse(
+        roof.getProperty("assistantRoofSpec"))).get("clip_areas");
+    assertFalse(areas.isEmpty());
+    for (Object area : areas) {
+      for (Object point : (List<?>)area) {
+        // Nothing is cut at the north of the side wall, where the eave runs along the outside
+        assertTrue(String.valueOf(areas), ((Number)((List<?>)point).get(1)).doubleValue() >= 259.9);
+      }
+    }
+    // The west eave is whole at the north of the walls, and stops at the face of the west wall behind them
+    assertEquals(375, getModelBounds(roof).get(ROOF_COLOR) [0], 0.01f);
+
+    // Alone, the side wall doesn't tell which part of the roof is behind it
+    this.homeController.undo();
+    summary = run(roofCommand + ",\"clip_to_walls\":[\"" + HomeItemIds.getId(sideWall) + "\"]}");
+    assertTrue(summary, summary.contains("runs past a side of the roof"));
+    assertTrue(summary, summary.contains("only the wall itself was cut out of the roof"));
+    areas = (List<?>)((Map<?, ?>)com.eteks.sweethome3d.viewcontroller.JSONParser.parse(
+        getRoof().getProperty("assistantRoofSpec"))).get("clip_areas");
+    for (Object area : areas) {
+      for (Object point : (List<?>)area) {
+        double y = ((Number)((List<?>)point).get(1)).doubleValue();
+        assertTrue(String.valueOf(areas), y >= 259.9 && y <= 280.1);
+      }
+    }
+  }
+
+  /**
+   * With "force", the wall of a taller part of the building is raised under a gable that goes above it,
+   * and lowered nowhere.
+   */
+  @Test
+  public void testForcedFitOnlyRaisesTallerWalls() throws Exception {
+    // A hall with a ceiling at 330 cm at the east of a wing whose gable goes above it
+    run("{\"action\":\"add_rectangular_room\",\"name\":\"Hall\",\"x\":1000,\"y\":0,\"width\":400,\"depth\":500,"
+        + "\"thickness\":20,\"height\":330}");
+    Wall westWall = null;
+    for (Wall wall : this.home.getWalls()) {
+      if (Math.abs(wall.getXStart() - wall.getXEnd()) < 1 && Math.abs(wall.getXStart() - 1000) < 15) {
+        westWall = wall;
+      }
+    }
+    assertNotNull(westWall);
+    this.home.getRooms().get(0).setProperty("com.eteks.sweethome3d.ceilingHeight", "330");
+    float wallX = westWall.getXStart();
+    westWall.setProperty("com.eteks.sweethome3d.leftSideFinishBands", "[{\"to\":100,\"toAtEnd\":200,\"color\":\"FFFFFF\"}]");
+    String wallId = HomeItemIds.getId(westWall);
+    run("{\"action\":\"add_roof\",\"points\":[[0,0],[" + (wallX + 5) + ",0],[" + (wallX + 5) + ",500],[0,500]],"
+        + "\"eave_height\":250,\"overhang\":30,\"gable_walls\":false,\"edges\":[{\"type\":\"hip\",\"pitch\":40},"
+        + "{\"type\":\"gable\",\"overhang\":0},{\"type\":\"hip\",\"pitch\":40},{\"type\":\"gable\"}]}");
+    int wallCount = this.home.getWalls().size();
+    String roofId = HomeItemIds.getId(getRoof());
+    String fit = "{\"action\":\"fit_walls_to_roof\",\"roof\":\"" + roofId + "\",\"ids\":[\"" + wallId + "\"]";
+    String summary = run(fit + "}");
+    assertTrue(summary, summary.contains("fit_walls_to_roof left [" + wallId + "] as it is"));
+    assertTrue(summary, summary.contains("\"force\":true raises it where the roof is higher"));
+    assertEquals(wallCount, this.home.getWalls().size());
+
+    summary = run(fit + ",\"force\":true}");
+    assertTrue(summary, summary.contains("only raised where the roof is above them"));
+    assertFalse(summary, summary.contains("lowered"));
+    float lowest = Float.MAX_VALUE;
+    float highest = 0;
+    int parts = 0;
+    java.util.Set<String> objectIds = new java.util.HashSet<String>();
+    for (Wall wall : this.home.getWalls()) {
+      if (Math.abs(wall.getXStart() - wallX) < 0.01f && Math.abs(wall.getXEnd() - wallX) < 0.01f) {
+        parts++;
+        objectIds.add(wall.getId());
+        float heightAtEnd = wall.getHeightAtEnd() != null ? wall.getHeightAtEnd() : wall.getHeight();
+        lowest = Math.min(lowest, Math.min(wall.getHeight(), heightAtEnd));
+        highest = Math.max(highest, Math.max(wall.getHeight(), heightAtEnd));
+        // Each part has its share of the band of finish that slopes along the wall
+        String bands = wall.getProperty("com.eteks.sweethome3d.leftSideFinishBands");
+        assertNotNull(bands);
+        assertFalse(bands, bands.contains("\"to\":100,\"toAtEnd\":200"));
+      }
+    }
+    assertEquals("The ends of the wall, its part under the south slope and the one under the north slope", 4, parts);
+    assertEquals(4, objectIds.size());
+    assertEquals("Nothing of the wall is lower than it was", 330, lowest, 0.01f);
+    assertTrue("The wall goes up under the gable: " + highest, highest > 400);
+
+    // Cut down to the roof when it is asked
+    this.homeController.undo();
+    assertEquals(wallCount, this.home.getWalls().size());
+    summary = run(fit + ",\"force\":true,\"lower\":true}");
+    assertTrue(summary, summary.contains("[" + wallId + "] was lowered"));
+    assertTrue(westWall.getHeight() < 300);
   }
 }

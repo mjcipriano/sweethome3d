@@ -177,6 +177,29 @@ public class AssistantWallSplitTest {
     assertEquals(5, this.home.getWalls().size());
   }
 
+  /**
+   * The parts of a wall are walls of their own, each with its share of the bands of finish that slope.
+   */
+  @Test
+  public void testSplitSharesSlopedBandsAndGivesAnId() {
+    List<Wall> before = new ArrayList<Wall>(this.home.getWalls());
+    this.north.setProperty("com.eteks.sweethome3d.rightSideFinishBands",
+        "[{\"to\":100,\"toAtEnd\":200,\"color\":\"FFFFFF\"},{\"to\":220,\"color\":\"112233\"}]");
+    String answer = run("{\"action\":\"split_wall\",\"id\":\"" + id(this.north) + "\",\"at_distance\":100}");
+    assertTrue(answer, answer.contains("added 1 wall and modified 1 item"));
+    assertTrue(answer, !answer.contains("door/window"));
+    Wall part = getNewWall(before);
+    assertTrue("The parts are two objects", !this.north.getId().equals(part.getId()));
+    assertEquals("[{\"to\":100,\"toAtEnd\":125,\"color\":\"FFFFFF\"},{\"to\":220,\"color\":\"112233\"}]",
+        this.north.getProperty("com.eteks.sweethome3d.rightSideFinishBands"));
+    assertEquals("[{\"to\":125,\"toAtEnd\":200,\"color\":\"FFFFFF\"},{\"to\":220,\"color\":\"112233\"}]",
+        part.getProperty("com.eteks.sweethome3d.rightSideFinishBands"));
+    this.homeController.undo();
+    assertEquals(4, this.home.getWalls().size());
+    assertEquals("[{\"to\":100,\"toAtEnd\":200,\"color\":\"FFFFFF\"},{\"to\":220,\"color\":\"112233\"}]",
+        this.north.getProperty("com.eteks.sweethome3d.rightSideFinishBands"));
+  }
+
   @Test
   public void testSeveralCutsOfSlopedAndRoundWalls() {
     // A top that goes up from 200 to 300 cm over 400 cm

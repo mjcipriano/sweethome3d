@@ -147,7 +147,7 @@ are still applied.
 | `add_wall` | One wall: `x1`,`y1`,`x2`,`y2`, `thickness`, `height` |
 | `modify_room` | Changes rooms: `name`, `points` (one room at a time), `ceiling_visible`, `floor_visible`, `area_visible`, `floor_offset`, `ceiling` and `flat_ceiling_at` (see [ceilings under a roof](#ceilings-under-a-roof)). The room may also be given by `"room":"<name>"` |
 | `modify_wall` | Changes walls: `height`, `height_at_end` (a sloped top; 0 levels it), `thickness`, `arc_extent` in degrees (0 straightens it), `top_color`, `x1`, `y1`, `x2`, `y2` (move its ends; an end moved away from the wall it was joined to isn't joined to it anymore, and the answer says so), `baseboard`, `left_color` / `right_color` / `color`, `left_texture` / `right_texture` / `texture`. When one of its keys can't be applied, nothing is changed; a key it doesn't have is reported with the key or the command to use |
-| `split_wall` | Cuts a wall in parts: `id`, then `at` (a point `[x,y]` or a list of points, each taken at the point of the wall the closest to it) or `at_distance` (cm from its start, a number or a list). Each part keeps the thickness, the colors, the textures, the finishes, the baseboards and the properties of the wall; a sloped top and the arc of a round wall are shared between the parts. The first part keeps the id and the wall joined at the start, the last one the wall joined at the end, and the parts are joined to each other. A door or a window over a cut stops the command, unless `"force":true`. One undo step |
+| `split_wall` | Cuts a wall in parts: `id`, then `at` (a point `[x,y]` or a list of points, each taken at the point of the wall the closest to it) or `at_distance` (cm from its start, a number or a list). Each part keeps the thickness, the colors, the textures, the finishes, the baseboards and the properties of the wall; a sloped top, the bands of finish whose top slopes and the arc of a round wall are shared between the parts. Each new part is a wall of its own, with its id and its object id. The first part keeps the id and the wall joined at the start, the last one the wall joined at the end, and the parts are joined to each other. A door or a window over a cut stops the command, unless `"force":true`. One undo step |
 | `remove_wall_part` | Opens a wall between two points: `id`, `from` and `to` (points), or `from_distance` and `to_distance` (cm from its start). The parts left keep everything of the wall and their joins. A door or a window in the part removed stops the command, unless `"force":true`. `"under":"F28"` in place of the points opens the wall over the width of that door, window or piece, which may be on another level (a foundation wall that runs across a garage door); `margin` widens the opening on both sides. `"height":N` opens the wall up to N cm only and keeps what is above as a header, a piece as `add_header` builds, with the thickness and the color of the wall |
 | `join_walls` | Joins an end of a wall to another wall: `wall`, `end` (`start` or `end`), `to`, `to_end`. Without `to_end`, the end of `to` less than 20 cm away is taken, or `to` itself where the wall ends against its side. The end moves to the end of the other wall, unless `"move":false` |
 
@@ -430,7 +430,13 @@ much as its eaves moved.
 - `clip_to_walls` (ids of walls), `clip_to_rooms` (ids of rooms) and
   `"clip":"taller_walls"` cut the roof where it would enter taller parts of
   the building; `"clip":false` removes the cut. The overhangs of eaves and of
-  gables are cut with the roof. A dormer whose place is clipped is kept, its
+  gables are cut with the roof. A wall of `clip_to_walls` cuts what is behind
+  it, seen from the middle of the roof. A wall that runs past a side of the
+  roof, its middle being beyond the ends of the wall, cuts the part that the
+  other walls and it enclose; when that isn't clear, only the wall itself is
+  cut out of the roof and the answer says so. Where a wall cuts the roof, the
+  roof has no fascia nor gutter, and its end is closed in the color of the
+  roof. A dormer whose place is clipped is kept, its
   front at the face of the wall that clips the roof, without front wall nor
   window there.
 - In `modify_roof`, `edges` whose items all give their `index` changes these
@@ -460,7 +466,11 @@ beside it is left as it is, and the answer names it: a wall that a wall of
 the level above continues, the wall of a room whose ceiling is above the roof
 where the roof doesn't go 60 cm into that room, or a wall under another,
 higher roof. Fitting it would cut a two-story wall down to the one-story roof
-beside it. `"force":true` fits it anyway. The answers of `modify_roof`,
+beside it. `"force":true` raises such a wall where the roof is above it, as
+under a gable that goes above it, and lowers it nowhere: the wall is cut
+where the roof crosses its top. `"lower":true` with `"force":true` cuts it
+down to the roof. The answer names the walls that were lowered. The parts of
+a wall that is cut share its bands of finish whose top slopes. The answers of `modify_roof`,
 `add_dormer`, `modify_dormer` and `remove_dormer` name the walls left above
 the roof by the same rule.
 
