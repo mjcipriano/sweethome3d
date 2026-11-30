@@ -314,6 +314,100 @@ public class HomeMCPPictureToolsTest {
   }
 
   /**
+   * A located screenshot keeps the place it was taken from in its picture and beside it, and the tools give it back.
+   */
+  @Test
+  public void testLocatedScreenshots() throws Exception {
+    // Kept beside the file of the home
+    assertTrue(text("list_screenshots", "{}").contains("This home has no file yet"));
+    this.home.setName(new File(this.folder, "house.sh3d").getPath());
+    assertTrue(text("list_screenshots", "{}").contains("No located screenshot of this home yet"));
+    assertTrue(isError("get_screenshot", "{}"));
+    assertTrue(isError("get_3d_image", "{\"screenshot\":\"latest\"}"));
+
+    // The user looks at the table from the room, and clicks it
+    this.home.setCamera(this.home.getObserverCamera());
+    this.home.getObserverCamera().setX(120);
+    this.home.getObserverCamera().setY(350);
+    this.home.getObserverCamera().setZ(165);
+    this.home.getObserverCamera().setYaw((float)Math.toRadians(200));
+    this.home.getObserverCamera().setPitch((float)Math.toRadians(12));
+    this.home.getObserverCamera().setFieldOfView((float)Math.toRadians(70));
+    HomeMCPHandler.IdentifiedItem center = new HomeMCPHandler.IdentifiedItem(400, 250, this.wall, null, new float [] {210, 5, 130}, 360);
+    HomeMCPHandler.IdentifiedItem clicked = new HomeMCPHandler.IdentifiedItem(520, 300, this.table, "Top", "wood", new float [] {300.4f, 150, 74}, 270);
+    java.util.Date date = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").parse("2026-11-30 10:23:05");
+    Map<String, Object> description = com.eteks.sweethome3d.viewcontroller.HomeScreenshots.describe(this.home, "7.42.0", 800, 500,
+        "Drawn by the OpenGL renderer", center, clicked, new int [] {520, 300}, "the table leg", date);
+    File folder = com.eteks.sweethome3d.viewcontroller.HomeScreenshots.getFolder(this.home);
+    assertEquals(new File(this.folder, "house.sh3d.screenshots"), folder);
+    File picture = com.eteks.sweethome3d.viewcontroller.HomeScreenshots.save(folder, createPNG(800, 500), description);
+    assertEquals("2026-11-30-102305.png", picture.getName());
+    assertTrue(new File(folder, "2026-11-30-102305.json").isFile());
+    // The picture is still one, and tells its place by itself
+    BufferedImage image = ImageIO.read(picture);
+    assertEquals(800, image.getWidth());
+    Map<String, Object> read = com.eteks.sweethome3d.viewcontroller.HomeScreenshots.read(picture);
+    assertEquals("2026-11-30-102305", read.get("id"));
+    assertEquals("house.sh3d", read.get("home"));
+    assertEquals("7.42.0", read.get("application"));
+    Map<String, Object> camera = (Map<String, Object>)read.get("camera");
+    assertEquals("virtual_visitor", camera.get("mode"));
+    assertEquals(120., ((Number)camera.get("x")).doubleValue(), 0.01);
+    assertEquals(165., ((Number)camera.get("z")).doubleValue(), 0.01);
+    assertEquals(200., ((Number)camera.get("yaw")).doubleValue(), 0.01);
+    assertEquals(12., ((Number)camera.get("pitch")).doubleValue(), 0.01);
+    assertEquals(70., ((Number)camera.get("fov")).doubleValue(), 0.01);
+    assertEquals("[210.0, 5.0, 130.0]", String.valueOf(camera.get("look_at")));
+    assertEquals("F2", ((Map<String, Object>)read.get("clicked")).get("id"));
+    assertEquals("Top", ((Map<String, Object>)read.get("clicked")).get("part"));
+    assertEquals("[520, 300]", String.valueOf(((Map<String, Object>)read.get("clicked")).get("pixel")).replace(".0", ""));
+    assertEquals("W1", ((Map<String, Object>)read.get("center")).get("id"));
+    assertEquals("the table leg", read.get("note"));
+    // Another one in the same second gets an id of its own
+    File second = com.eteks.sweethome3d.viewcontroller.HomeScreenshots.save(folder, createPNG(40, 30),
+        com.eteks.sweethome3d.viewcontroller.HomeScreenshots.describe(this.home, null, 40, 30, null, null, null, null, null, date));
+    assertEquals("2026-11-30-102305-2.png", second.getName());
+
+    String list = text("list_screenshots", "{}");
+    assertTrue(list, list.contains("2 located screenshots in "));
+    assertTrue(list, list.contains("- 2026-11-30-102305: 2026-11-30 10:23:05  house.sh3d  x 120 y 350 z 165  yaw 200 pitch 12 fov 70  "
+        + "clicked: F2 Table at (300.4, 150, 74)  note: the table leg"));
+    Map<String, Object> result = call("get_screenshot", "{\"id\":\"2026-11-30-102305\"}");
+    assertFalse(Boolean.TRUE.equals(result.get("isError")));
+    assertEquals("image", ((Map<String, Object>)((List<Object>)result.get("content")).get(0)).get("type"));
+    assertTrue(text(result), text(result).contains("\"clicked\":{\"id\":\"F2\",\"name\":\"Table\",\"part\":\"Top\""));
+    assertTrue(text("get_screenshot", "{}"), text("get_screenshot", "{}").contains("Located screenshot 2026-11-30-102305-2"));
+    assertTrue(isError("get_screenshot", "{\"id\":\"nothing\"}"));
+
+    // The home as it is now from the same place, at the size of the picture
+    this.requests.clear();
+    assertFalse(isError("get_3d_image", "{\"screenshot\":\"2026-11-30-102305\"}"));
+    HomeMCPHandler.Image3DRequest request = this.requests.get(this.requests.size() - 1);
+    assertEquals(800, request.getWidth());
+    assertEquals(500, request.getHeight());
+    assertEquals(120f, request.getPose().getX(), 0.01f);
+    assertEquals(350f, request.getPose().getY(), 0.01f);
+    assertEquals(165f, request.getPose().getZ(), 0.01f);
+    assertEquals(Math.toRadians(200), request.getPose().getYaw(), 0.001);
+    assertEquals(Math.toRadians(12), request.getPose().getPitch(), 0.001);
+    assertEquals(Math.toRadians(70), request.getPose().getFieldOfView(), 0.001);
+    assertTrue(isError("get_3d_image", "{\"screenshot\":\"latest\",\"view\":\"top\"}"));
+
+    // A picture given alone tells where it was taken, with its text or with the file beside it
+    File copy = new File(this.folder, "copy.png");
+    java.nio.file.Files.copy(picture.toPath(), copy.toPath());
+    String described = text("describe_image", "{\"path\":\"" + path("copy.png") + "\"}");
+    assertTrue(described, described.contains("Located screenshot 2026-11-30-102305: "));
+    assertTrue(described, described.contains("\"yaw\":200"));
+    // A program that edits a picture may drop its text
+    ImageIO.write(image, "png", picture);
+    assertEquals("2026-11-30-102305", com.eteks.sweethome3d.viewcontroller.HomeScreenshots.read(picture).get("id"));
+    ImageIO.write(image, "png", copy);
+    assertTrue(text("describe_image", "{\"path\":\"" + path("copy.png") + "\"}").contains("doesn't tell where it was taken"));
+    assertTrue(isError("describe_image", "{\"path\":\"copy.png\"}"));
+  }
+
+  /**
    * The view of a picture becomes the one of the user when asked.
    */
   @Test

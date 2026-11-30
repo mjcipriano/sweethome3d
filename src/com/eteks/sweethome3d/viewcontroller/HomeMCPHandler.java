@@ -1355,6 +1355,7 @@ public class HomeMCPHandler {
         || "get_notes".equals(name) || "update_note".equals(name)
         || "apply_commands".equals(name) || "undo".equals(name) || "redo".equals(name)
         || "save_version".equals(name) || "list_versions".equals(name) || "compare_versions".equals(name)
+        || "list_screenshots".equals(name) || "get_screenshot".equals(name) || "describe_image".equals(name)
         || "restore_version".equals(name) || "save_home".equals(name) || "list_homes".equals(name)
         || "open_home".equals(name) || "new_home".equals(name) || "switch_home".equals(name)
         || "export_home".equals(name) || "get_history".equals(name) || "get_changes".equals(name)
@@ -1545,6 +1546,9 @@ public class HomeMCPHandler {
         + "without the garden around it. Default: the whole home"));
     image3DProperties.put("point_of_view", property("string",
         "Instead of view: the name of a point of view stored in the home (see get_3d_info)"));
+    image3DProperties.put("screenshot", property("string",
+        "Instead of view: the id of a located screenshot (see list_screenshots), or latest: the home as it is now, seen from "
+        + "where the user took that picture, at its size"));
     image3DProperties.put("camera", property("object",
         "Instead of view: a camera for this picture only, in centimeters: {\"x\":N,\"y\":N,\"height\":N,"
         + "\"look_at_x\":N,\"look_at_y\":N,\"look_at_height\":N}; heights are above the floor of the level, "
@@ -1822,6 +1826,23 @@ public class HomeMCPHandler {
         schema(versionProperties), false));
     tools.add(tool("list_versions", "List versions", "Lists the versions saved for this home, the most recent first.",
         schema(null), true));
+    tools.add(tool("list_screenshots", "List located screenshots", "Lists the located screenshots of this home, the most recent "
+        + "first: the pictures of the 3D view that the user took with 3D view > Take located screenshot or with Screenshot here "
+        + "in the menu of a right click, each kept with its camera (x, y, z, yaw, pitch, fov, level) and what is drawn at its "
+        + "center and at the place clicked. Use it when the user says they took a screenshot of something to look at.",
+        schema(null), true));
+    Map<String, Object> screenshotProperties = new LinkedHashMap<String, Object>();
+    screenshotProperties.put("id", property("string", "The id of the screenshot in list_screenshots, or latest (default)"));
+    tools.add(tool("get_screenshot", "Located screenshot", "Returns a located screenshot of this home: its picture and its "
+        + "description (camera, level, the item and the point at its center and at the place the user clicked). "
+        + "get_3d_image with \"screenshot\":\"<id>\" draws the home as it is now from the same place, to compare.",
+        schema(screenshotProperties), true));
+    Map<String, Object> describeImageProperties = new LinkedHashMap<String, Object>();
+    describeImageProperties.put("path", property("string", "The absolute path of a .png picture, or of the .json file beside it"));
+    tools.add(tool("describe_image", "Where a picture was taken", "Tells where a located screenshot was taken from the "
+        + "description it carries: a PNG file saved by Take located screenshot keeps its camera and what was under the "
+        + "pointer in the file itself, so a picture the user gives tells its place even out of the folder of the home.",
+        schema(describeImageProperties, "path"), true));
     Map<String, Object> compareProperties = new LinkedHashMap<String, Object>();
     compareProperties.put("version", property("string", "The version: its number in list_versions (1 = the most recent) or a part of its label"));
     compareProperties.put("with", property("string", "Another version to compare it with (default: the home as it is now)"));
@@ -2109,6 +2130,12 @@ public class HomeMCPHandler {
       return toolResult(this.changeJournal.describe(true), false);
     } else if ("list_versions".equals(name)) {
       return toolResult(HomeVersions.describe(this.home), false);
+    } else if ("list_screenshots".equals(name)) {
+      return toolResult(HomeScreenshots.describe(this.home), false);
+    } else if ("get_screenshot".equals(name)) {
+      return getScreenshot(arguments);
+    } else if ("describe_image".equals(name)) {
+      return describeImage(arguments);
     } else if ("compare_versions".equals(name)) {
       return compareVersions(arguments);
     } else if ("list_homes".equals(name)) {
@@ -3539,10 +3566,96 @@ public class HomeMCPHandler {
     }
   }
 
+  /**
+   * Returns the picture and the description of a located screenshot of the home.
+   */
+  @SuppressWarnings("unchecked")
+  private Map<String, Object> getScreenshot(Map<String, Object> arguments) {
+    Map<String, Object> screenshot = HomeScreenshots.get(this.home, string(arguments, "id"));
+    if (screenshot == null) {
+      return toolResult("No located screenshot " + (string(arguments, "id") != null ? string(arguments, "id") : "of this home")
+          + ". " + HomeScreenshots.describe(this.home), true);
+    }
+    java.io.File file = HomeScreenshots.getPictureFile(this.home, screenshot);
+    String text = "Located screenshot " + screenshot.get("id") + ": " + HomeScreenshots.getSummary(screenshot) + "\n"
+        + AssistantShapeCommands.toJson(screenshot) + "\nIts camera is the one of get_3d_image: {\"camera\":{\"x\":N,\"y\":N,"
+        + "\"z\":N,\"yaw\":N,\"pitch\":N,\"fov\":N}}, or {\"screenshot\":\"" + screenshot.get("id") + "\"}.";
+    try {
+      byte [] picture = java.nio.file.Files.readAllBytes(file.toPath());
+      Map<String, Object> result = imageResult(picture);
+      Map<String, Object> content = new LinkedHashMap<String, Object>();
+      content.put("type", "text");
+      content.put("text", text);
+      ((List<Object>)result.get("content")).add(content);
+      return result;
+    } catch (java.io.IOException ex) {
+      return toolResult(text + "\nIts picture " + file + " can't be read: " + ex.getMessage(), false);
+    } catch (RuntimeException ex) {
+      return toolResult(text + "\nIts picture " + file + " can't be read: " + ex, false);
+    }
+  }
+
+  /**
+   * Tells where a picture was taken, from the description a located screenshot carries.
+   */
+  private Map<String, Object> describeImage(Map<String, Object> arguments) {
+    String path = string(arguments, "path");
+    java.io.File file = path != null ? new java.io.File(path) : null;
+    if (file == null || !file.isAbsolute()
+        || !path.toLowerCase(java.util.Locale.ENGLISH).endsWith(".png") && !path.toLowerCase(java.util.Locale.ENGLISH).endsWith(".json")) {
+      return toolResult("\"path\" must be the absolute path of a .png picture or of the .json file beside it.", true);
+    } else if (!file.isFile()) {
+      return toolResult("No file " + path + ".", true);
+    }
+    try {
+      Map<String, Object> screenshot = HomeScreenshots.read(file);
+      if (screenshot == null) {
+        return toolResult("The picture " + path + " doesn't tell where it was taken: it isn't a located screenshot of "
+            + "Sweet Home 3D, or a program that edited it dropped its description and the .json file isn't beside it.", false);
+      }
+      return toolResult("Located screenshot " + screenshot.get("id") + ": " + HomeScreenshots.getSummary(screenshot) + "\n"
+          + AssistantShapeCommands.toJson(screenshot) + "\nget_3d_image draws the home from the same place with {\"camera\":{\"x\":N,"
+          + "\"y\":N,\"z\":N,\"yaw\":N,\"pitch\":N,\"fov\":N}} from its camera.", false);
+    } catch (java.io.IOException ex) {
+      return toolResult("The file " + path + " can't be read: " + ex.getMessage(), true);
+    }
+  }
+
   private Map<String, Object> get3DImage(Map<String, Object> arguments, SunSweep sweep) {
     ImageProvider provider = this.imageProvider;
     if (provider == null) {
       return toolResult("The home can't be rendered in 3D here.", true);
+    }
+    if (string(arguments, "screenshot") != null) {
+      // From where a located screenshot was taken, at its size
+      Map<String, Object> screenshot = HomeScreenshots.get(this.home, string(arguments, "screenshot"));
+      HomeViewpoints.Pose screenshotPose = screenshot != null ? HomeScreenshots.getPose(screenshot) : null;
+      if (screenshotPose == null) {
+        return toolResult("No located screenshot " + string(arguments, "screenshot") + ". " + HomeScreenshots.describe(this.home), true);
+      } else if (arguments.get("camera") != null || arguments.get("point_of_view") != null || arguments.get("photo") != null
+                 || string(arguments, "view") != null) {
+        return toolResult("\"screenshot\" gives the camera of the picture: don't give view, camera, point_of_view nor photo with it.", true);
+      }
+      arguments = new LinkedHashMap<String, Object>(arguments);
+      Map<String, Object> screenshotCamera = new LinkedHashMap<String, Object>();
+      for (String key : new String [] {"x", "y", "z", "yaw", "pitch", "fov"}) {
+        screenshotCamera.put(key, ((Map<?, ?>)screenshot.get("camera")).get(key));
+      }
+      arguments.put("camera", screenshotCamera);
+      if (arguments.get("width") == null && arguments.get("height") == null
+          && screenshot.get("width") instanceof Number && screenshot.get("height") instanceof Number) {
+        // The same shape, in the size of a picture
+        double scale = Math.min(1, Math.min(1600. / ((Number)screenshot.get("width")).doubleValue(),
+            1200. / ((Number)screenshot.get("height")).doubleValue()));
+        arguments.put("width", Double.valueOf(Math.round(((Number)screenshot.get("width")).doubleValue() * scale)));
+        arguments.put("height", Double.valueOf(Math.round(((Number)screenshot.get("height")).doubleValue() * scale)));
+      }
+      if (arguments.get("levels") == null && Boolean.FALSE.equals(screenshot.get("all_levels"))) {
+        arguments.put("levels", "selected");
+        if (arguments.get("level") == null && screenshot.get("level") != null) {
+          arguments.put("level", screenshot.get("level"));
+        }
+      }
     }
     List<String> onlyIds = strings(arguments.get("only_ids"));
     if (arguments.get("only_ids") != null) {

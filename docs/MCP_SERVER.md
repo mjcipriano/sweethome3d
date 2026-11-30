@@ -136,6 +136,7 @@ check its work with a picture.
 | `get_changes` | What you added, deleted or modified by hand since Claude last asked |
 | `get_elevation_image` | A picture of one side of the building drawn square on, with its dimensions ([below](#elevations)) |
 | `save_version`, `list_versions`, `compare_versions`, `restore_version` | Versions of the home ([below](#versions-and-saving)) |
+| `list_screenshots`, `get_screenshot`, `describe_image` | The [located screenshots](VIEW_3D_NAVIGATION.md#located-screenshots) the user took in the 3D view: each picture with its camera and what was under the pointer. `get_screenshot` takes an `id` (or `latest`), `describe_image` the `path` of a `.png` or `.json` file |
 | `save_home` | Saves the home in its file if you allowed it, or writes a copy in a new file |
 | `list_homes`, `open_home`, `new_home`, `switch_home` | The homes open in the application, and which one Claude works on |
 | `new_home` with `"scratch":true`, `close_home` | A scratch home to try things out, which doesn't take the connection over (see [Scratch homes](#scratch-homes)) |
@@ -582,6 +583,7 @@ of the user doesn't move.
 | `view` | `current` (default, the camera of the home), `top`, `south`, `north`, `east`, `west`, `south_east`, `south_west`, `north_east`, `north_west` (the target entirely in sight from that side, south being the bottom of the plan), `inside` (standing in a corner of a room, or in the room of a piece, or in front of a wall) |
 | `target` | With `view`: ids (`R1`, `F3`, `W2`, several separated by commas), `selection`, or `building` (the walls, without the garden). Default: the whole home |
 | `point_of_view` | The name of a point of view stored in the home |
+| `screenshot` | The id of a located screenshot, or `latest`: the home as it is now from where the user took that picture, at its size. Not with `view`, `camera`, `point_of_view` nor `photo` |
 | `camera` | `{"x","y","height","look_at_x","look_at_y","look_at_height"}` in centimeters, heights above the floor of the level; `z` and `look_at_z` give them from the elevation 0 instead. Or `{"x","y","z","yaw","pitch","fov"}`. A key that isn't one of these is reported in the answer |
 | `fov` | Field of view, 20 to 120 degrees (default 63, 85 inside) |
 | `levels` | `all` (default) or `selected`: the selected level and the ones under it, to look into a floor from above |
