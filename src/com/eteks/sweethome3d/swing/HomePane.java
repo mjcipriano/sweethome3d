@@ -1638,6 +1638,14 @@ public class HomePane extends JRootPane implements HomeView {
     preview3DMenu.add(createZoom3DMenuItem(preferences.getLocalizedString(HomePane.class, "zoomIn3D"), 2));
     preview3DMenu.add(createZoom3DMenuItem(preferences.getLocalizedString(HomePane.class, "zoomOut3D"), -2));
     preview3DMenu.add(createZoom3DMenuItem(preferences.getLocalizedString(HomePane.class, "zoomToFit3D"), 0));
+    // The 3D view on the whole screen, and the map of the virtual visit
+    preview3DMenu.addSeparator();
+    JMenuItem fullScreenMenuItem = createVisitMenuItem("fullScreen3D", 0);
+    fullScreenMenuItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F11, 0));
+    preview3DMenu.add(fullScreenMenuItem);
+    preview3DMenu.add(createVisitMenuItem("visitMinimap", 1));
+    preview3DMenu.add(createVisitMenuItem("visitMinimapCorner", 2));
+    preview3DMenu.add(createVisitMenuItem("visitMinimapSize", 3));
     preview3DMenu.addSeparator();
     // A picture of the 3D view kept with the place it was taken from
     JMenuItem locatedScreenshotMenuItem = createLocatedScreenshotMenuItem(
@@ -3061,6 +3069,160 @@ public class HomePane extends JRootPane implements HomeView {
     return button;
   }
 
+  /** The map shown in a corner of the 3D view during a virtual visit. */
+  private VisitMinimap visitMinimap;
+  /** Whether the 3D view fills the screen, whether it was in a window of its own before, and the bounds of that window. */
+  private boolean      fullScreenView3D;
+  private boolean      fullScreenViewWasDetached;
+  private Rectangle    fullScreenViewPreviousBounds;
+
+  /**
+   * Returns a menu item for the virtual visit: the 3D view on the whole screen (0), its map shown or
+   * hidden (1), moved to the other corner (2) or drawn at its next size (3).
+   */
+  private JMenuItem createVisitMenuItem(String key, final int choice) {
+    return new JMenuItem(new AbstractAction(this.preferences.getLocalizedString(HomePane.class, key)) {
+        public void actionPerformed(ActionEvent ev) {
+          if (choice == 0) {
+            setFullScreenView3D(!fullScreenView3D);
+          } else if (visitMinimap != null) {
+            if (choice == 1) {
+              visitMinimap.setOn(!visitMinimap.isOn());
+              if (visitMinimap.isOn() && home.getCamera() != home.getObserverCamera()) {
+                // The map shows where the visitor is: the visit starts
+                controller.getHomeController3D().viewFromObserver();
+              }
+            } else if (choice == 2) {
+              visitMinimap.cycleCorner();
+            } else {
+              visitMinimap.setSize(VisitMinimap.SIZES.get(
+                  (VisitMinimap.SIZES.indexOf(visitMinimap.getSize()) + 1) % VisitMinimap.SIZES.size()));
+            }
+          }
+        }
+      });
+  }
+
+  /**
+   * Returns <code>true</code> if the 3D view fills the screen.
+   */
+  public boolean isFullScreenView3D() {
+    return this.fullScreenView3D;
+  }
+
+  /**
+   * Shows the 3D view on the whole screen of the window of this home, without the frame of a window, or
+   * brings it back where it was: in this window, or in a window of its own. The camera doesn't change.
+   * Escape and F11 leave the full screen.
+   */
+  public void setFullScreenView3D(boolean fullScreen) {
+    final View view = this.controller.getHomeController3D().getView();
+    if (!(view instanceof JComponent) || fullScreen == this.fullScreenView3D) {
+      return;
+    }
+    JComponent component = (JComponent)view;
+    if (fullScreen) {
+      Window mainWindow = SwingUtilities.getWindowAncestor(component);
+      if (mainWindow == null || mainWindow.getGraphicsConfiguration() == null) {
+        return;
+      }
+      Rectangle screenBounds = mainWindow.getGraphicsConfiguration().getBounds();
+      this.fullScreenViewWasDetached = Boolean.parseBoolean(this.home.getProperty(view.getClass().getName() + DETACHED_VIEW_VISUAL_PROPERTY));
+      // From now on, the window of the view doesn't record its place
+      this.fullScreenView3D = true;
+      if (!this.fullScreenViewWasDetached) {
+        detachView(view);
+      }
+      Window window = SwingUtilities.getWindowAncestor(component);
+      if (window == null || window == SwingUtilities.getWindowAncestor(this)) {
+        this.fullScreenView3D = false;
+        return;
+      }
+      this.fullScreenViewPreviousBounds = this.fullScreenViewWasDetached ? window.getBounds() : null;
+      window.dispose();
+      if (window instanceof java.awt.Dialog) {
+        ((java.awt.Dialog)window).setUndecorated(true);
+      } else if (window instanceof Frame) {
+        ((Frame)window).setUndecorated(true);
+      }
+      window.setBounds(screenBounds);
+      window.setVisible(true);
+      if (window instanceof RootPaneContainer) {
+        // Escape and F11 bring the view back
+        JRootPane rootPane = ((RootPaneContainer)window).getRootPane();
+        InputMap inputMap = rootPane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "leaveFullScreen3D");
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_F11, 0), "leaveFullScreen3D");
+        if (rootPane.getActionMap() != null) {
+          rootPane.getActionMap().put("leaveFullScreen3D", new AbstractAction() {
+              public void actionPerformed(ActionEvent ev) {
+                setFullScreenView3D(false);
+              }
+            });
+        }
+      }
+      component.requestFocusInWindow();
+    } else {
+      Window window = SwingUtilities.getWindowAncestor(component);
+      if (window instanceof RootPaneContainer) {
+        InputMap inputMap = ((RootPaneContainer)window).getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+        inputMap.remove(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0));
+        inputMap.remove(KeyStroke.getKeyStroke(KeyEvent.VK_F11, 0));
+      }
+      if (!this.fullScreenViewWasDetached) {
+        this.fullScreenView3D = false;
+        this.controller.attachView(view);
+      } else if (window != null) {
+        window.dispose();
+        if (window instanceof java.awt.Dialog) {
+          ((java.awt.Dialog)window).setUndecorated(false);
+        } else if (window instanceof Frame) {
+          ((Frame)window).setUndecorated(false);
+        }
+        if (this.fullScreenViewPreviousBounds != null) {
+          window.setBounds(this.fullScreenViewPreviousBounds);
+        }
+        window.setVisible(true);
+        this.fullScreenView3D = false;
+      }
+      this.fullScreenView3D = false;
+      component.requestFocusInWindow();
+    }
+  }
+
+  /**
+   * Changes how the 3D view shows from the options of the <code>set_view</code> tool, and returns what it shows now.
+   */
+  private String setView3DOptions(Map<String, Object> options) {
+    if (options.get("fullscreen") instanceof Boolean) {
+      setFullScreenView3D(((Boolean)options.get("fullscreen")).booleanValue());
+    }
+    Object minimap = options.get("minimap");
+    if (this.visitMinimap != null && minimap != null) {
+      if (minimap instanceof Boolean) {
+        this.visitMinimap.setOn(((Boolean)minimap).booleanValue());
+      } else if (minimap instanceof Map) {
+        Map<?, ?> minimapOptions = (Map<?, ?>)minimap;
+        if (minimapOptions.get("corner") != null) {
+          this.visitMinimap.setCorner(String.valueOf(minimapOptions.get("corner")));
+        }
+        if (minimapOptions.get("size") != null) {
+          this.visitMinimap.setSize(String.valueOf(minimapOptions.get("size")));
+        }
+        if (minimapOptions.get("on") instanceof Boolean) {
+          this.visitMinimap.setOn(((Boolean)minimapOptions.get("on")).booleanValue());
+        }
+      }
+    }
+    return describeView3DOptions();
+  }
+
+  private String describeView3DOptions() {
+    return "3D view: " + (this.fullScreenView3D ? "full screen" : "in its window") + "; minimap of the virtual visit: "
+        + (this.visitMinimap != null ? this.visitMinimap.describe() : "none")
+        + (this.home.getCamera() == this.home.getObserverCamera() ? "" : " (it shows during a virtual visit, and the view is aerial now)");
+  }
+
   /** Where the menu of the 3D view was shown, in that view. */
   private Point locatedScreenshotPoint;
 
@@ -4437,6 +4599,18 @@ public class HomePane extends JRootPane implements HomeView {
       view3DPopup.add(createZoom3DMenuItem(this.preferences.getLocalizedString(HomePane.class, "zoomOut3D"), -2));
       view3DPopup.add(createZoom3DMenuItem(this.preferences.getLocalizedString(HomePane.class, "zoomToFit3D"), 0));
       view3DPopup.addSeparator();
+      view3DPopup.add(createVisitMenuItem("fullScreen3D", 0));
+      view3DPopup.add(createVisitMenuItem("visitMinimap", 1));
+      // The map of the level where the visitor stands, as the user left it
+      this.visitMinimap = new VisitMinimap(home, view3D);
+      view3D.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(KeyEvent.VK_P, 0), "visitMinimap");
+      view3D.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(
+          KeyStroke.getKeyStroke(KeyEvent.VK_P, KeyEvent.SHIFT_DOWN_MASK), "visitMinimapCorner");
+      view3D.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(KeyEvent.VK_F11, 0), "fullScreen3D");
+      view3D.getActionMap().put("visitMinimap", createVisitMenuItem("visitMinimap", 1).getAction());
+      view3D.getActionMap().put("visitMinimapCorner", createVisitMenuItem("visitMinimapCorner", 2).getAction());
+      view3D.getActionMap().put("fullScreen3D", createVisitMenuItem("fullScreen3D", 0).getAction());
+      view3DPopup.addSeparator();
       // A picture of the 3D view that tells what is at the place of the click
       view3DPopup.add(createLocatedScreenshotMenuItem(
           this.preferences.getLocalizedString(HomePane.class, "locatedScreenshotHere"), true));
@@ -5148,12 +5322,19 @@ public class HomePane extends JRootPane implements HomeView {
     separateWindow.addComponentListener(new ComponentAdapter() {
         @Override
         public void componentResized(ComponentEvent ev) {
+          if (fullScreenView3D) {
+            // The place of the window when it isn't full screen is the one to keep
+            return;
+          }
           controller.setHomeProperty(view.getClass().getName() + DETACHED_VIEW_WIDTH_VISUAL_PROPERTY, String.valueOf(separateWindow.getWidth()));
           controller.setHomeProperty(view.getClass().getName() + DETACHED_VIEW_HEIGHT_VISUAL_PROPERTY, String.valueOf(separateWindow.getHeight()));
         }
 
         @Override
         public void componentMoved(ComponentEvent ev) {
+          if (fullScreenView3D) {
+            return;
+          }
           controller.setHomeProperty(view.getClass().getName() + DETACHED_VIEW_X_VISUAL_PROPERTY, String.valueOf(separateWindow.getX()));
           controller.setHomeProperty(view.getClass().getName() + DETACHED_VIEW_Y_VISUAL_PROPERTY, String.valueOf(separateWindow.getY()));
         }
@@ -5762,7 +5943,27 @@ public class HomePane extends JRootPane implements HomeView {
           }
 
           public String get3DInfo() {
-            return describe3DRenderers();
+            return describe3DRenderers() + "\n" + describeView3DOptions();
+          }
+
+          @Override
+          public String setView(final Map<String, Object> options) {
+            if (EventQueue.isDispatchThread()) {
+              return setView3DOptions(options);
+            }
+            final String [] result = {null};
+            try {
+              EventQueue.invokeAndWait(new Runnable() {
+                  public void run() {
+                    result [0] = setView3DOptions(options);
+                  }
+                });
+            } catch (InterruptedException ex) {
+              Thread.currentThread().interrupt();
+            } catch (java.lang.reflect.InvocationTargetException ex) {
+              return null;
+            }
+            return result [0];
           }
         });
       this.mcpHandler.setImageComposer(new HomeMCPHandler.ImageComposer() {

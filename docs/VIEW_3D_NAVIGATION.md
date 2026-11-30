@@ -271,6 +271,45 @@ isn't hidden by what is over a surface. So the values are right outside and
 for the patches of sun inside, and too high for the rest of a room or under
 a porch.
 
+## Full screen and the map of the virtual visit
+
+**3D view > 3D view on the whole screen** (F11, also in the menu of a right
+click in the 3D view) shows the 3D view alone on the screen of the window of
+the home, without the frame of a window. F11 or Escape brings it back where it
+was: in the window of the home, or in its own window if it was detached. The
+camera doesn't change, and the keys and the mouse move it as usual. During a
+mouse look, the first Escape ends the mouse look.
+
+**Map of the virtual visit** (P) shows a small map in a corner of the 3D view
+while the virtual visitor is the camera, in the window of the home as on the
+whole screen:
+
+- the plan of the selected level, the one the visitor stands on: its rooms
+  with their names, its walls, its doors and windows in blue, its stairs;
+- the visitor as a dot at the center, with the field they see as a cone, and
+  under the map the name of the level and of the room they are in;
+- the map follows the visitor, the top of the plan up, and changes of level
+  with them.
+
+| On the map | Does |
+| --- | --- |
+| Click | Moves the visitor to that point, facing the same way |
+| Drag, or right click | Turns the visitor toward the pointer |
+| Wheel | Zooms: the map shows from 4 to 60 m of the plan, 14 m at first |
+
+**Move the map to the other corner** (Shift+P) puts it at the top right or at
+the top left, and **Change the size of the map** draws it small, medium or
+large: 15, 22 or 30 % of the height of the view. Choosing the map during an
+aerial view starts the virtual visit. Whether it shows, its corner and its
+size are kept for the next homes and the next launches.
+
+The map is a window of its own above the 3D view, drawn in 2D: it adds
+nothing to the 3D scene. It hides when another program is in front.
+
+Through the [MCP server](MCP_SERVER.md), `set_view` sets both
+(`{"fullscreen":true,"minimap":{"on":true,"corner":"top_right","size":"medium"}}`)
+and `get_3d_info` tells their state.
+
 ## Located screenshots
 
 A located screenshot is a picture of the 3D view kept with the place it was

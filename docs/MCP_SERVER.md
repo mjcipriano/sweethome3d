@@ -136,6 +136,7 @@ check its work with a picture.
 | `get_changes` | What you added, deleted or modified by hand since Claude last asked |
 | `get_elevation_image` | A picture of one side of the building drawn square on, with its dimensions ([below](#elevations)) |
 | `save_version`, `list_versions`, `compare_versions`, `restore_version` | Versions of the home ([below](#versions-and-saving)) |
+| `set_view` | How the 3D view shows on the screen of the user, to start a walkthrough for them: `fullscreen` (true or false) and `minimap` (true, false, or `on`, `corner` and `size`). See [Full screen and the map of the virtual visit](VIEW_3D_NAVIGATION.md#full-screen-and-the-map-of-the-virtual-visit). `get_3d_info` tells the state of both |
 | `list_screenshots`, `get_screenshot`, `describe_image` | The [located screenshots](VIEW_3D_NAVIGATION.md#located-screenshots) the user took in the 3D view: each picture with its camera and what was under the pointer. `get_screenshot` takes an `id` (or `latest`), `describe_image` the `path` of a `.png` or `.json` file |
 | `save_home` | Saves the home in its file if you allowed it, or writes a copy in a new file |
 | `list_homes`, `open_home`, `new_home`, `switch_home` | The homes open in the application, and which one Claude works on |

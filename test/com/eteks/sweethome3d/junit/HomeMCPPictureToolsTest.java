@@ -314,6 +314,21 @@ public class HomeMCPPictureToolsTest {
   }
 
   /**
+   * set_view checks its options, and tells when no 3D view of a user is there to change.
+   */
+  @Test
+  public void testSetView() throws Exception {
+    assertTrue(text("set_view", "{}"), text("set_view", "{}").contains("Give \"fullscreen\":true or false"));
+    assertTrue(isError("set_view", "{\"fullscreen\":\"yes\"}"));
+    assertTrue(isError("set_view", "{\"minimap\":3}"));
+    assertTrue(text("set_view", "{\"minimap\":{\"corner\":\"bottom\"}}").contains("top_right or top_left"));
+    assertTrue(text("set_view", "{\"minimap\":{\"size\":\"huge\"}}").contains("small, medium or large"));
+    // The stand-in renderer of this test has no window
+    String text = text("set_view", "{\"fullscreen\":true,\"minimap\":{\"on\":true,\"corner\":\"top_left\",\"size\":\"large\"}}");
+    assertTrue(text, text.contains("The 3D view of the user can't be changed here"));
+  }
+
+  /**
    * A located screenshot keeps the place it was taken from in its picture and beside it, and the tools give it back.
    */
   @Test
