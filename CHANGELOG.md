@@ -1,5 +1,33 @@
 # Changelog
 
+## [7.42.0](https://github.com/mjcipriano/sweethome3d/compare/v7.41.0...v7.42.0) (2026-11-30)
+
+
+### Features
+
+* 3D view on the whole screen, and a minimap of the visitor's level during a virtual visit ([08941b9](https://github.com/mjcipriano/sweethome3d/commit/08941b9b713cc1f90f80bd15d1a7997ee9c1ab05))
+* adopt_roof replaces a roof made of catalog pieces by a roof that the checks measure ([f9ada7c](https://github.com/mjcipriano/sweethome3d/commit/f9ada7cbbc2ea8d3dd6e204ea4cbd27bab949515))
+* adopt_roof replaces a roof made of catalog pieces by an add_roof roof ([caf74ff](https://github.com/mjcipriano/sweethome3d/commit/caf74ff224facb8f065814c0ee63dda0a95069de))
+* check_home finds open roof ends, roofs at ceiling height in a room and ceilings that pass a wall ([0cd5e07](https://github.com/mjcipriano/sweethome3d/commit/0cd5e07974b00fcad80ac2d510feefd5dcd63bdd))
+* check_home finds open roof ends, roofs at ceiling height in a room, ceilings that pass a wall ([ca1593f](https://github.com/mjcipriano/sweethome3d/commit/ca1593f5c79801d8ba2613c3703e2eff23f38b2d))
+* check_home finds the line between two rooms drawn a hair apart (ceiling_seam) ([7b19089](https://github.com/mjcipriano/sweethome3d/commit/7b190899eaa99b0c5fcff637ff991d57e0532f2f))
+* check_home finds the line between two rooms drawn a hair apart, and fix_home joins them ([e96ef04](https://github.com/mjcipriano/sweethome3d/commit/e96ef04ed3b7020cc2dbab9cf13db0ec8526b287)), closes [#252](https://github.com/mjcipriano/sweethome3d/issues/252)
+* check_home finds the line between walls of two levels in line, and the sweep looks at each open roof end ([0084d6e](https://github.com/mjcipriano/sweethome3d/commit/0084d6ed9214c24d7837c528d62dd56ccb4e54e4))
+* located screenshots of the 3D view (camera and item under the pointer kept with the picture) ([1532cc9](https://github.com/mjcipriano/sweethome3d/commit/1532cc9faa1e76cbc436c226529299feb82b6f1a))
+* located screenshots of the 3D view, kept with their camera and what was under the pointer ([bcf0e6a](https://github.com/mjcipriano/sweethome3d/commit/bcf0e6a560db7b81bff2eb8cf0da9cb5d6282cc8)), closes [#254](https://github.com/mjcipriano/sweethome3d/issues/254)
+* options of located screenshots and of the map of the virtual visit ([1872cd8](https://github.com/mjcipriano/sweethome3d/commit/1872cd854b865b2849362f344bbdea2bb588a14c))
+* options of located screenshots and of the virtual visit map ([8f99f75](https://github.com/mjcipriano/sweethome3d/commit/8f99f75343e5bfc4d5e8f00b39ab4a3ebf463a10))
+* the 3D view on the whole screen, and a map of the level of the visitor during a virtual visit ([cb6f23f](https://github.com/mjcipriano/sweethome3d/commit/cb6f23fd08541996afb7c3fb1d32b1298bf70076)), closes [#255](https://github.com/mjcipriano/sweethome3d/issues/255)
+* wall_seam between levels, and the sweep looks at each open roof end ([b247348](https://github.com/mjcipriano/sweethome3d/commit/b247348a7b6e6ba3174ee863140ded0e32ea1dac))
+
+
+### Bug Fixes
+
+* check_home drops false alarms on enclosed cavities, balconies and painted dormer sides, and sees alcoves ([13a1cad](https://github.com/mjcipriano/sweethome3d/commit/13a1cad3d0ad33058b9859370f21f0728c076c6a))
+* check_home false alarms (enclosed cavities, balconies, painted dormer sides), sweep camera and alcoves ([f588f96](https://github.com/mjcipriano/sweethome3d/commit/f588f9616c4529ef9734a6d60eeafaa23d08fbb2))
+* fit_walls_to_roof only raises taller walls, split_wall bands and ids, roof ends closed at clipping walls ([b89ca0a](https://github.com/mjcipriano/sweethome3d/commit/b89ca0a1200e6c3c24401804140babefcccd145b))
+* fit_walls_to_roof only raises taller walls, split_wall shares bands, roofs closed at the walls that cut them ([da55850](https://github.com/mjcipriano/sweethome3d/commit/da55850c8dae6ad477b3d3ad1c8663df3d6a215b))
+
 ## [7.41.0](https://github.com/mjcipriano/sweethome3d/compare/v7.40.0...v7.41.0) (2026-11-30)
 
 
