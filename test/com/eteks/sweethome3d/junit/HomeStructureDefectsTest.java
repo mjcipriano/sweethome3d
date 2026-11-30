@@ -430,6 +430,42 @@ public class HomeStructureDefectsTest {
   }
 
   /**
+   * Two rooms drawn a hair apart, with no wall between them, leave a line between their ceilings.
+   */
+  @Test
+  public void testCeilingSeams() {
+    Room hall = addRoom("Hall", new float [][] {{8000, 0}, {8200, 0}, {8200, 300}, {8000, 300}}, this.ground);
+    Room stairwell = addRoom("Stairwell", new float [][] {{8201.5f, 50}, {8400, 50}, {8400, 250}, {8201.5f, 250}}, this.ground);
+    hall.setCeilingVisible(true);
+    stairwell.setCeilingVisible(true);
+    String check = run("{\"action\":\"check_home\"}");
+    assertTrue(check, check.contains("[ceiling_seam] "));
+    assertTrue(check, check.contains("\"Stairwell\" and ") && check.contains("\"Hall\", whose ceilings are at the same height, "
+        + "run side by side 1.5 cm apart from (8200, 50) to (8200, 250), with no wall between them"));
+    // Not between ceilings at different heights, where an edge shows anyway, nor on each side of a wall
+    stairwell.setProperty("com.eteks.sweethome3d.ceilingHeight", "240");
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[ceiling_seam]"));
+    stairwell.setProperty("com.eteks.sweethome3d.ceilingHeight", null);
+    Wall between = addWall(8200.75f, 0, 8200.75f, 300, 274);
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[ceiling_seam]"));
+    this.home.deleteWall(between);
+    // Rooms that share their side leave no line
+    float area = stairwell.getArea();
+    String fix = run("{\"action\":\"fix_home\",\"types\":[\"ceiling_seam\"]}");
+    assertTrue(fix, fix.contains("onto the sides of the rooms they ran a hair from"));
+    assertEquals(8200f, stairwell.getPoints() [0][0], 0.001f);
+    assertEquals(8200f, stairwell.getPoints() [3][0], 0.001f);
+    assertEquals(50f, stairwell.getPoints() [0][1], 0.001f);
+    assertEquals(4, hall.getPointCount());
+    assertEquals(8200f, hall.getPoints() [1][0], 0.001f);
+    assertTrue(stairwell.getArea() > area);
+    assertTrue(this.home.getRooms().contains(hall) && this.home.getRooms().contains(stairwell));
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[ceiling_seam]"));
+    this.homeController.undo();
+    assertEquals(8201.5f, stairwell.getPoints() [0][0], 0.001f);
+  }
+
+  /**
    * The walls of a dormer stand on the roof: a room in the dormer is open under them where its own walls stop.
    */
   @Test
