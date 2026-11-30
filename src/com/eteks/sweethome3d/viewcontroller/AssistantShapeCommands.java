@@ -3337,9 +3337,13 @@ class AssistantShapeCommands {
     List<String> tallerWalls = new ArrayList<String>();
     // With "force", they are raised where the roof is above them, and lowered nowhere unless "lower" is given
     final List<Wall> raisedOnlyWalls = new ArrayList<Wall>();
-    boolean force = command.getBoolean("force", false);
     boolean lower = command.getBoolean("lower", false);
-    if (!force || !lower) {
+    // "raise_only" raises every wall where the roof is above it, and lowers none of them
+    boolean raiseOnly = command.getBoolean("raise_only", false) && !lower;
+    boolean force = command.getBoolean("force", false) || raiseOnly;
+    if (raiseOnly) {
+      raisedOnlyWalls.addAll(walls);
+    } else if (!force || !lower) {
       HomeRoofs.Roof homeRoof = new HomeRoofs.Roof(roofPiece, roof, roofElevation);
       List<Wall> wallsAbove = null;
       for (java.util.Iterator<Wall> it = walls.iterator(); it.hasNext(); ) {
@@ -3500,8 +3504,8 @@ class AssistantShapeCommands {
     }
     if (!keptWalls.isEmpty()) {
       notes.add("fit_walls_to_roof left " + keptWalls + " as " + (keptWalls.size() == 1 ? "it is: this wall" : "they are: these walls")
-          + " of a taller part of the building " + (keptWalls.size() == 1 ? "rises" : "rise") + " above the roof "
-          + this.executor.getId(roofPiece) + " all along, and \"force\" only raises such a wall "
+          + (raiseOnly ? "" : " of a taller part of the building") + " " + (keptWalls.size() == 1 ? "rises" : "rise") + " above the roof "
+          + this.executor.getId(roofPiece) + " all along, and " + (raiseOnly ? "\"raise_only\"" : "\"force\"") + " only raises such a wall "
           + "(\"lower\":true with \"force\":true cuts it down to the roof)");
     }
     if (fittedWalls.isEmpty()) {
@@ -3656,7 +3660,8 @@ class AssistantShapeCommands {
             + newWalls.size() + (newWalls.size() == 1 ? " wall" : " walls") + " added)" : "")
         + (skipped > 0 ? "; " + skipped + " round or uncovered walls were left as they are" : "")
         + (loweredWalls.isEmpty() ? "" : "; " + loweredWalls + (loweredWalls.size() == 1 ? " was" : " were") + " lowered")
-        + (raisedOnlyWalls.isEmpty() ? "" : "; the walls of a taller part of the building were only raised where the roof is above them")
+        + (raisedOnlyWalls.isEmpty() ? "" : raiseOnly ? "; the walls were only raised where the roof is above them"
+            : "; the walls of a taller part of the building were only raised where the roof is above them")
         + (HomeRoofs.isAutoRoof(roofPiece)
             ? ". This roof was built by auto_roof and is full under its top: the walls go up to 1 cm under that top"
             : ". Walls under a dormer or a cross gable go up to its roof. The roof was built with gable walls of its own: build it with \"gable_walls\":false to show these walls instead"));

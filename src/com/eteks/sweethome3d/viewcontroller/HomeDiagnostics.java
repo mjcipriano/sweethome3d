@@ -145,7 +145,11 @@ public class HomeDiagnostics {
     /** A finish of a wall side stops above or under the line where a lower roof meets the wall. */
     FINISH_BAND_CROSSES_ROOF(false),
     /** The ceiling of a room under a roof leaves slits over the walls that stop under it. */
-    CEILING_WALL_SLIT(true);
+    CEILING_WALL_SLIT(true),
+    /** An end of a roof that has no wall of its own is open above the walls or the roof under it. */
+    ROOF_END_OPEN(true),
+    /** The outline of a room passes a wall and its ceiling shows on the other side. */
+    CEILING_THROUGH_WALL(true);
 
     private final boolean fixable;
 
