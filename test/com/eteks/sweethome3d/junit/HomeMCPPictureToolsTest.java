@@ -198,7 +198,7 @@ public class HomeMCPPictureToolsTest {
             List<HomeMCPHandler.IdentifiedItem> items = new ArrayList<HomeMCPHandler.IdentifiedItem>();
             if (request.getIdentifiedPixels() != null) {
               for (int [] pixel : request.getIdentifiedPixels()) {
-                items.add(identify(drawnHome, pixel [0], pixel [1]));
+                items.add(boxRoom ? identifyInBox(drawnHome, request, pixel [0], pixel [1]) : identify(drawnHome, pixel [0], pixel [1]));
               }
               image.setIdentifiedItems(items);
             }
@@ -425,22 +425,31 @@ public class HomeMCPPictureToolsTest {
     // Only the rooms asked, without the pictures from above, within a count of pictures
     before = this.requests.size();
     text = text("check_home", "{\"visual\":true,\"rooms\":[\"R1\"],\"exterior\":false}");
-    assertEquals(text, 6, this.requests.size() - before);
+    assertEquals(text, 30, this.requests.size() - before);
     text = text("check_home", "{\"visual\":true,\"budget\":3}");
     assertTrue(text, text.contains("1 room wasn't seen: the sweep stopped at 3 views"));
-    // By default four times more pixels of each view are looked at; the highest quality sees a room from five places
+    // By default four times more pixels of each view are looked at, from five places of the room
     before = this.requests.size();
     text = text("check_home", "{\"visual\":true}");
-    assertEquals(15, this.requests.size() - before);
+    assertEquals(39, this.requests.size() - before);
     assertEquals(192, this.requests.get(before).getIdentifiedPixels().size());
-    assertEquals(96 * 72, this.requests.get(before + 6).getIdentifiedPixels().size());
+    assertEquals(96 * 72, this.requests.get(before + 30).getIdentifiedPixels().size());
     assertTrue(text, text.contains("(quality normal)"));
     before = this.requests.size();
     text = text("check_home", "{\"visual\":true,\"quality\":\"high\",\"exterior\":false}");
     assertEquals(text, 30, this.requests.size() - before);
-    assertEquals(768, this.requests.get(before).getIdentifiedPixels().size());
+    assertEquals(1200, this.requests.get(before).getIdentifiedPixels().size());
     assertTrue(text, text.contains("(quality high)"));
     assertTrue(text("check_home", "{\"visual\":true,\"quality\":\"best\"}").contains("\"quality\" is fast, normal or high"));
+    // The command check_home of apply_commands looks at the home too
+    before = this.requests.size();
+    text = text("apply_commands", "{\"commands\":[{\"action\":\"check_home\",\"visual\":true,\"quality\":\"fast\"}]}");
+    assertEquals(text, 15, this.requests.size() - before);
+    assertTrue(text, text.contains("Home check:"));
+    assertTrue(text, text.contains("Visual sweep: 1 room seen from inside"));
+    before = this.requests.size();
+    assertFalse(text("apply_commands", "{\"commands\":[{\"action\":\"check_home\"}]}").contains("Visual sweep"));
+    assertEquals(before, this.requests.size());
     // Without the pixels identified, the sweep says so
     this.identifying = false;
     text = text("check_home", "{\"visual\":true}");
@@ -450,6 +459,86 @@ public class HomeMCPPictureToolsTest {
     before = this.requests.size();
     text("check_home", "{}");
     assertEquals(before, this.requests.size());
+  }
+
+  /**
+   * The sky seen through a hole of a wall is reported, with the place of the hole, and the sky seen
+   * through a window isn't.
+   */
+  @Test
+  public void testVisualSweepFindsHoles() throws Exception {
+    com.eteks.sweethome3d.model.Content dummy = new com.eteks.sweethome3d.tools.URLContent(new File("dummy.png").toURI().toURL());
+    com.eteks.sweethome3d.model.HomeDoorOrWindow window = new com.eteks.sweethome3d.model.HomeDoorOrWindow(
+        new com.eteks.sweethome3d.model.CatalogDoorOrWindow(null, "Window", null, dummy, dummy, 80, 10, 120, 80, true,
+            1, 0, new com.eteks.sweethome3d.model.Sash [0], null, null, true, null, null));
+    window.setX(140);
+    window.setY(0);
+    this.home.addPieceOfFurniture(window);
+    // The stand-in renderer shows the room as a box, with two holes in the wall along y = 0
+    this.boxRoom = true;
+    String text = text("check_home", "{\"visual\":true,\"exterior\":false}");
+    this.boxRoom = false;
+    assertTrue(text, text.contains("the sky or the background shows where no door nor window opens"));
+    // Told once, with the place where the look leaves the room: the hole from x 400 to 460
+    assertEquals(text, text.indexOf("where no door nor window opens"), text.lastIndexOf("where no door nor window opens"));
+    java.util.regex.Matcher place = java.util.regex.Pattern.compile("leaves the room there in [0-9.]+ % of the view, as at x (\\d+), y (-?\\d+)")
+        .matcher(text);
+    assertTrue(text, place.find());
+    int x = Integer.parseInt(place.group(1));
+    assertTrue(text, x >= 395 && x <= 465);
+    assertTrue(text, Math.abs(Integer.parseInt(place.group(2))) <= 6);
+    assertTrue(text, text.contains("1 finding"));
+    // A hole alone, with the window in it, isn't one
+    window.setX(430);
+    this.boxRoom = true;
+    this.boxHole = false;
+    text = text("check_home", "{\"visual\":true,\"exterior\":false}");
+    this.boxRoom = false;
+    assertFalse(text, text.contains("shows where no door nor window opens"));
+    assertTrue(text, text.contains("nothing of the outside seen where no door nor window opens"));
+  }
+
+  private boolean boxRoom;
+  private boolean boxHole = true;
+
+  /**
+   * Returns what shows at a pixel of a picture of a room that is a box from (0, 0) to (600, 400), 250 cm
+   * high, whose wall along y = 0 has holes 120 cm high from 80 cm: one from x 100 to 180, where a window
+   * is at first, and one from x 400 to 460.
+   */
+  private HomeMCPHandler.IdentifiedItem identifyInBox(Home drawnHome, HomeMCPHandler.Image3DRequest request, int x, int y) {
+    com.eteks.sweethome3d.viewcontroller.HomeViewpoints.Pose pose = request.getPose();
+    double yaw = pose.getYaw();
+    double pitch = pose.getPitch();
+    double tangent = Math.tan(pose.getFieldOfView() / 2);
+    double across = (2 * (x + 0.5) / request.getWidth() - 1) * tangent;
+    double up = (1 - 2 * (y + 0.5) / request.getHeight()) * tangent * request.getHeight() / request.getWidth();
+    // Looking down the plan at the yaw 0, the right hand toward the x that decrease
+    double [] direction = {
+        -Math.sin(yaw) * Math.cos(pitch) - Math.cos(yaw) * across - Math.sin(yaw) * Math.sin(pitch) * up,
+        Math.cos(yaw) * Math.cos(pitch) - Math.sin(yaw) * across + Math.cos(yaw) * Math.sin(pitch) * up,
+        -Math.sin(pitch) + Math.cos(pitch) * up};
+    double [] eye = {pose.getX(), pose.getY(), pose.getZ()};
+    double [] low = {0, 0, 0};
+    double [] high = {600, 400, 250};
+    double distance = Double.MAX_VALUE;
+    for (int axis = 0; axis < 3; axis++) {
+      if (direction [axis] > 1E-9) {
+        distance = Math.min(distance, (high [axis] - eye [axis]) / direction [axis]);
+      } else if (direction [axis] < -1E-9) {
+        distance = Math.min(distance, (low [axis] - eye [axis]) / direction [axis]);
+      }
+    }
+    float [] point = {(float)(eye [0] + direction [0] * distance), (float)(eye [1] + direction [1] * distance),
+                      (float)(eye [2] + direction [2] * distance)};
+    double length = Math.sqrt(direction [0] * direction [0] + direction [1] * direction [1] + direction [2] * direction [2]);
+    if (point [1] < 0.01f && point [2] > 80 && point [2] < 200
+        && (this.boxHole && (point [0] > 100 && point [0] < 180 || point [0] > 400 && point [0] < 460)
+            || !this.boxHole && point [0] > 390 && point [0] < 470)) {
+      return new HomeMCPHandler.IdentifiedItem(x, y, null, null, null, 0);
+    }
+    return new HomeMCPHandler.IdentifiedItem(x, y, point [2] < 0.01f || point [2] > 249.99f ? drawnHome.getRooms().get(0)
+        : HomeItemIds.find(drawnHome, "W1"), null, point, (float)(distance * length));
   }
 
   /**

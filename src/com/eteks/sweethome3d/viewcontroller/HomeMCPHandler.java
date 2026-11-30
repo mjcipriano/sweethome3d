@@ -1449,8 +1449,8 @@ public class HomeMCPHandler {
         + "wall that faces a room seen from outside. "
         + "Nothing is drawn: the views are only looked at, in a few seconds for a large home"));
     checkProperties.put("quality", enumProperty("With visual: how closely the views are looked at. fast identifies 48 pixels of "
-        + "each view of a room and 3072 of each view from outside; normal (default) 192 and 6912; high 768 and 19200, from "
-        + "five places of each room rather than one, which takes longer and finds thinner slots", "fast", "normal", "high"));
+        + "each view of a room, seen from one place, and 3072 of each view from outside; normal (default) 192 and 6912, from "
+        + "five places of each room; high 1200 and 19200, which takes longer and finds thinner slots", "fast", "normal", "high"));
     Map<String, Object> sweepRoomsProperty = property("array", "With visual: only these rooms, by id");
     sweepRoomsProperty.put("items", property("string", "The id of a room"));
     checkProperties.put("rooms", sweepRoomsProperty);
@@ -5184,6 +5184,17 @@ public class HomeMCPHandler {
       changed = summary != null && this.commandExecutor.hasLastTurnChanged();
     } finally {
       this.commandExecutor.setStopOnError(false);
+    }
+    // The command check_home with "visual":true looks at the home in pictures, as the tool check_home does
+    Map<String, Object> visualCheck = null;
+    for (AssistantCommand command : commands) {
+      if ("check_home".equals(command.getAction()) && Boolean.TRUE.equals(command.getParameters().get("visual"))) {
+        visualCheck = command.getParameters();
+      }
+    }
+    if (visualCheck != null && summary != null) {
+      HomeItemIds.ensureIds(this.home);
+      summary += "\n" + HomeVisualSweep.sweep(this.home, this.detached ? null : this.imageProvider, visualCheck);
     }
     // An id that designates nothing is an error, even if other commands were applied
     return toolResult((summary != null

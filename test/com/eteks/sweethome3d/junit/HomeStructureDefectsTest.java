@@ -239,6 +239,106 @@ public class HomeStructureDefectsTest {
   }
 
   /**
+   * What lets a visitor see out of a room: a side that no wall closes down to the floor, rooms drawn one
+   * over the other, walls that end side by side, and the gap between walls that run side by side.
+   */
+  @Test
+  public void testOpenSidesOverlapsJogsAndCavities() {
+    String check = run("{\"action\":\"check_home\"}");
+    for (String type : new String [] {"[room_open_side]", "[rooms_overlap]", "[wall_jog_open]", "[wall_cavity_open]"}) {
+      assertFalse(check, check.contains(type));
+    }
+
+    // A room whose wall stops halfway along a side
+    Room study = addRoom("Study", new float [][] {{1000, 0}, {1300, 0}, {1300, 300}, {1000, 300}}, this.ground);
+    study.setCeilingVisible(true);
+    addWall(995, -5, 1305, -5, 274);
+    addWall(1305, -5, 1305, 305, 274);
+    addWall(1305, 305, 995, 305, 274);
+    Wall west = addWall(995, -5, 995, 150, 274);
+    check = run("{\"action\":\"check_home\"}");
+    assertTrue(check, check.contains("[room_open_side]"));
+    assertTrue(check, check.contains("\"Study\" is open from (1000, 300) to (1000, 15"));
+    assertTrue(check, check.contains("no wall closes it and no room is behind"));
+    assertTrue(check, check.contains(com.eteks.sweethome3d.viewcontroller.HomeItemIds.getId(west) + " ends 0 cm from it: extend it"));
+    assertEquals(check, check.indexOf("[room_open_side]"), check.lastIndexOf("[room_open_side]"));
+    // A room behind that nobody stays in doesn't close it
+    Room attic = addRoom("Attic", new float [][] {{800, 100}, {990, 100}, {990, 400}, {800, 400}}, this.ground);
+    attic.setFloorVisible(false);
+    attic.setCeilingVisible(false);
+    assertTrue(run("{\"action\":\"check_home\"}").contains("\"Study\" is open from"));
+    // A room people stay in does, and so does the wall once it's as long as the side
+    attic.setFloorVisible(true);
+    attic.setCeilingVisible(true);
+    assertFalse(run("{\"action\":\"check_home\"}").contains("\"Study\" is open from"));
+    this.home.deleteRoom(attic);
+    west.setYEnd(305);
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[room_open_side]"));
+
+    // A garage whose floor is 48 cm lower than the level of its walls
+    Level garageFloor = new Level("Garage Floor", -48, 12, 322);
+    this.home.addLevel(garageFloor);
+    Room garage = addRoom("Garage", new float [][] {{2000, 0}, {2300, 0}, {2300, 300}, {2000, 300}}, garageFloor);
+    garage.setCeilingVisible(true);
+    addWall(1995, -5, 2305, -5, 274);
+    addWall(2305, -5, 2305, 305, 274);
+    addWall(2305, 305, 1995, 305, 274);
+    addWall(1995, 305, 1995, -5, 274);
+    check = run("{\"action\":\"check_home\"}");
+    assertTrue(check, check.contains("\"Garage\" is open from"));
+    assertTrue(check, check.contains("start 48 cm above its floor, and nothing closes the band under them"));
+    // Walls on its level under them
+    for (float [] line : new float [][] {{1995, -5, 2305, -5}, {2305, -5, 2305, 305}, {2305, 305, 1995, 305}, {1995, 305, 1995, -5}}) {
+      Wall stem = new Wall(line [0], line [1], line [2], line [3], 10, 48);
+      this.home.addWall(stem);
+      stem.setLevel(garageFloor);
+    }
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[room_open_side]"));
+
+    // Rooms drawn one over the other, on a square then on a strip along a wall
+    Room closet = addRoom("Closet", new float [][] {{300, 300}, {400, 300}, {400, 420}, {300, 420}}, this.ground);
+    check = run("{\"action\":\"check_home\"}");
+    assertTrue(check, check.contains("[rooms_overlap]"));
+    assertTrue(check, check.contains("\"Kitchen\" and ") && check.contains("\"Closet\" are drawn one over the other on 0.95 m2, at x 300-395, y 300-400"));
+    assertTrue(check, check.contains("the floor of one shows in the other one"));
+    this.home.deleteRoom(closet);
+    this.kitchen.setPoints(new float [][] {{0, 0}, {409, 0}, {409, 400}, {0, 400}});
+    check = run("{\"action\":\"check_home\"}");
+    assertTrue(check, check.contains("are drawn one over the other on 0.16 m2"));
+    // The part of it in the wall between them doesn't count: 4 cm of the 14 show, in the hallway
+    assertTrue(check, check.contains("at x 405-409, y 0-400, a strip about 4 cm wide beyond the wall between them"));
+    // Two outlines that cross in the body of the wall are hidden by it
+    this.kitchen.setPoints(new float [][] {{0, 0}, {403, 0}, {403, 400}, {0, 400}});
+    this.hallway.setPoints(new float [][] {{398, 0}, {800, 0}, {800, 400}, {398, 400}});
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[rooms_overlap]"));
+    this.hallway.setPoints(new float [][] {{405, 0}, {800, 0}, {800, 400}, {405, 400}});
+    this.kitchen.setPoints(new float [][] {{0, 0}, {395, 0}, {395, 400}, {0, 400}});
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[rooms_overlap]"));
+
+    // Two walls that end side by side, 25 cm apart
+    Wall first = addWall(3000, 0, 3200, 0, 274);
+    Wall second = addWall(3200, 25, 3400, 25, 274);
+    check = run("{\"action\":\"check_home\"}");
+    assertTrue(check, check.contains("[wall_jog_open] " + com.eteks.sweethome3d.viewcontroller.HomeItemIds.getId(first) + " and "
+        + com.eteks.sweethome3d.viewcontroller.HomeItemIds.getId(second) + " end side by side at (3200, 0) and (3200, 25), 25 cm apart: a slot 15 cm wide"));
+    addWall(3200, 0, 3200, 25, 274);
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[wall_jog_open]"));
+
+    // Two walls that run side by side 4 cm apart: the gap is open on the room at the end of the first one
+    Room den = addRoom("Den", new float [][] {{3900, 305}, {4200, 305}, {4200, 600}, {3900, 600}}, this.ground);
+    den.setCeilingVisible(true);
+    Wall inner = addWall(4000, 0, 4000, 300, 274);
+    Wall outer = addWall(4014, 100, 4014, 400, 274);
+    check = run("{\"action\":\"check_home\"}");
+    assertTrue(check, check.contains("[wall_cavity_open] " + com.eteks.sweethome3d.viewcontroller.HomeItemIds.getId(inner) + " and "
+        + com.eteks.sweethome3d.viewcontroller.HomeItemIds.getId(outer) + " run side by side 4 cm apart, and the gap between them is open at (4007, 300)"));
+    assertTrue(check, check.contains("\"Den\": what is between and behind them shows"));
+    // A wall across the gap closes it
+    addWall(3990, 302, 4020, 302, 274);
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[wall_cavity_open]"));
+  }
+
+  /**
    * A door between the ends of walls of another level, a piece over the lower ceiling of a room drawn in
    * another one and a fireplace in its wall are where they should be.
    */

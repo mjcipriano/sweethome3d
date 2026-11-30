@@ -2068,7 +2068,10 @@ downspouts that stand off the walls (`downspout_off_wall`, built again by
 `fix_home`), a dormer whose floor stops short (`dormer_open_below`), a dormer
 whose walls don't meet at a corner (`dormer_seam`, its roof built again by
 `fix_home`), a roof open under the valleys of its dormers (`roof_seam`, built
-again by `fix_home`), a finish
+again by `fix_home`), a side of a room that nothing closes down to its floor
+(`room_open_side`), rooms drawn one over the other (`rooms_overlap`), walls
+that end side by side without meeting (`wall_jog_open`), the gap between two
+walls that run side by side, open on a room (`wall_cavity_open`), a finish
 that crosses the line of a lower roof (`finish_band_crosses_roof`), a ceiling
 under a roof that leaves slits over low walls (`ceiling_wall_slit`, built
 again by `fix_home`) and the

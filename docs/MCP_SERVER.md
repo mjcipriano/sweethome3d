@@ -326,6 +326,10 @@ when you walk through the home in 3D. Each one names its items by id.
 | `dormer_open_below` | warning | A dormer of a roof built by `add_roof` opens on a room of the level of the roof, and 0.25 m2 or more between the walls of the dormer have neither the floor of a room nor a wall: the rooms below show from there | No: bring the room up to the walls of the dormer |
 | `dormer_seam` | warning | The front wall and a side wall of a dormer don't meet at their corner in the model of a roof built by an earlier version: the outside shows through a slit as high as these walls. The corners where walls of the home cut the roof aren't looked at | Yes: builds the roof again as it is (as `modify_roof` with `"rebuild":true`) |
 | `roof_seam` | warning | A roof built by `add_roof` has a dormer whose roof is thinner than its own, and its model was built by a version that didn't join their undersides along the valleys where their tops meet: the sky shows from the rooms under these valleys, through the roof and through the ceilings that follow it | Yes: builds the roof again as it is, with the ceilings that follow it |
+| `room_open_side` | warning | 20 cm or more of a side of a room indoors that nothing closes down to its floor: no wall of its level, no wall of another level from its floor up, no room people stay in behind (an attic or a crawl space doesn't count), no room below that it overlooks, no roof that comes down to the floor, no front or side of a dormer, no door, railing, fence nor stairs. Also told when the walls along the side are on another level and start above the floor of the room, as around a garage whose floor is lower: the band under them is open. A room open on more than a quarter of its outline was drawn without walls and isn't reported | No: lengthen the wall named, or add one |
+| `rooms_overlap` | warning | Two rooms of a level whose floors show are drawn one over the other on 150 cm2 or more out of the body of the walls. On a strip a few centimeters wide, the outline of one goes through the wall between them, and its ceiling or its floor shows in the other one | No: bring the outline back with `modify_room` |
+| `wall_jog_open` | warning | Two walls of a level in the same direction end side by side, one going on where the other one stops, farther apart than their thickness and 80 cm at most, and no wall stands between their ends: a slot is open on all their height | No: add a wall between the two ends |
+| `wall_cavity_open` | warning | Two walls of a level run side by side 1 to 15 cm apart, and at the end of one of them no wall crosses the gap, which opens on a room indoors: what is between and behind them shows | No: add a wall across the gap, or lengthen the wall that meets the end |
 | `finish_band_crosses_roof` | warning | A finish of a wall side that changes with the height (`left_finish`, `right_finish`) stops 3 to 80 cm above or under the line where a roof meets the wall 20 cm or more under its top: a band of the finish of the room shows above the roof, or the outside finish starts in the room | No: give that finish `"to":"roof"` |
 | `ceiling_wall_slit` | warning | The ceiling that a room got with `"ceiling":"follow_roof"` was built by a version that didn't close it down to the walls that stop 60 cm or less under it, and such walls leave 500 cm2 or more of slits | Yes: the ceiling is built again, closed down to these walls |
 | `ceiling_above_roof` | warning | The ceiling of a room, or a slab used as a ceiling, passes the roof that covers it: it shows from outside | No |
@@ -453,7 +457,8 @@ across its wall.
 
 Some defects only show in 3D: a slot between two ceilings, a floor that stops
 short, a chimney that hangs through a ceiling. `check_home` with
-`"visual":true` looks at the home as a visitor would, after the checks above:
+`"visual":true` looks at the home as a visitor would, after the checks above.
+The command `check_home` of `apply_commands` takes the same options:
 
 ```json
 {"visual":true}
@@ -471,6 +476,7 @@ sweep asks the OpenGL renderer which item a picture would show there, as
 | Seen | From |
 | --- | --- |
 | The sky or the background | Looking up from a room that shows a ceiling |
+| The sky, the ground, a tree, a shrub or a fence outside, where no door nor window opens | Any view of a room: the look goes through no door and no window of the home (its width and its height, 4 cm around). The answer gives the point where the look leaves the room |
 | A roof (built by `add_roof` or `auto_roof`, or tagged `roof`) higher than the ceiling | Any view of a room that shows a ceiling |
 | The underside of the floor of a room above, lower than the ceiling | Any view of a room that shows a ceiling |
 | A room of a level below, or the ground, under the floor of the room | Looking down. A room seen beyond the edge of the floor, as from a balcony, isn't reported |
@@ -483,8 +489,11 @@ sweep asks the OpenGL renderer which item a picture would show there, as
 | `quality` | Pixels of a view of a room | Pixels of a view from outside | Places of a room | A home of 180 walls and 1000 pieces |
 | --- | --- | --- | --- | --- |
 | `fast` | 48 | 3072 | 1 | 6 s |
-| `normal` (default) | 192 | 6912 | 1 | 7 s |
-| `high` | 768 | 19200 | 5: a point inside and the quarters of its box | 21 s |
+| `normal` (default) | 192 | 6912 | 5: a point inside and the quarters of its box, 35 cm from its sides at least | 20 to 30 s |
+| `high` | 1200 | 19200 | 5 | longer |
+
+At `normal` and `high`, each row of pixels starts a little farther than the one
+above, so a thin slot that runs up a view crosses the pixels of some rows.
 
 What shows in several views of a room is told once, from the view that shows
 the most of it, with the count of the other views:
@@ -499,7 +508,9 @@ Visual sweep: 27 rooms seen from inside (around, up and down) and the home from 
 `"exterior":false` leaves out the views from outside, and `budget` is the
 largest count of views (1500 by default, 6000 at most; the rooms left are
 counted). Rooms outdoors, attics that show neither floor nor ceiling, and
-rooms under 1 m2 aren't visited. A finding needs a few pixels of a view, so a
+rooms under 1 m2 aren't visited. The outside seen through a piece of furniture
+that stands for a window, and isn't a door or a window of the catalog, is
+reported as seen where no window opens. A finding needs a few pixels of a view, so a
 slot a few centimeters wide may be missed at the lower qualities, and what a
 wall hides from the places a room is seen from isn't found:
 `get_3d_image` with `identify` tells what is at a pixel of a picture. The
