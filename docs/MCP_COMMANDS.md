@@ -469,7 +469,9 @@ higher roof. Fitting it would cut a two-story wall down to the one-story roof
 beside it. `"force":true` raises such a wall where the roof is above it, as
 under a gable that goes above it, and lowers it nowhere: the wall is cut
 where the roof crosses its top. `"lower":true` with `"force":true` cuts it
-down to the roof. The answer names the walls that were lowered. The parts of
+down to the roof. `"raise_only":true` does the same for every wall given,
+whatever part of the building it belongs to: it is what `fix_home` runs for
+a `roof_end_open`. The answer names the walls that were lowered. The parts of
 a wall that is cut share its bands of finish whose top slopes. The answers of `modify_roof`,
 `add_dormer`, `modify_dormer` and `remove_dormer` name the walls left above
 the roof by the same rule.

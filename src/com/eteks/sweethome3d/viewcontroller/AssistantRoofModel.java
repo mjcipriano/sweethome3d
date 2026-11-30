@@ -57,6 +57,7 @@ final class AssistantRoofModel {
   static final double DORMER_WALL_SHIFT = 0.4;
   private static final double DORMER_WALL_SKIRT = 1;
   // Set to false by tests, to build the dormers of the versions that left their corners open
+  private boolean gableWalls = true;
   private static boolean closedDormerCorners = true;
   // false in tests that need the roof as it was built when its ends along the walls that cut it were left open
   private static boolean closedCutEnds = true;
@@ -200,6 +201,67 @@ final class AssistantRoofModel {
     return this.points.length;
   }
 
+  /**
+   * Returns the lines where the roof ends without a wall of its own under it, which the walls of the home
+   * or another roof must close: its edges along a taller wall, its gables when it's built without gable
+   * walls, the fronts of its dormers at a wall that clips it, and the sides where walls cut it.
+   * @return each line as {x1, y1, x2, y2, x and y of the direction toward the inside of the roof, the
+   *         number of the edge from 1 or 0, 1 if gable walls would close it}
+   */
+  List<double []> getOpenEnds() {
+    List<double []> ends = new ArrayList<double []>();
+    for (int edge = 0; edge < this.points.length; edge++) {
+      boolean clipped = this.edgeClips [edge] || this.edgeAbuts [edge];
+      if (clipped || this.edgeTypes [edge] == AssistantRoofGeometry.GABLE && !this.gableWalls) {
+        double [] point = this.points [edge];
+        double [] next = this.points [(edge + 1) % this.points.length];
+        if (Math.hypot(next [0] - point [0], next [1] - point [1]) >= 1) {
+          double [] normal = getInwardNormal(edge);
+          ends.add(new double [] {point [0], point [1], next [0], next [1], normal [0], normal [1], edge + 1, clipped ? 0 : 1});
+        }
+      }
+    }
+    for (Map.Entry<AssistantRoofGeometry.Part, double []> front : this.clippedFronts.entrySet()) {
+      double [][] polygon = front.getKey().getPolygon();
+      if (front.getValue() [2] != 0 && polygon.length >= 4) {
+        double [] center = AssistantRoofGeometry.getCenter(polygon);
+        double length = Math.hypot(polygon [1][0] - polygon [0][0], polygon [1][1] - polygon [0][1]);
+        if (length >= 1) {
+          double nx = -(polygon [1][1] - polygon [0][1]) / length;
+          double ny = (polygon [1][0] - polygon [0][0]) / length;
+          if (nx * (center [0] - polygon [0][0]) + ny * (center [1] - polygon [0][1]) < 0) {
+            nx = -nx;
+            ny = -ny;
+          }
+          ends.add(new double [] {polygon [0][0], polygon [0][1], polygon [1][0], polygon [1][1], nx, ny, 0, 0});
+        }
+      }
+    }
+    if (this.geometry.hasCut()) {
+      Area footprint = this.geometry.getFootprint();
+      for (float [][] outline : AssistantMeshBuilder.getOutlines(footprint)) {
+        for (int i = 0; i < outline.length; i++) {
+          float [] point = outline [i];
+          float [] next = outline [(i + 1) % outline.length];
+          double length = Math.hypot(next [0] - point [0], next [1] - point [1]);
+          if (length < 1) {
+            continue;
+          }
+          double nx = -(next [1] - point [1]) / length;
+          double ny = (next [0] - point [0]) / length;
+          if (!footprint.contains((point [0] + next [0]) / 2 + nx * 0.05, (point [1] + next [1]) / 2 + ny * 0.05)) {
+            nx = -nx;
+            ny = -ny;
+          }
+          if (this.geometry.isCut((point [0] + next [0]) / 2 - nx * 0.05, (point [1] + next [1]) / 2 - ny * 0.05)) {
+            ends.add(new double [] {point [0], point [1], next [0], next [1], nx, ny, 0, 0});
+          }
+        }
+      }
+    }
+    return ends;
+  }
+
   boolean isEdgeSloped(int edge) {
     return this.edgeTypes [edge] == AssistantRoofGeometry.HIP;
   }
@@ -314,6 +376,7 @@ final class AssistantRoofModel {
       overhang = DEFAULT_OVERHANG;
     }
     this.eaveHeight = number(spec, "eave_height", 250);
+    this.gableWalls = flag(spec, "gable_walls", true);
     this.thickness = Math.max(1, Math.min(100, number(spec, "thickness", DEFAULT_THICKNESS)));
 
     // The kind of each edge: the one of the description, or the one the type of the roof gives

@@ -357,6 +357,79 @@ public class HomeStructureDefectsTest {
   }
 
   /**
+   * The end of a roof built without a wall of its own is closed by the walls under it, or reported.
+   */
+  @Test
+  public void testOpenRoofEnds() {
+    // A roof without gable walls over walls that stop at its eaves
+    run("{\"action\":\"add_rectangular_room\",\"name\":\"Shed\",\"x\":6000,\"y\":0,\"width\":400,\"depth\":300,"
+        + "\"thickness\":10,\"height\":250},"
+        + "{\"action\":\"add_roof\",\"name\":\"Shed roof\",\"points\":[[6000,0],[6400,0],[6400,300],[6000,300]],"
+        + "\"eave_height\":250,\"pitch\":30,\"overhang\":20,\"type\":\"gable\",\"gable_walls\":false}");
+    String check = run("{\"action\":\"check_home\"}");
+    assertEquals(check, 3, check.split("\\[roof_end_open\\] The roof F\\d+ \"Shed roof\" has no wall of its own along its edge ").length);
+    assertTrue(check, check.contains("cm high between the top of W"));
+    assertTrue(check, check.contains("\"raise_only\":true}, or fix_home (fixable)"));
+    int wallCount = this.home.getWalls().size();
+    String fix = run("{\"action\":\"fix_home\",\"types\":[\"roof_end_open\"]}");
+    assertTrue(fix, fix.contains("the walls were only raised where the roof is above them"));
+    assertTrue(this.home.getWalls().size() > wallCount);
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[roof_end_open]"));
+    for (Wall wall : this.home.getWalls()) {
+      assertTrue(wall.getHeight() == null || wall.getHeight() >= 249.9f);
+    }
+
+    // A roof on posts, without any wall: gable walls close it
+    run("{\"action\":\"add_roof\",\"name\":\"Carport roof\",\"points\":[[7000,0],[7400,0],[7400,300],[7000,300]],"
+        + "\"eave_height\":250,\"pitch\":30,\"overhang\":20,\"type\":\"gable\",\"gable_walls\":false}");
+    check = run("{\"action\":\"check_home\"}");
+    assertTrue(check, check.contains("\"Carport roof\" has no wall of its own along its edge "));
+    assertTrue(check, check.contains("between its eaves and its underside"));
+    assertTrue(check, check.contains("Close it with gable walls (modify_roof with \"gable_walls\":true, or fix_home)"));
+    run("{\"action\":\"fix_home\",\"types\":[\"roof_end_open\"]}");
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[roof_end_open]"));
+  }
+
+  /**
+   * A room whose outline passes a wall shows its lower ceiling in the room behind, and a roof that passes
+   * a wall at the height of a ceiling shows under it.
+   */
+  @Test
+  public void testCeilingAndRoofThroughWalls() {
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[ceiling_through_wall]"));
+    // The kitchen has a lower ceiling, and its outline goes 4 cm beyond the wall between it and the hallway
+    this.kitchen.setProperty("com.eteks.sweethome3d.ceilingHeight", "240");
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[ceiling_through_wall]"));
+    this.kitchen.setPoints(new float [][] {{0, 0}, {409, 0}, {409, 400}, {0, 400}});
+    String check = run("{\"action\":\"check_home\"}");
+    assertTrue(check, check.contains("[ceiling_through_wall] The outline of "));
+    assertTrue(check, check.contains("\"Kitchen\" passes " + com.eteks.sweethome3d.viewcontroller.HomeItemIds.getId(this.partition)
+        + " by 4 cm, at x 405-409, y 0-400: its ceiling, 240 cm above the floor, shows in "));
+    assertTrue(check, check.contains("\"Hallway\", whose ceiling is at 274 cm"));
+    String fix = run("{\"action\":\"fix_home\",\"types\":[\"ceiling_through_wall\"]}");
+    assertTrue(fix, fix.contains("back to its side of the walls it passed"));
+    assertEquals(4, this.kitchen.getPointCount());
+    for (float [] point : this.kitchen.getPoints()) {
+      assertTrue("x = " + point [0], point [0] <= 400.5f);
+    }
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[ceiling_through_wall]"));
+    this.homeController.undo();
+    assertEquals(409f, this.kitchen.getPoints() [1][0], 0.01f);
+    this.kitchen.setPoints(new float [][] {{0, 0}, {395, 0}, {395, 400}, {0, 400}});
+    this.kitchen.setProperty("com.eteks.sweethome3d.ceilingHeight", null);
+
+    // The overhang of a roof beside the kitchen passes its wall at the height of its ceiling
+    this.kitchen.setCeilingVisible(true);
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[roof_in_room]"));
+    run("{\"action\":\"add_roof\",\"name\":\"Wing roof\",\"points\":[[-400,0],[-5,0],[-5,400],[-400,400]],"
+        + "\"eave_height\":280,\"pitch\":30,\"overhang\":30,\"type\":\"hip\"}");
+    check = run("{\"action\":\"check_home\"}");
+    assertTrue(check, check.contains("[roof_in_room] The roof "));
+    assertTrue(check, check.contains("\"Wing roof\" comes into ") && check.contains("\"Kitchen\" on its "));
+    assertTrue(check, check.contains("(it passes the wall at the height of the ceiling, and its underside shows under it)"));
+  }
+
+  /**
    * The walls of a dormer stand on the roof: a room in the dormer is open under them where its own walls stop.
    */
   @Test

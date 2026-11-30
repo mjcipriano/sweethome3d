@@ -86,6 +86,140 @@ final class HomeStructureDefects {
     checkDormerFloors(home, rooms, issues, counts);
     checkDormerSeams(home, issues, counts);
     checkCeilingSlits(home, rooms, issues, counts);
+    checkOpenRoofEnds(home, walls, issues, counts);
+  }
+
+  /** An end of a roof open on less than this height is closed by what stands under it. */
+  private static final float MIN_END_GAP = 3;
+
+  /**
+   * Reports the ends of the roofs built by <code>add_roof</code> that nothing closes: along an edge at a
+   * taller wall, a gable built without gable walls, the front of a dormer at a wall that clips the roof or
+   * a side where walls cut the roof, the roof has no wall of its own. Where the walls of the home under such
+   * an end stop under the underside of the roof, and no other roof passes there, the inside shows from outside.
+   */
+  private static void checkOpenRoofEnds(Home home, List<Wall> walls, List<Issue> issues, int [] counts) {
+    List<HomeDefects.RoofData> roofs = null;
+    for (HomeRoofs.Roof roof : HomeRoofs.get(home)) {
+      if (!isViewable(roof.piece.getLevel())) {
+        continue;
+      }
+      List<double []> ends = roof.model.getOpenEnds();
+      if (ends.isEmpty()) {
+        continue;
+      }
+      if (roofs == null) {
+        roofs = HomeDefects.getRoofs(home);
+      }
+      AssistantRoofGeometry geometry = roof.model.getGeometry();
+      double eave = roof.elevation + roof.model.getEaveHeight();
+      String roofId = HomeItemIds.getId(roof.piece) != null ? HomeItemIds.getId(roof.piece) : "";
+      for (double [] end : ends) {
+        double length = Math.hypot(end [2] - end [0], end [3] - end [1]);
+        int count = (int)Math.max(1, Math.floor(length / 10));
+        double step = length / count;
+        // The open part found so far along this end: {from, to, highest gap}
+        double [] run = null;
+        Wall runWall = null;
+        HomePieceOfFurniture runRoof = null;
+        List<Object []> runs = new ArrayList<Object []>();
+        for (int i = 0; i <= count; i++) {
+          double along = i < count ? step * (i + 0.5) : -1;
+          double gap = 0;
+          Wall under = null;
+          HomePieceOfFurniture otherRoof = null;
+          if (i < count) {
+            double x = end [0] + (end [2] - end [0]) * along / length;
+            double y = end [1] + (end [3] - end [1]) * along / length;
+            double underside = roof.elevation + geometry.getCeilingHeight(x + end [4] * 0.5, y + end [5] * 0.5);
+            if (!Double.isNaN(underside) && underside > eave + MIN_END_GAP) {
+              double closed = eave;
+              for (Wall wall : walls) {
+                if (!home.getWalls().contains(wall) || !isViewable(wall.getLevel()) || wall.getLength() < 1
+                    || wall.getArcExtent() != null && wall.getArcExtent().floatValue() != 0) {
+                  continue;
+                }
+                double wallLength = wall.getLength();
+                double ux = (wall.getXEnd() - wall.getXStart()) / wallLength;
+                double uy = (wall.getYEnd() - wall.getYStart()) / wallLength;
+                double place = (x - wall.getXStart()) * ux + (y - wall.getYStart()) * uy;
+                double distance = Math.abs((x - wall.getXStart()) * -uy + (y - wall.getYStart()) * ux);
+                if (place < -2 || place > wallLength + 2 || distance > wall.getThickness() / 2 + 10) {
+                  continue;
+                }
+                float base = HomeDefects.getElevation(wall.getLevel());
+                double top = base + HomeDefects.getWallHeight(home, wall, (float)Math.max(0, Math.min(1, place / wallLength)));
+                // A wall that stops at the eaves is the one to raise
+                if (base < underside - 1 && top > closed - 0.5) {
+                  closed = Math.max(closed, top);
+                  under = wall;
+                  otherRoof = null;
+                }
+              }
+              // Another roof that passes there hides what is under its top
+              for (HomeDefects.RoofData other : roofs) {
+                if (other.roof.piece != roof.piece && isViewable(other.roof.piece.getLevel())) {
+                  double top = other.getTop(x - end [4] * 2, y - end [5] * 2);
+                  if (!Double.isNaN(top) && top > closed) {
+                    closed = top;
+                    otherRoof = other.roof.piece;
+                  }
+                }
+              }
+              gap = underside - closed;
+            }
+          }
+          if (gap > MIN_END_GAP) {
+            if (run == null) {
+              run = new double [] {along - step / 2, along + step / 2, gap};
+              runWall = under;
+              runRoof = otherRoof;
+            } else {
+              run [1] = along + step / 2;
+              if (gap > run [2]) {
+                run [2] = gap;
+                runWall = under != null ? under : runWall;
+                runRoof = otherRoof;
+              }
+            }
+            if (runWall == null) {
+              runWall = under;
+            }
+          } else if (run != null) {
+            if (run [1] - run [0] >= 20) {
+              runs.add(new Object [] {run, runWall, runRoof});
+            }
+            run = null;
+            runWall = null;
+            runRoof = null;
+          }
+        }
+        for (Object [] open : runs) {
+          double [] part = (double [])open [0];
+          Wall wall = (Wall)open [1];
+          HomePieceOfFurniture otherRoof = (HomePieceOfFurniture)open [2];
+          boolean gable = end [7] != 0;
+          String message = "The roof " + HomeDefects.name(roofId, roof.piece.getName()) + " has no wall of its own "
+              + (end [6] > 0 ? "along its edge " + (int)end [6] : "where a wall cuts it") + ", and its end is open from ("
+              + Math.round(end [0] + (end [2] - end [0]) * part [0] / length) + ", "
+              + Math.round(end [1] + (end [3] - end [1]) * part [0] / length) + ") to ("
+              + Math.round(end [0] + (end [2] - end [0]) * part [1] / length) + ", "
+              + Math.round(end [1] + (end [3] - end [1]) * part [1] / length) + "), up to "
+              + HomeDefects.format(Math.round(part [2])) + " cm high between "
+              + (otherRoof != null && wall == null
+                  ? "the top of the roof " + HomeDefects.name(HomeItemIds.getId(otherRoof) != null ? HomeItemIds.getId(otherRoof) : "", otherRoof.getName())
+                  : wall != null ? "the top of " + HomeDefects.id(wall, "W", walls.indexOf(wall)) : "its eaves")
+              + " and its underside: the inside shows from outside. "
+              + (wall != null
+                  ? "Raise the wall to the roof: {\"action\":\"fit_walls_to_roof\",\"roof\":\"" + roofId + "\",\"ids\":[\""
+                    + HomeDefects.id(wall, "W", walls.indexOf(wall)) + "\"],\"raise_only\":true}, or fix_home"
+                  : gable
+                      ? "Close it with gable walls (modify_roof with \"gable_walls\":true, or fix_home), or add a wall under it and fit it to the roof"
+                      : "Add a wall under it and fit it to the roof (fit_walls_to_roof with its id)");
+          HomeDiagnostics.add(issues, counts, new Issue(Type.ROOF_END_OPEN, message, roof.piece, wall, wall != null || gable, 0));
+        }
+      }
+    }
   }
 
   /**

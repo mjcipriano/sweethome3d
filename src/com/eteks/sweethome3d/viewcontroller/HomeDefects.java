@@ -559,6 +559,7 @@ final class HomeDefects {
       int underOnGrid = 0;
       int coplanar = 0;
       int gutter = 0;
+      int atCeiling = 0;
       double depth = 0;
       double lowest = Double.MAX_VALUE;
       double sumX = 0;
@@ -587,6 +588,14 @@ final class HomeDefects {
             lowest = Math.min(lowest, top);
             sumX += sample [0];
             sumY += sample [1];
+          } else if (isRoom && !Double.isNaN(floor) && !Double.isNaN(underside) && underside < ceiling - 1
+                     && underside > floor + ROOF_IN_ROOM_MARGIN && top >= ceiling - ROOF_IN_ROOM_MARGIN) {
+            // At the height of the ceiling: the underside of the roof shows under it, as a slab at the top of a wall
+            atCeiling++;
+            depth = Math.max(depth, getDistanceToSides(polygon, sample [0], sample [1]));
+            lowest = Math.min(lowest, underside);
+            sumX += sample [0];
+            sumY += sample [1];
           }
         } else if (isRoom && roof.gutters != null && roof.eave < ceiling - ROOF_IN_ROOM_MARGIN
                    && roof.eave > floor + ROOF_IN_ROOM_MARGIN && roof.gutters.contains(sample [0], sample [1])
@@ -604,9 +613,9 @@ final class HomeDefects {
       }
       String roofLabel = name(id(roof.roof.piece, "F", furniture.indexOf(roof.roof.piece)), roof.roof.piece.getName());
       boolean roofOverIt = covered >= 0.5 * gridCount;
-      if (under + gutter >= 2) {
-        double x = sumX / (under + gutter);
-        double y = sumY / (under + gutter);
+      if (under + gutter + atCeiling >= 2) {
+        double x = sumX / (under + gutter + atCeiling);
+        double y = sumY / (under + gutter + atCeiling);
         if (roofOverIt && ownCeiling && underOnGrid >= 2) {
           // The roof of this room or of this slab: its ceiling comes out of it
           HomeDiagnostics.add(issues, counts, new Issue(Type.CEILING_ABOVE_ROOF, "The ceiling of " + label + ", "
@@ -620,7 +629,8 @@ final class HomeDefects {
               + " on its " + getSide(bounds, x, y) + " side, " + format(Math.max(1, Math.round(depth))) + " cm into the room"
               + " and " + format(Math.round(lowest - floor)) + " cm above its floor, under its ceiling at "
               + format(Math.round(ceiling - floor)) + " cm"
-              + (under == 0 ? " (its gutter and its downspouts)" : gutter > 0 ? " (with its gutter)" : "")
+              + (under == 0 && gutter == 0 ? " (it passes the wall at the height of the ceiling, and its underside shows under it)"
+                  : under == 0 && atCeiling == 0 ? " (its gutter and its downspouts)" : gutter > 0 ? " (with its gutter)" : "")
               // Edges are numbered from 1 in the commands of roofs
               + (edge >= 0 ? ". Its edge " + (edge + 1) + " is the one to stop at the wall of the room: modify_roof with "
                   + "\"edge\":{\"index\":" + (edge + 1) + ",\"type\":\"clip\"}, or fix_home, which cuts the roof along the walls of the room" : ""),

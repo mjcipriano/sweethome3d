@@ -81,6 +81,7 @@ final class HomeOpenDefects {
     }
     checkOpenSides(home, furniture, walls, rooms, finishedRooms, issues, counts);
     checkRoomOverlaps(home, rooms, issues, counts);
+    checkCeilingsThroughWalls(home, walls, rooms, issues, counts);
     Map<Level, LevelPlan> plans = new HashMap<Level, LevelPlan>();
     checkWallJogs(home, walls, finishedRooms, plans, issues, counts);
     checkWallCavities(home, walls, rooms, finishedRooms, plans, issues, counts);
@@ -539,6 +540,176 @@ final class HomeOpenDefects {
       }
     }
     return Math.abs(surface) / 2;
+  }
+
+  /** The outline of a room that passes a wall by less than this is the imprecision of a drawing. */
+  private static final float MIN_PASS = 1;
+  /** What a room has farther than this beyond a wall is another part of the room, not a strip left there. */
+  private static final float MAX_PASS = 30;
+
+  /**
+   * A strip of a room beyond a wall: its shape, the wall, how far it goes beyond the wall, and the room it shows in.
+   */
+  private static final class PassedWall {
+    Area   strip;
+    Wall   wall;
+    double depth;
+    Room   other;
+  }
+
+  /**
+   * Returns the strips of a room that lie beyond a wall of its level: the parts of its outline that the
+   * walls separate from the room, a few centimeters deep.
+   */
+  private static List<PassedWall> getPassedWalls(Home home, Room room, List<Room> rooms) {
+    List<PassedWall> passed = new ArrayList<PassedWall>();
+    if (room.getPointCount() < 3 || !home.getRooms().contains(room)) {
+      return passed;
+    }
+    Area area = HomeDefects.getArea(room.getPoints());
+    Rectangle2D roomBounds = area.getBounds2D();
+    List<Wall> levelWalls = new ArrayList<Wall>();
+    Area wallsArea = new Area();
+    for (Wall wall : home.getWalls()) {
+      if (wall.getLevel() == room.getLevel() && wall.getLength() >= 1) {
+        Area wallArea = HomeDefects.getArea(wall.getPoints());
+        if (wallArea.getBounds2D().intersects(roomBounds)) {
+          levelWalls.add(wall);
+          wallsArea.add(wallArea);
+        }
+      }
+    }
+    if (levelWalls.isEmpty()) {
+      return passed;
+    }
+    area.subtract(wallsArea);
+    List<float [][]> parts = AssistantMeshBuilder.getOutlines(area);
+    if (parts.size() < 2) {
+      return passed;
+    }
+    // The room itself is its largest part
+    double largest = 0;
+    List<Area> partAreas = new ArrayList<Area>();
+    for (float [][] part : parts) {
+      Area partArea = HomeDefects.getArea(part);
+      partAreas.add(partArea);
+      largest = Math.max(largest, getSurface(partArea));
+    }
+    for (Area part : partAreas) {
+      double surface = getSurface(part);
+      Rectangle2D bounds = part.getBounds2D();
+      double length = Math.max(bounds.getWidth(), bounds.getHeight());
+      double depth = surface / Math.max(1, length);
+      if (surface >= largest || length < 30 || depth < MIN_PASS || depth > MAX_PASS
+          // Not a hole of the room, as the place of a column
+          || !area.contains(bounds.getCenterX(), bounds.getCenterY()) && !area.intersects(bounds)) {
+        continue;
+      }
+      // The wall it lies along
+      Wall closest = null;
+      double closestDistance = 3;
+      for (Wall wall : levelWalls) {
+        double distance = java.awt.geom.Line2D.ptSegDist(wall.getXStart(), wall.getYStart(), wall.getXEnd(), wall.getYEnd(),
+            bounds.getCenterX(), bounds.getCenterY()) - wall.getThickness() / 2 - depth / 2;
+        if (distance < closestDistance) {
+          closestDistance = distance;
+          closest = wall;
+        }
+      }
+      if (closest == null) {
+        continue;
+      }
+      PassedWall strip = new PassedWall();
+      strip.strip = part;
+      strip.wall = closest;
+      strip.depth = depth;
+      for (Room other : rooms) {
+        if (other != room && other.getLevel() == room.getLevel() && other.getPointCount() >= 3 && home.getRooms().contains(other)
+            && !HomeDefects.isVoidRoom(other) && other.containsPoint((float)bounds.getCenterX(), (float)bounds.getCenterY(), 0)) {
+          strip.other = other;
+          break;
+        }
+      }
+      passed.add(strip);
+    }
+    return passed;
+  }
+
+  /**
+   * Reports the rooms whose outline passes a wall into a room with a ceiling at another height: their
+   * ceiling shows as an edge beyond the wall.
+   */
+  private static void checkCeilingsThroughWalls(Home home, List<Wall> walls, List<Room> rooms, List<Issue> issues, int [] counts) {
+    for (Room room : rooms) {
+      if (!isViewable(room.getLevel()) || HomeDefects.isVoidRoom(room) || HomeCeilingGaps.isCeilingOnly(room)
+          || HomeDefects.isOutdoorRoom(home, room)) {
+        continue;
+      }
+      for (PassedWall passed : getPassedWalls(home, room, rooms)) {
+        if (passed.other == null) {
+          continue;
+        }
+        float floor = HomeDefects.getElevation(room.getLevel());
+        double ownCeiling = HomeCeilingGaps.getOwnCeilingElevation(home, room);
+        double otherOwnCeiling = HomeCeilingGaps.getOwnCeilingElevation(home, passed.other);
+        double ceiling = Double.isNaN(ownCeiling) ? floor + HomeDefects.getLevelHeight(home, room.getLevel()) : ownCeiling;
+        double otherCeiling = Double.isNaN(otherOwnCeiling) ? floor + HomeDefects.getLevelHeight(home, room.getLevel()) : otherOwnCeiling;
+        if (Math.abs(ceiling - otherCeiling) < 1 || !room.isCeilingVisible() && Double.isNaN(ownCeiling)) {
+          continue;
+        }
+        Rectangle2D bounds = passed.strip.getBounds2D();
+        HomeDiagnostics.add(issues, counts, new Issue(Type.CEILING_THROUGH_WALL, "The outline of " + label(room, rooms)
+            + " passes " + wallId(passed.wall, walls) + " by " + HomeDefects.format(Math.round(passed.depth * 10) / 10.) + " cm, at x "
+            + Math.round(bounds.getMinX()) + "-" + Math.round(bounds.getMaxX()) + ", y " + Math.round(bounds.getMinY()) + "-"
+            + Math.round(bounds.getMaxY()) + ": its ceiling, " + HomeDefects.format(Math.round(ceiling - floor)) + " cm above the floor, shows "
+            + "in " + label(passed.other, rooms) + ", whose ceiling is at " + HomeDefects.format(Math.round(otherCeiling - floor))
+            + " cm. Bring its points back to its side of the wall (modify_room with \"points\", or fix_home)", room, passed.wall));
+      }
+    }
+  }
+
+  /**
+   * Returns the points of a room once the strips it has beyond the walls of its level are removed, its
+   * outline brought back to the middle of these walls, or <code>null</code> if it has none.
+   */
+  static float [][] getPointsWithinWalls(Home home, Room room) {
+    List<PassedWall> passedWalls = getPassedWalls(home, room, home.getRooms());
+    if (passedWalls.isEmpty()) {
+      return null;
+    }
+    Area area = HomeDefects.getArea(room.getPoints());
+    for (PassedWall passed : passedWalls) {
+      // The strip, and the half of the wall on its side
+      Area removed = new Area(new BasicStroke(passed.wall.getThickness(), BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER)
+          .createStrokedShape(passed.strip));
+      removed.intersect(HomeDefects.getArea(passed.wall.getPoints()));
+      removed.add(new Area(new BasicStroke(0.4f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER).createStrokedShape(passed.strip)));
+      removed.add(passed.strip);
+      area.subtract(removed);
+    }
+    float [][] largest = null;
+    double largestSurface = 0;
+    for (float [][] outline : AssistantMeshBuilder.getOutlines(area)) {
+      double surface = getSurface(HomeDefects.getArea(outline));
+      if (surface > largestSurface) {
+        largestSurface = surface;
+        largest = outline;
+      }
+    }
+    if (largest == null) {
+      return null;
+    }
+    // Without the points that the cut left in line with their neighbors
+    List<float []> points = new ArrayList<float []>(java.util.Arrays.asList(largest));
+    for (int i = points.size() - 1; i >= 0 && points.size() > 3; i--) {
+      float [] previous = points.get((i + points.size() - 1) % points.size());
+      float [] point = points.get(i);
+      float [] next = points.get((i + 1) % points.size());
+      if (java.awt.geom.Line2D.ptSegDist(previous [0], previous [1], next [0], next [1], point [0], point [1]) < 0.3) {
+        points.remove(i);
+      }
+    }
+    return points.size() >= 3 ? points.toArray(new float [points.size()][]) : null;
   }
 
   /**

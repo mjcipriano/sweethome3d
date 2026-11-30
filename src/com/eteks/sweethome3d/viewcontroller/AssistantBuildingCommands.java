@@ -1748,6 +1748,11 @@ class AssistantBuildingCommands {
     final java.util.Map<Selectable, List<Selectable>> roofRooms = new java.util.LinkedHashMap<Selectable, List<Selectable>>();
     final List<Selectable> rebuiltRoofs = new ArrayList<Selectable>();
     final List<Selectable> seamedRoofs = new ArrayList<Selectable>();
+    // The walls under the open end of each roof, and the roofs that get gable walls
+    final java.util.Map<Selectable, List<Wall>> openEndWalls = new java.util.LinkedHashMap<Selectable, List<Wall>>();
+    final List<Selectable> gableWallRoofs = new ArrayList<Selectable>();
+    // The rooms whose outline passes a wall
+    final List<Selectable> passingRooms = new ArrayList<Selectable>();
     final List<Selectable> rebuiltCeilings = new ArrayList<Selectable>();
     for (Issue issue : issues) {
       switch (issue.getType()) {
@@ -1803,6 +1808,22 @@ class AssistantBuildingCommands {
         case DORMER_SEAM :
         case ROOF_SEAM :
           addOnce(seamedRoofs, issue.getItem());
+          break;
+        case CEILING_THROUGH_WALL :
+          addOnce(passingRooms, issue.getItem());
+          break;
+        case ROOF_END_OPEN :
+          if (issue.getOtherItem() instanceof Wall) {
+            // The wall under the end goes up to the roof
+            if (openEndWalls.get(issue.getItem()) == null) {
+              openEndWalls.put(issue.getItem(), new ArrayList<Wall>());
+            }
+            if (!openEndWalls.get(issue.getItem()).contains(issue.getOtherItem())) {
+              openEndWalls.get(issue.getItem()).add((Wall)issue.getOtherItem());
+            }
+          } else {
+            addOnce(gableWallRoofs, issue.getItem());
+          }
           break;
         case DOWNSPOUT_OFF_WALL :
           // Built again once the other repairs are done
@@ -2044,6 +2065,71 @@ class AssistantBuildingCommands {
           fixed [0]++;
         }
         notes.addAll(gutterNotes);
+      }
+    }
+    // The rooms that pass a wall come back to their side of it
+    for (Selectable item : passingRooms) {
+      final Room room = (Room)item;
+      final float [][] points = this.home.getRooms().contains(room) ? HomeOpenDefects.getPointsWithinWalls(this.home, room) : null;
+      if (points != null) {
+        List<Selectable> changed = new ArrayList<Selectable>();
+        changed.add(room);
+        this.executor.postModification(changed, new Runnable() {
+            public void run() {
+              room.setPoints(points);
+            }
+          });
+        tally [4]++;
+        fixed [0]++;
+        notes.add("Brought the outline of " + this.executor.getId(room) + " back to its side of the walls it passed");
+      }
+    }
+    // The walls under the open end of a roof go up to it; the walls of a taller part of the building are only raised
+    for (java.util.Map.Entry<Selectable, List<Wall>> entry : openEndWalls.entrySet()) {
+      List<Object> ids = new ArrayList<Object>();
+      for (Wall wall : entry.getValue()) {
+        if (!deletedItems.contains(wall) && this.home.getWalls().contains(wall)) {
+          ids.add(this.executor.getId(wall));
+        }
+      }
+      if (!ids.isEmpty() && this.home.getFurniture().contains(entry.getKey())) {
+        java.util.Map<String, Object> parameters = new java.util.LinkedHashMap<String, Object>();
+        parameters.put("action", "fit_walls_to_roof");
+        parameters.put("roof", this.executor.getId(entry.getKey()));
+        parameters.put("ids", ids);
+        parameters.put("raise_only", Boolean.TRUE);
+        List<String> fitNotes = new ArrayList<String>();
+        int [] fitTally = new int [tally.length];
+        this.executor.applySubCommand(new AssistantCommand("fit_walls_to_roof", parameters), fitTally, fitNotes);
+        int changes = 0;
+        for (int i = 0; i < tally.length; i++) {
+          tally [i] += fitTally [i];
+          changes += fitTally [i];
+        }
+        if (changes > 0) {
+          fixed [0] += ids.size();
+        }
+        notes.addAll(fitNotes);
+      }
+    }
+    for (Selectable roof : gableWallRoofs) {
+      if (!deletedItems.contains(roof) && this.home.getFurniture().contains(roof)) {
+        java.util.Map<String, Object> parameters = new java.util.LinkedHashMap<String, Object>();
+        parameters.put("action", "modify_roof");
+        parameters.put("roof", this.executor.getId(roof));
+        parameters.put("gable_walls", Boolean.TRUE);
+        List<String> roofNotes = new ArrayList<String>();
+        int [] roofTally = new int [tally.length];
+        this.executor.applySubCommand(new AssistantCommand("modify_roof", parameters), roofTally, roofNotes);
+        int changes = 0;
+        for (int i = 0; i < tally.length; i++) {
+          tally [i] += roofTally [i];
+          changes += roofTally [i];
+        }
+        if (changes > 0) {
+          fixed [0]++;
+        }
+        notes.addAll(roofNotes);
       }
     }
     // The roofs whose dormers have open corners are built again as they are
