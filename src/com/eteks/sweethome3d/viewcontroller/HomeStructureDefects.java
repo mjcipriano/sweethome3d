@@ -84,6 +84,7 @@ final class HomeStructureDefects {
     checkDoorsAboveFloors(home, furniture, rooms, issues, counts);
     checkDownspouts(furniture, issues, counts);
     checkDormerFloors(home, rooms, issues, counts);
+    checkDormerSeams(home, issues, counts);
     checkCeilingSlits(home, rooms, issues, counts);
   }
 
@@ -114,6 +115,195 @@ final class HomeStructureDefects {
             + "fix_home builds the ceiling again, closed down to these walls", room, ceiling));
       }
     }
+  }
+
+  /**
+   * Reports the dormers whose walls don't meet at a corner in the model of their roof, as in the roofs
+   * built before these walls were made to: the outside shows through a slit as high as the walls.
+   */
+  private static void checkDormerSeams(Home home, List<Issue> issues, int [] counts) {
+    for (HomeRoofs.Roof roof : HomeRoofs.get(home)) {
+      if (!isViewable(roof.piece.getLevel()) || roof.model.getDormerCount() == 0) {
+        continue;
+      }
+      List<GeneratedModelFaces.Face> faces = GeneratedModelFaces.getFaces(roof.piece, 200000);
+      if (faces == null) {
+        continue;
+      }
+      int dormer = 0;
+      for (AssistantRoofGeometry.Part part : roof.model.getGeometry().getParts()) {
+        if (!part.isDormer()) {
+          continue;
+        }
+        dormer++;
+        double [][] corner = getOpenDormerCorner(part.getPolygon(), faces, roof.model.getGeometry());
+        if (corner != null) {
+          HomeDiagnostics.add(issues, counts, new Issue(Type.DORMER_SEAM, "The walls of the dormer " + dormer + " of the roof "
+              + HomeDefects.name(HomeItemIds.getId(roof.piece) != null ? HomeItemIds.getId(roof.piece) : "", roof.piece.getName())
+              + " don't meet at its corner at x " + Math.round(corner [0][0]) + ", y " + Math.round(corner [0][1])
+              + ": the outside shows through a slit from " + Math.round(corner [1][0]) + " to " + Math.round(corner [1][1])
+              + " cm high. The roof was built by an earlier version: build it again (modify_roof with \"rebuild\":true, "
+              + "or fix_home)", roof.piece, null));
+        }
+      }
+    }
+  }
+
+  /**
+   * Returns the first corner of the polygon of a dormer where a look from inside goes out between the
+   * two walls that the faces of its roof have at that corner: {{x, y}, {lowest height, highest height}},
+   * or <code>null</code> if its walls meet at each corner where it has two walls. The corners at less
+   * than 10 cm from what walls of the home cut out of the roof aren't looked at.
+   */
+  private static final double [][] CORNER_LOOKS = {{0.3, 0.1}, {0.1, 0.3}, {0.25, 0.15}, {0.15, 0.25}};
+
+  static double [][] getOpenDormerCorner(double [][] polygon, List<GeneratedModelFaces.Face> faces, AssistantRoofGeometry geometry) {
+    if (polygon == null || polygon.length < 3) {
+      return null;
+    }
+    double [] center = AssistantRoofGeometry.getCenter(polygon);
+    double minX = Double.MAX_VALUE;
+    double minY = Double.MAX_VALUE;
+    double maxX = -Double.MAX_VALUE;
+    double maxY = -Double.MAX_VALUE;
+    for (double [] point : polygon) {
+      minX = Math.min(minX, point [0]);
+      minY = Math.min(minY, point [1]);
+      maxX = Math.max(maxX, point [0]);
+      maxY = Math.max(maxY, point [1]);
+    }
+    // The faces at the dormer, and the heights where they stand
+    List<float [][]> near = new ArrayList<float [][]>();
+    double low = Double.MAX_VALUE;
+    double high = -Double.MAX_VALUE;
+    for (GeneratedModelFaces.Face face : faces) {
+      boolean inside = false;
+      for (float [] point : face.points) {
+        inside |= point [0] >= minX - 5 && point [0] <= maxX + 5 && point [1] >= minY - 5 && point [1] <= maxY + 5;
+      }
+      if (inside) {
+        near.add(face.points);
+        for (float [] point : face.points) {
+          low = Math.min(low, point [2]);
+          high = Math.max(high, point [2]);
+        }
+      }
+    }
+    for (int i = 0; i < polygon.length; i++) {
+      double [] previous = polygon [(i + polygon.length - 1) % polygon.length];
+      double [] point = polygon [i];
+      double [] next = polygon [(i + 1) % polygon.length];
+      double length1 = Math.hypot(point [0] - previous [0], point [1] - previous [1]);
+      double length2 = Math.hypot(next [0] - point [0], next [1] - point [1]);
+      if (length1 < 10 || length2 < 10) {
+        continue;
+      }
+      // Where walls of the home cut the roof, they close the dormer with the ones of the roof
+      boolean cut = false;
+      for (int dx = -10; dx <= 10 && !cut; dx += 5) {
+        for (int dy = -10; dy <= 10 && !cut; dy += 5) {
+          cut = geometry.isCut(point [0] + dx, point [1] + dy);
+        }
+      }
+      if (cut) {
+        continue;
+      }
+      // The directions that go in the dormer from each of the two sides of the corner
+      double [] in1 = getInwardNormal(previous, point, center);
+      double [] in2 = getInwardNormal(point, next, center);
+      if (Math.abs(in1 [0] * in2 [0] + in1 [1] * in2 [1]) > 0.5) {
+        continue;
+      }
+      double reach = Math.min(40, Math.min(length1, length2) / 2);
+      double eyeX = point [0] + (in1 [0] + in2 [0]) * reach;
+      double eyeY = point [1] + (in1 [1] + in2 [1]) * reach;
+      double openLow = Double.NaN;
+      double openHigh = Double.NaN;
+      int open = 0;
+      for (double height = low + 3; height < high; height += 4) {
+        // Seen at this height, both walls close the dormer 6 cm from the corner...
+        // (the first thing in the way is 10 cm at most before the end of the look: a wall, not the roof over an eye under it)
+        double wall1 = getHiddenLength(near, eyeX, eyeY, point [0] + in2 [0] * 6 - in1 [0] * 3, point [1] + in2 [1] * 6 - in1 [1] * 3, height);
+        double wall2 = getHiddenLength(near, eyeX, eyeY, point [0] + in1 [0] * 6 - in2 [0] * 3, point [1] + in1 [1] * 6 - in2 [1] * 3, height);
+        if (!(wall1 <= 10) || !(wall2 <= 10)) {
+          continue;
+        }
+        // ...and nothing closes it at the corner
+        for (double [] shift : CORNER_LOOKS) {
+          if (Double.isNaN(getHiddenLength(near, eyeX, eyeY, point [0] - in1 [0] * shift [0] - in2 [0] * shift [1],
+                  point [1] - in1 [1] * shift [0] - in2 [1] * shift [1], height))) {
+            openLow = Double.isNaN(openLow) ? height : openLow;
+            openHigh = height;
+            open++;
+            break;
+          }
+        }
+      }
+      if (open >= 2) {
+        return new double [][] {{point [0], point [1]}, {openLow, openHigh}};
+      }
+    }
+    return null;
+  }
+
+  private static double [] getInwardNormal(double [] start, double [] end, double [] center) {
+    double length = Math.hypot(end [0] - start [0], end [1] - start [1]);
+    double [] normal = {-(end [1] - start [1]) / length, (end [0] - start [0]) / length};
+    if (normal [0] * (center [0] - start [0]) + normal [1] * (center [1] - start [1]) < 0) {
+      normal [0] = -normal [0];
+      normal [1] = -normal [1];
+    }
+    return normal;
+  }
+
+  /**
+   * Returns how far before its end the look from an eye to a point 3 cm beyond the given point, both
+   * at the same height, meets a first face, or <code>NaN</code> if no face is in its way.
+   */
+  private static double getHiddenLength(List<float [][]> faces, double eyeX, double eyeY, double x, double y, double height) {
+    double length = Math.hypot(x - eyeX, y - eyeY);
+    double [] origin = {eyeX, eyeY, height};
+    double [] direction = {(x - eyeX) * (length + 3) / length, (y - eyeY) * (length + 3) / length, 0};
+    double first = Double.NaN;
+    for (float [][] face : faces) {
+      for (int i = 1; i + 1 < face.length; i++) {
+        double t = getCrossing(origin, direction, face [0], face [i], face [i + 1]);
+        if (!Double.isNaN(t) && !(first <= t)) {
+          first = t;
+        }
+      }
+    }
+    return Double.isNaN(first) ? Double.NaN : (1 - first) * (length + 3);
+  }
+
+  /**
+   * Returns where the segment from <code>origin</code> to <code>origin + direction</code> crosses
+   * a triangle, from 0 at its start to 1 at its end, or <code>NaN</code> if it doesn't cross it.
+   */
+  private static double getCrossing(double [] origin, double [] direction, float [] a, float [] b, float [] c) {
+    double e1x = b [0] - a [0], e1y = b [1] - a [1], e1z = b [2] - a [2];
+    double e2x = c [0] - a [0], e2y = c [1] - a [1], e2z = c [2] - a [2];
+    double px = direction [1] * e2z - direction [2] * e2y;
+    double py = direction [2] * e2x - direction [0] * e2z;
+    double pz = direction [0] * e2y - direction [1] * e2x;
+    double determinant = e1x * px + e1y * py + e1z * pz;
+    if (Math.abs(determinant) < 1E-9) {
+      return Double.NaN;
+    }
+    double tx = origin [0] - a [0], ty = origin [1] - a [1], tz = origin [2] - a [2];
+    double u = (tx * px + ty * py + tz * pz) / determinant;
+    if (u < 0 || u > 1) {
+      return Double.NaN;
+    }
+    double qx = ty * e1z - tz * e1y;
+    double qy = tz * e1x - tx * e1z;
+    double qz = tx * e1y - ty * e1x;
+    double v = (direction [0] * qx + direction [1] * qy + direction [2] * qz) / determinant;
+    if (v < 0 || u + v > 1) {
+      return Double.NaN;
+    }
+    double t = (e2x * qx + e2y * qy + e2z * qz) / determinant;
+    return t >= 0 && t <= 1 ? t : Double.NaN;
   }
 
   /**

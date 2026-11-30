@@ -53,6 +53,11 @@ final class AssistantRoofModel {
       new java.util.IdentityHashMap<AssistantRoofGeometry.Part, double []>();
   // How far the front of a dormer goes back to stand at the face of a wall that clips the roof
   private static final double MAX_DORMER_SHIFT = 150;
+  // How far the walls of a dormer are drawn out of their line, and how far they go down in the roof
+  static final double DORMER_WALL_SHIFT = 0.4;
+  private static final double DORMER_WALL_SKIRT = 1;
+  // Set to false by tests, to build the dormers of the versions that left their corners open
+  private static boolean closedDormerCorners = true;
   private final List<double []>       dormerPlaces = new ArrayList<double []>();
   private boolean []                  edgeAbuts;
   private boolean []                  edgeClips;
@@ -1108,7 +1113,7 @@ final class AssistantRoofModel {
         for (double [] piece : AssistantRoofGeometry.getProfile(point [0] + normal [0] * 0.02, point [1] + normal [1] * 0.02,
                  next [0] + normal [0] * 0.02, next [1] + normal [1] * 0.02, cells)) {
           addWall(mesh, point, next, piece [0], piece [1], this.eaveHeight, this.eaveHeight,
-              piece [2] - piece [4], piece [3] - piece [4], normal, gableMaterial);
+              piece [2] - piece [4], piece [3] - piece [4], normal, null, gableMaterial);
         }
       }
     }
@@ -1145,8 +1150,15 @@ final class AssistantRoofModel {
           continue;
         }
         // Drawn a hair out of its line, to hide a wall of the house fitted up to the roof in the same plane
-        double [] drawnPoint = {point [0] - normal [0] * 0.4, point [1] - normal [1] * 0.4};
-        double [] drawnNext = {next [0] - normal [0] * 0.4, next [1] - normal [1] * 0.4};
+        double [] drawnPoint = {point [0] - normal [0] * DORMER_WALL_SHIFT, point [1] - normal [1] * DORMER_WALL_SHIFT};
+        double [] drawnNext = {next [0] - normal [0] * DORMER_WALL_SHIFT, next [1] - normal [1] * DORMER_WALL_SHIFT};
+        // The walls of both sides of a corner are out of their line: each one goes on up to the other one,
+        // or the corner would be open between their ends
+        // {x, y, 1 if it goes on at its start, 1 if it goes on at its end}
+        double [] extension = !closedDormerCorners ? null
+            : new double [] {(next [0] - point [0]) / length * DORMER_WALL_SHIFT, (next [1] - point [1]) / length * DORMER_WALL_SHIFT,
+                isDormerWallAt(part, polygon, (side + polygon.length - 1) % polygon.length, point, center) ? 1 : 0,
+                isDormerWallAt(part, polygon, (side + 1) % polygon.length, next, center) ? 1 : 0};
         double x1 = point [0] + normal [0] * 0.02;
         double y1 = point [1] + normal [1] * 0.02;
         double x2 = next [0] + normal [0] * 0.02;
@@ -1179,19 +1191,22 @@ final class AssistantRoofModel {
               continue;
             }
             if (bottom != null && top != null) {
-              double bottom1 = interpolate(bottom, previous) - bottom [4];
-              double bottom2 = interpolate(bottom, limit) - bottom [4];
+              // The roof is lower under a wall drawn out of its line than at that line: the wall goes down in it
+              double bottom1 = interpolate(bottom, previous) - bottom [4] - DORMER_WALL_SKIRT;
+              double bottom2 = interpolate(bottom, limit) - bottom [4] - DORMER_WALL_SKIRT;
               double top1 = interpolate(top, previous) - top [4];
               double top2 = interpolate(top, limit) - top [4];
               if (wall != null) {
-                if (top1 > bottom1 + 0.05 || top2 > bottom2 + 0.05) {
+                if (top1 > bottom1 + DORMER_WALL_SKIRT + 0.05 || top2 > bottom2 + DORMER_WALL_SKIRT + 0.05) {
                   wall.add(AssistantMeshBuilder.getArea(new float [][] {
                       {(float)(previous * length), (float)bottom1}, {(float)(limit * length), (float)bottom2},
                       {(float)(limit * length), (float)Math.max(top2, bottom2)},
                       {(float)(previous * length), (float)Math.max(top1, bottom1)}}));
                 }
               } else {
-                addWall(mesh, drawnPoint, drawnNext, previous, limit, bottom1, bottom2, top1, top2, normal, gableMaterial);
+                if (top1 > bottom1 + DORMER_WALL_SKIRT + 0.05 || top2 > bottom2 + DORMER_WALL_SKIRT + 0.05) {
+                  addWall(mesh, drawnPoint, drawnNext, previous, limit, bottom1, bottom2, top1, top2, normal, extension, gableMaterial);
+                }
               }
             }
           }
@@ -1210,8 +1225,11 @@ final class AssistantRoofModel {
             float [][] wallPoints = new float [trapezoid.length][];
             for (int i = 0; i < trapezoid.length; i++) {
               double t = trapezoid [i][0] / length;
-              wallPoints [i] = new float [] {(float)(drawnPoint [0] + (drawnNext [0] - drawnPoint [0]) * t), trapezoid [i][1],
-                                             (float)(drawnPoint [1] + (drawnNext [1] - drawnPoint [1]) * t)};
+              double end = extension == null ? 0
+                  : trapezoid [i][0] <= 0.05 ? -extension [2] : trapezoid [i][0] >= length - 0.05 ? extension [3] : 0;
+              wallPoints [i] = new float [] {
+                  (float)(drawnPoint [0] + (drawnNext [0] - drawnPoint [0]) * t + (end != 0 ? extension [0] * end : 0)), trapezoid [i][1],
+                  (float)(drawnPoint [1] + (drawnNext [1] - drawnPoint [1]) * t + (end != 0 ? extension [1] * end : 0))};
             }
             mesh.addPolygon(wallPoints, gableMaterial, (float)-normal [0], 0, (float)-normal [1]);
             mesh.addPolygon(wallPoints, gableMaterial, (float)normal [0], 0, (float)normal [1]);
@@ -1359,12 +1377,40 @@ final class AssistantRoofModel {
   }
 
   /**
+   * Returns <code>true</code> if the dormer has a wall of its own along a side of its polygon, at the
+   * given end of that side: it has none where the wall that clips the roof stands.
+   */
+  private boolean isDormerWallAt(AssistantRoofGeometry.Part part, double [][] polygon, int side, double [] corner, double [] center) {
+    double [] clippedFront = this.clippedFronts.get(part);
+    if (clippedFront == null) {
+      return true;
+    }
+    double [] point = polygon [side];
+    double [] next = polygon [(side + 1) % polygon.length];
+    if (Math.hypot((point [0] + next [0]) / 2 - clippedFront [0], (point [1] + next [1]) / 2 - clippedFront [1]) >= 0.5) {
+      return true;
+    } else if (clippedFront [2] != 0) {
+      return false;
+    }
+    double length = Math.hypot(next [0] - point [0], next [1] - point [1]);
+    double [] normal = {-(next [1] - point [1]) / length, (next [0] - point [0]) / length};
+    if (normal [0] * (center [0] - point [0]) + normal [1] * (center [1] - point [1]) < 0) {
+      normal = new double [] {-normal [0], -normal [1]};
+    }
+    // A little along the side from the corner, as far out as where the walls that cut the roof are looked for
+    double [] other = corner == point ? next : point;
+    double along = Math.min(1, length / 2);
+    return !this.geometry.isCut(corner [0] + (other [0] - corner [0]) / length * along - normal [0] * 0.3,
+        corner [1] + (other [1] - corner [1]) / length * along - normal [1] * 0.3);
+  }
+
+  /**
    * Adds a vertical wall seen from both sides along a part of the segment
    * joining two points, where its top is above its bottom.
    */
   private static void addWall(AssistantMeshBuilder mesh, double [] start, double [] end, double t1, double t2,
                               double bottom1, double bottom2, double top1, double top2, double [] normal,
-                              AssistantMeshBuilder.Material material) {
+                              double [] extension, AssistantMeshBuilder.Material material) {
     if (top1 <= bottom1 + 0.05 && top2 <= bottom2 + 0.05) {
       return;
     }
@@ -1380,10 +1426,14 @@ final class AssistantRoofModel {
       bottom2 = top2 = bottom1 + (bottom2 - bottom1) * (t - t1) / (t2 - t1);
       t2 = t;
     }
-    float x1 = (float)(start [0] + (end [0] - start [0]) * t1);
-    float y1 = (float)(start [1] + (end [1] - start [1]) * t1);
-    float x2 = (float)(start [0] + (end [0] - start [0]) * t2);
-    float y2 = (float)(start [1] + (end [1] - start [1]) * t2);
+    // A wall that reaches an end of the segment goes on beyond it by the extension
+    double length = Math.hypot(end [0] - start [0], end [1] - start [1]);
+    double end1 = extension != null && t1 * length <= 0.05 ? -extension [2] : 0;
+    double end2 = extension != null && (1 - t2) * length <= 0.05 ? extension [3] : 0;
+    float x1 = (float)(start [0] + (end [0] - start [0]) * t1 + (extension != null ? extension [0] * end1 : 0));
+    float y1 = (float)(start [1] + (end [1] - start [1]) * t1 + (extension != null ? extension [1] * end1 : 0));
+    float x2 = (float)(start [0] + (end [0] - start [0]) * t2 + (extension != null ? extension [0] * end2 : 0));
+    float y2 = (float)(start [1] + (end [1] - start [1]) * t2 + (extension != null ? extension [1] * end2 : 0));
     float [][] points = {{x1, (float)bottom1, y1}, {x2, (float)bottom2, y2}, {x2, (float)top2, y2}, {x1, (float)top1, y1}};
     mesh.addPolygon(points, material, (float)-normal [0], 0, (float)-normal [1]);
     mesh.addPolygon(points, material, (float)normal [0], 0, (float)normal [1]);

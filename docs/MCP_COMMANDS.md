@@ -409,7 +409,8 @@ move with it.
 building it again: any field of `add_roof`, or `edge` (one edge) / `edges` (a
 list), each with the `index` of the edge - the edge 1 goes from point 1 to
 point 2 - and its `type`, `pitch` or `overhang`. Its dormers and their windows
-are kept. `"raise_walls":true` moves the top of the walls under the roof by as
+are kept. `"rebuild":true` alone builds the roof again as it is, with what
+this version repairs in its model. `"raise_walls":true` moves the top of the walls under the roof by as
 much as its eaves moved.
 
 ### A roof that stops at a taller wall, and its gutters
@@ -2051,7 +2052,9 @@ door above the floors at its sides (`door_above_floor`), a room that stops
 short of a slanted wall (`room_wall_gap`), steps without headroom under a
 floor (`stair_headroom`), an opening that cuts nothing (`cutout_empty`),
 downspouts that stand off the walls (`downspout_off_wall`, built again by
-`fix_home`), a dormer whose floor stops short (`dormer_open_below`), a finish
+`fix_home`), a dormer whose floor stops short (`dormer_open_below`), a dormer
+whose walls don't meet at a corner (`dormer_seam`, its roof built again by
+`fix_home`), a finish
 that crosses the line of a lower roof (`finish_band_crosses_roof`), a ceiling
 under a roof that leaves slits over low walls (`ceiling_wall_slit`, built
 again by `fix_home`) and the
