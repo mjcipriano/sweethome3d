@@ -934,6 +934,7 @@ public class HomeAssistantContext {
         + "roof_end_open raises the wall under the open end of a roof up to it, or gives the roof its gable walls; "
         + "ceiling_through_wall brings the outline of the room back to its side of the wall; "
         + "ceiling_seam gives the same side to two rooms drawn a hair apart; "
+        + "wall_seam gives the same end to two walls of different levels that end a hair apart in line; "
         + "ceiling_gap adds a ceiling without room over the gap, as add_ceiling, at the height of the ceilings around it; "
         + "wall_below_ceiling raises the wall to the ceiling; wall_end_unjoined lengthens the wall into the one it runs to; "
         + "stale_join drops the join; wall_top_in_floor lowers the wall 1 cm under the floor; "

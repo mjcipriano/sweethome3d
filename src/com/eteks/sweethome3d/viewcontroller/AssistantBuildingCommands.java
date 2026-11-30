@@ -1755,6 +1755,8 @@ class AssistantBuildingCommands {
     final List<Selectable> passingRooms = new ArrayList<Selectable>();
     // The rooms with a side a hair from the side of another room
     final List<Selectable> seamedRooms = new ArrayList<Selectable>();
+    // The walls of two levels that end a hair apart: the one to lengthen, then the other one
+    final List<Wall []> seamedWalls = new ArrayList<Wall []>();
     final List<Selectable> rebuiltCeilings = new ArrayList<Selectable>();
     for (Issue issue : issues) {
       switch (issue.getType()) {
@@ -1816,6 +1818,9 @@ class AssistantBuildingCommands {
           break;
         case CEILING_SEAM :
           addOnce(seamedRooms, issue.getItem());
+          break;
+        case WALL_SEAM :
+          seamedWalls.add(new Wall [] {(Wall)issue.getItem(), (Wall)issue.getOtherItem()});
           break;
         case ROOF_END_OPEN :
           if (issue.getOtherItem() instanceof Wall) {
@@ -2087,6 +2092,34 @@ class AssistantBuildingCommands {
         tally [4]++;
         fixed [0]++;
         notes.add("Brought the outline of " + this.executor.getId(room) + " back to its side of the walls it passed");
+      }
+    }
+    // The walls in line of two levels get the same end
+    for (Wall [] pair : seamedWalls) {
+      final Wall moved = pair [0];
+      if (deletedItems.contains(moved) || deletedItems.contains(pair [1])
+          || !this.home.getWalls().contains(moved) || !this.home.getWalls().contains(pair [1])) {
+        continue;
+      }
+      final double [] seam = HomeOpenDefects.getWallSeam(moved, pair [1]);
+      if (seam != null) {
+        List<Selectable> changed = new ArrayList<Selectable>();
+        changed.add(moved);
+        this.executor.postModification(changed, new Runnable() {
+            public void run() {
+              if (seam [4] == 0) {
+                moved.setXStart((float)seam [2]);
+                moved.setYStart((float)seam [3]);
+              } else {
+                moved.setXEnd((float)seam [2]);
+                moved.setYEnd((float)seam [3]);
+              }
+            }
+          });
+        tally [4]++;
+        fixed [0]++;
+        notes.add("Lengthened " + this.executor.getId(moved) + " up to the end of " + this.executor.getId(pair [1])
+            + ", the wall of another level in line with it");
       }
     }
     // The rooms a hair from another one get its side

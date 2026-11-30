@@ -152,6 +152,8 @@ public class HomeDiagnostics {
     CEILING_THROUGH_WALL(true),
     /** Two rooms with ceilings at the same height run side by side a hair apart, with no wall between them. */
     CEILING_SEAM(true),
+    /** Two walls of different levels in line end a hair apart where they stand side by side. */
+    WALL_SEAM(true),
     /** Roofs made of pieces of furniture, which the checks of the roofs can't measure. */
     ROOF_PIECES(false);
 
