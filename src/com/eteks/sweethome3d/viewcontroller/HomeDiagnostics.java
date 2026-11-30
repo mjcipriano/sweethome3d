@@ -612,7 +612,13 @@ public class HomeDiagnostics {
         continue;
       } else if (piece.isDoorOrWindow()) {
         Wall wall = getClosestWall(piece, homeWalls, DOOR_SNAP_DISTANCE);
-        if (wall == null) {
+        if ((wall == null
+              || getDistanceToWall(piece.getX(), piece.getY(), wall) > wall.getThickness() / 2 + piece.getDepth() / 2 + 5)
+            && isInWallsOfOtherLevels(home, piece, homeWalls)) {
+          // A door of a level without walls there, as a garage door on the floor of the garage, in walls of
+          // another level that rise along it, or between the ends of two of them
+          continue;
+        } else if (wall == null) {
           if (!homeWalls.isEmpty()) {
             add(issues, counts, new Issue(Type.DOOR_OFF_WALL, id + " isn't in a wall and no wall is within "
                 + Math.round(DOOR_SNAP_DISTANCE) + " cm", piece, null));
@@ -756,6 +762,37 @@ public class HomeDiagnostics {
       }
     }
     return closest;
+  }
+
+  /**
+   * Returns <code>true</code> if a door or a window stands in a wall of any level that rises along a part
+   * of its height, or in an opening between the ends of two such walls: its jambs.
+   */
+  static boolean isInWallsOfOtherLevels(Home home, HomePieceOfFurniture piece, List<Wall> walls) {
+    float bottom = piece.getGroundElevation();
+    float top = bottom + piece.getHeight();
+    float halfWidth = piece.getWidth() / 2;
+    float dx = (float)Math.cos(piece.getAngle()) * halfWidth;
+    float dy = (float)Math.sin(piece.getAngle()) * halfWidth;
+    boolean jambAtStart = false;
+    boolean jambAtEnd = false;
+    for (Wall wall : walls) {
+      if (wall.getLength() < TINY_WALL_LENGTH || wall.getLevel() != null && !wall.getLevel().isViewable()) {
+        continue;
+      }
+      float wallBase = HomeDefects.getElevation(wall.getLevel());
+      float wallTop = wallBase + Math.max(HomeDefects.getWallHeight(home, wall, 0), HomeDefects.getWallHeight(home, wall, 1));
+      if (Math.min(top, wallTop) - Math.max(bottom, wallBase) < 10) {
+        continue;
+      }
+      float reach = wall.getThickness() / 2 + piece.getDepth() / 2 + 5;
+      if (getDistanceToWall(piece.getX(), piece.getY(), wall) <= reach) {
+        return true;
+      }
+      jambAtStart |= getDistanceToWall(piece.getX() - dx, piece.getY() - dy, wall) <= reach;
+      jambAtEnd |= getDistanceToWall(piece.getX() + dx, piece.getY() + dy, wall) <= reach;
+    }
+    return jambAtStart && jambAtEnd;
   }
 
   /**

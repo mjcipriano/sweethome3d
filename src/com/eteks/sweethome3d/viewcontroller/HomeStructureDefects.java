@@ -178,14 +178,24 @@ final class HomeStructureDefects {
           continue;
         }
         open.subtract(floors);
+        // The walls that stand on that floor or come up through it from a level below hide what is under them
+        float floorElevation = HomeDefects.getElevation(level);
         for (Wall wall : home.getWalls()) {
-          if (wall.getLevel() == level && !open.isEmpty()) {
+          if (open.isEmpty()) {
+            break;
+          }
+          float wallBase = HomeDefects.getElevation(wall.getLevel());
+          if (wall.getLevel() == level
+              || isViewable(wall.getLevel()) && wallBase <= floorElevation + 1
+                  && wallBase + Math.min(HomeDefects.getWallHeight(home, wall, 0), HomeDefects.getWallHeight(home, wall, 1))
+                      > floorElevation + 1) {
             open.subtract(HomeDefects.getArea(wall.getPoints()));
           }
         }
         // The largest part without floor: slivers between rooms and walls don't add up
         double surface = 0;
         Rectangle2D bounds = null;
+        float [][] openOutline = null;
         for (float [][] outline : HomeCeilingGaps.getOutlines(open)) {
           Area openPart = HomeDefects.getArea(outline);
           double partSurface = HomeDefects.getSurface(openPart);
@@ -193,6 +203,7 @@ final class HomeStructureDefects {
           if (partSurface > surface && Math.min(partBounds.getWidth(), partBounds.getHeight()) >= 8) {
             surface = partSurface;
             bounds = partBounds;
+            openOutline = outline;
           }
         }
         if (surface >= 2500 && bounds != null) {
@@ -202,7 +213,7 @@ final class HomeStructureDefects {
               + HomeDefects.format(Math.round(surface / 100.) / 100.) + " m2 between its walls, at x " + Math.round(bounds.getMinX())
               + "-" + Math.round(bounds.getMaxX()) + ", y " + Math.round(bounds.getMinY()) + "-" + Math.round(bounds.getMaxY())
               + ", have no floor, so the rooms below show from there. Bring the room up to the walls of the dormer "
-              + "(modify_room with \"points\")", opened, roof.piece));
+              + "(modify_room with \"points\"); outline of that part " + describeOutline(openOutline), opened, roof.piece));
         }
       }
     }
@@ -243,6 +254,26 @@ final class HomeStructureDefects {
             + "the walls", piece, null));
       }
     }
+  }
+
+  /**
+   * Returns the points of an outline, the ones that follow each other on a line left out, 12 of them at most.
+   */
+  private static String describeOutline(float [][] points) {
+    List<float []> kept = new ArrayList<float []>();
+    for (int i = 0; i < points.length; i++) {
+      float [] previous = points [(i + points.length - 1) % points.length];
+      float [] next = points [(i + 1) % points.length];
+      double cross = (points [i][0] - previous [0]) * (next [1] - points [i][1])
+          - (points [i][1] - previous [1]) * (next [0] - points [i][0]);
+      if (Math.abs(cross) > 1) {
+        kept.add(new float [] {Math.round(points [i][0]), Math.round(points [i][1])});
+      }
+    }
+    if (kept.size() < 3 || kept.size() > 12) {
+      return "(" + points.length + " points)";
+    }
+    return HomeCeilingGaps.describeOutline(kept.toArray(new float [kept.size()][]));
   }
 
   private static String label(Room room, List<Room> rooms) {
@@ -625,6 +656,8 @@ final class HomeStructureDefects {
       float bottom = piece.getGroundElevation();
       float top = bottom + piece.getHeight();
       Area pieceArea = null;
+      // What the lower ceilings of other rooms at the same place hide of the piece
+      Area hidden = null;
       for (Room room : rooms) {
         Level roomLevel = room.getLevel();
         if (room.getPointCount() < 3 || roomLevel == level || !isViewable(roomLevel)
@@ -643,6 +676,23 @@ final class HomeStructureDefects {
           continue;
         }
         common.intersect(pieceArea);
+        if (hidden == null) {
+          hidden = new Area();
+          for (Room lowerRoom : rooms) {
+            // A room drawn in another one with a lower ceiling, as a bay window: its ceiling is the one that shows
+            if (lowerRoom.getPointCount() >= 3 && lowerRoom.getLevel() != level && isViewable(lowerRoom.getLevel())
+                && lowerRoom != room) {
+              Area lowerArea = HomeDefects.getArea(lowerRoom.getPoints());
+              if (lowerArea.getBounds2D().intersects(pieceArea.getBounds2D())) {
+                double lowerCeiling = HomeCeilingGaps.getOwnCeilingElevation(home, lowerRoom);
+                if (!Double.isNaN(lowerCeiling) && lowerCeiling <= bottom + 2) {
+                  hidden.add(lowerArea);
+                }
+              }
+            }
+          }
+        }
+        common.subtract(hidden);
         Rectangle2D commonBounds = common.getBounds2D();
         // A piece in the thickness of the walls of the room, as the foot of a roof, isn't in it
         double commonSurface = HomeDefects.getSurface(common);

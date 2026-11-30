@@ -2113,7 +2113,9 @@ final class HomeDefects {
                 }
               }
             }
-            add(crossings, piece.getLevel(), sides >= 2
+            add(crossings, piece.getLevel(), sides >= 2 && isBuiltIn(piece)
+                ? label + " is built in the wall " + id(wall, "W", j) + ", with a part of it on each side"
+                : sides >= 2
                 ? SUSPECT + label + " passes through the wall " + id(wall, "W", j) + ", with a part of it on each side"
                 : label + " is in the wall " + id(wall, "W", j) + " over " + format(Math.round(commonSurface)) + " cm2 of the plan");
           }
@@ -2216,6 +2218,33 @@ final class HomeDefects {
 
   /** What starts the line of a crossing that is probably a mistake. */
   static final String SUSPECT = "suspect: ";
+
+  /**
+   * The tag of the pieces set in a wall on purpose, with a part of them on each of its sides.
+   */
+  static final String BUILT_IN_TAG = "built_in";
+
+  /**
+   * Returns <code>true</code> if a piece is of a kind built in a wall, as a fireplace with its firebox in
+   * the wall or its chimney: it has the tag <code>built_in</code> or <code>fireplace</code>, or its name,
+   * its description or its catalog id tells it's a fireplace or a chimney.
+   */
+  static boolean isBuiltIn(HomePieceOfFurniture piece) {
+    if (HomeItemTags.hasTag(piece, BUILT_IN_TAG) || HomeItemTags.hasTag(piece, "built-in")
+        || HomeItemTags.hasTag(piece, "fireplace")) {
+      return true;
+    }
+    for (String text : new String [] {piece.getName(), piece.getDescription(), piece.getCatalogId()}) {
+      if (text != null) {
+        String lowerCaseText = text.toLowerCase(java.util.Locale.ENGLISH);
+        if (lowerCaseText.contains("fireplace") || lowerCaseText.contains("fire place") || lowerCaseText.contains("firebox")
+            || lowerCaseText.contains("chimney") || lowerCaseText.contains("built-in") || lowerCaseText.contains("built in")) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
 
   /**
    * Returns the crossings of a list that are probably mistakes, <code>maxCount</code> at most.

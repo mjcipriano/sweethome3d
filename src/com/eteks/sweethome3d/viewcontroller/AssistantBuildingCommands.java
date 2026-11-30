@@ -1632,17 +1632,44 @@ class AssistantBuildingCommands {
     if (command.getString("fix") != null) {
       types.add(command.getString("fix").trim().toLowerCase(Locale.ENGLISH));
     }
-    final List<Issue> issues = new ArrayList<Issue>();
-    for (Issue issue : check()) {
-      if (issue.isFixable()
-          && (types.isEmpty() || types.contains(issue.getType().name().toLowerCase(Locale.ENGLISH)))) {
-        issues.add(issue);
+    // A repair may leave something else to repair, as a wall made longer that then reaches a wall it isn't joined to
+    int fixedCount = 0;
+    int passes = 0;
+    while (passes < MAX_FIX_PASSES) {
+      List<Issue> issues = new ArrayList<Issue>();
+      for (Issue issue : check()) {
+        if (issue.isFixable()
+            && (types.isEmpty() || types.contains(issue.getType().name().toLowerCase(Locale.ENGLISH)))) {
+          issues.add(issue);
+        }
+      }
+      if (issues.isEmpty()) {
+        break;
+      }
+      int passCount = fixIssues(issues, tally, notes);
+      passes++;
+      fixedCount += passCount;
+      if (passCount == 0) {
+        break;
       }
     }
-    if (issues.isEmpty()) {
+    if (passes == 0) {
       notes.add("Nothing to fix");
-      return;
+    } else {
+      notes.add("Fixed " + fixedCount + (fixedCount == 1 ? " issue" : " issues")
+          + (passes > 1 ? " in " + passes + " passes, the repairs of a pass having left others to do" : ""));
     }
+  }
+
+  /**
+   * The most times fix_home checks the home again for what its repairs left to fix.
+   */
+  private static final int MAX_FIX_PASSES = 4;
+
+  /**
+   * Fixes <code>issues</code> and returns how many were fixed.
+   */
+  private int fixIssues(final List<Issue> issues, int [] tally, List<String> notes) {
     // Items changed in place, then items removed
     final List<Selectable> modifiedItems = new ArrayList<Selectable>();
     final List<Selectable> deletedItems = new ArrayList<Selectable>();
@@ -2008,7 +2035,7 @@ class AssistantBuildingCommands {
         notes.addAll(clipNotes);
       }
     }
-    notes.add("Fixed " + fixed [0] + (fixed [0] == 1 ? " issue" : " issues"));
+    return fixed [0];
   }
 
   /**
