@@ -92,7 +92,8 @@ class AssistantSceneCommands {
         + "  {\"action\":\"list_materials\",\"id\":\"F1\"}  (the names of the materials of the 3D model of a piece, with the ones changed)\n"
         + "  {\"action\":\"set_material\",\"ids\":[\"F1\"],\"material\":\"<name>\",\"color\":\"#RRGGBB\"}  (or several materials at once, on \"ids\" or "
         + "\"where\", with \"materials\":{\"Frame\":\"#A3A7AB\",\"default\":\"#8E9398\"}, \"default\" being every other material and a value "
-        + "being a color or {\"color\",\"texture\",\"shininess\"}. With \"material\", recolors ONE material of the model "
+        + "being a color or {\"color\",\"texture\",\"shininess\",\"opacity\"}. \"opacity\" from 0.05 to 1 with a color makes a material "
+        + "translucent, as sheer curtains or a glass shade. With \"material\", recolors ONE material of the model "
         + "of a piece and leaves the others: the fabric of a sofa without its legs. \"texture\":\"<texture name>\" instead of color, "
         + "\"shininess\":0-100, \"reset\":true to give back the look of the model; material may be a part of the name)\n";
   }
@@ -676,7 +677,10 @@ class AssistantSceneCommands {
         HomeMaterial material = find(materials, names.get(i));
         if (material != null) {
           text.append(material.getTexture() != null ? " (texture " + material.getTexture().getName() + ")"
-              : material.getColor() != null ? String.format(" (#%06X)", material.getColor() & 0xFFFFFF) : " (changed)");
+              : material.getColor() != null ? String.format(" (#%06X", material.getColor() & 0xFFFFFF)
+                  + ((material.getColor() >>> 24) > 0 && (material.getColor() >>> 24) < 255
+                      ? String.format(Locale.US, ", opacity %.2f", (material.getColor() >>> 24) / 255f) : "") + ")"
+              : " (changed)");
         }
       }
       notes.add(text.toString() + (piece.getColor() != null || piece.getTexture() != null
@@ -777,8 +781,18 @@ class AssistantSceneCommands {
     HomeTexture texture = command.getString("texture") != null ? getTexture(command, "texture", notes) : null;
     Float shininess = command.has("shininess")
         ? Float.valueOf((float)Math.max(0, Math.min(100, command.getDouble("shininess", 0))) / 100) : null;
-    if (!reset && color == null && texture == null && shininess == null) {
-      throw new IOException("give a \"color\", a \"texture\" or a \"shininess\" for the material");
+    Integer alpha = null;
+    if (command.has("opacity")) {
+      double opacity = command.getDouble("opacity", 1);
+      if (!(opacity >= 0.05 && opacity <= 1)) {
+        throw new IOException("the \"opacity\" of a material is between 0.05 (almost invisible) and 1 (opaque)");
+      } else if (texture != null) {
+        throw new IOException("a translucent material has a \"color\", not a \"texture\"");
+      }
+      alpha = Integer.valueOf((int)Math.round(opacity * 255));
+    }
+    if (!reset && color == null && texture == null && shininess == null && alpha == null) {
+      throw new IOException("give a \"color\", a \"texture\", a \"shininess\" or an \"opacity\" for the material");
     }
     final List<HomePieceOfFurniture> changed = new ArrayList<HomePieceOfFurniture>();
     final List<Object []> newStates = new ArrayList<Object []>();
@@ -810,13 +824,28 @@ class AssistantSceneCommands {
       for (int i = 0; i < materials.length; i++) {
         materials [i] = find(oldMaterials, names.get(i));
       }
+      int refused = 0;
       for (Integer match : matches) {
         HomeMaterial old = materials [match.intValue()];
+        Integer newColor = texture != null ? null : color != null ? color : old != null ? old.getColor() : null;
+        if (alpha != null && !reset) {
+          if (newColor == null || (newColor.intValue() >>> 24) == 0) {
+            notes.add("The material \"" + names.get(match.intValue()) + "\" of " + describe(piece)
+                + " has no color of its own here: give a \"color\" with the \"opacity\"");
+            refused++;
+            continue;
+          }
+          // The opacity is kept in the alpha of the color
+          newColor = Integer.valueOf((newColor.intValue() & 0xFFFFFF) | (alpha.intValue() << 24));
+        }
         materials [match.intValue()] = reset ? null
             : new HomeMaterial(names.get(match.intValue()),
-                texture != null ? null : color != null ? color : old != null ? old.getColor() : null,
+                newColor,
                 texture != null ? texture : color != null ? null : old != null ? old.getTexture() : null,
                 shininess != null ? shininess : old != null ? old.getShininess() : null);
+      }
+      if (refused == matches.size()) {
+        continue;
       }
       boolean any = false;
       for (HomeMaterial material : materials) {

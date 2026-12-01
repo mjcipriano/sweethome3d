@@ -886,7 +886,11 @@ public class HomePieceOfFurniture3D extends Object3DBranch {
                     && (color.intValue() & 0xFF000000) != 0) {
                   appearance.setMaterial(getMaterial(color, color, materialShininess));
                   appearance.setTexture(null);
-                  appearance.setTransparencyAttributes(defaultMaterialAndTexture.getTransparencyAttributes());
+                  int alpha = color.intValue() >>> 24;
+                  // A color with a partial alpha makes its material translucent
+                  appearance.setTransparencyAttributes(alpha < 255
+                      ? new TransparencyAttributes(TransparencyAttributes.NICEST, 1 - alpha / 255f)
+                      : defaultMaterialAndTexture.getTransparencyAttributes());
                   appearance.setPolygonAttributes(defaultMaterialAndTexture.getPolygonAttributes());
                 } else if (color == null && material.getTexture() != null) {
                   HomeTexture materialTexture = material.getTexture();

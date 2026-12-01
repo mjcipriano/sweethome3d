@@ -2114,6 +2114,11 @@ Limits to know:
 - `set_material`: `material` is a name given by `list_materials`, or a part
   of one (`"fabric"` matches `fabric_seat` and `fabric_back`). `color`,
   or `texture` (a texture name), and `shininess` from 0 to 100.
+  `"opacity"` from 0.05 to 1 makes a colored material translucent (sheer
+  curtains, a glass shade, a plastic bin): give it with a `color`, or alone
+  for a material that already has one. It is kept in the alpha of the color
+  of the material, so it is saved with the home and shows in the 3D view
+  and in photos.
   `"reset":true` gives one material, or all of them without `material`,
   the look of the model again. A color given to the whole piece by
   `set_color` hides its materials, so `set_material` removes it.
