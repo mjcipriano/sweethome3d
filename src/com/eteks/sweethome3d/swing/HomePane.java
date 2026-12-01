@@ -6882,6 +6882,16 @@ public class HomePane extends JRootPane implements HomeView {
     JPanel updateButtonsPanel = new JPanel(new FlowLayout(FlowLayout.LEADING, 6, 0));
     updateButtonsPanel.add(installButton);
     updateButtonsPanel.add(rollBackButton);
+    // The tokens of the libraries of 3D models are typed by the user here: Claude never sees them
+    JButton modelLibrariesButton = new JButton("Model libraries...");
+    modelLibrariesButton.setToolTipText("<html>The API token of your Sketchfab account, for the models that Claude imports from it.<br>"
+        + "You type it here: it isn't given to Claude.</html>");
+    modelLibrariesButton.addActionListener(new ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          showModelLibrariesDialog(SwingUtilities.getWindowAncestor((Component)ev.getSource()), mcpHandler);
+        }
+      });
+    updateButtonsPanel.add(modelLibrariesButton);
     JPanel allButtonsPanel = new JPanel(new java.awt.GridLayout(0, 1, 0, 4));
     allButtonsPanel.add(buttonsPanel);
     allButtonsPanel.add(updateButtonsPanel);
@@ -6903,6 +6913,130 @@ public class HomePane extends JRootPane implements HomeView {
     panel.add(new JScrollPane(commandArea), BorderLayout.CENTER);
     panel.add(allButtonsPanel, BorderLayout.SOUTH);
     JOptionPane.showMessageDialog(this, panel, dialogTitle, JOptionPane.PLAIN_MESSAGE);
+  }
+
+  /**
+   * Shows the dialog where the user types the tokens of the libraries of 3D models that ask for an account.
+   * A token is kept in the folder of the preferences and sent to its library only: no tool gives it back.
+   */
+  private void showModelLibrariesDialog(Window window, HomeMCPHandler mcpHandler) {
+    final com.eteks.sweethome3d.viewcontroller.AssistantOnlineModels models = mcpHandler.getOnlineModels();
+    JPanel panel = new JPanel(new java.awt.GridBagLayout());
+    java.awt.GridBagConstraints constraints = new java.awt.GridBagConstraints();
+    constraints.gridx = 0;
+    constraints.gridy = 0;
+    constraints.gridwidth = 4;
+    constraints.anchor = java.awt.GridBagConstraints.LINE_START;
+    constraints.insets = new Insets(2, 2, 6, 2);
+    panel.add(new JLabel("<html><body style='width: 430px'>Some libraries of 3D models download their models with a token of your "
+        + "account. Type it here: it is kept on this computer, sent to its library only, and never shown to Claude.</body></html>"),
+        constraints);
+    for (final String [] library : models.getTokenLibraries()) {
+      final String name = library [0].substring(0, 1).toUpperCase(Locale.ENGLISH) + library [0].substring(1);
+      final javax.swing.JPasswordField tokenField = new javax.swing.JPasswordField(26);
+      final JLabel stateLabel = new JLabel(models.isTokenSet(library [0]) ? "A token is set." : "No token is set.");
+      JButton saveButton = new JButton("Save");
+      JButton testButton = new JButton("Test");
+      JButton forgetButton = new JButton("Forget");
+      saveButton.addActionListener(new ActionListener() {
+          public void actionPerformed(ActionEvent ev) {
+            try {
+              String token = new String(tokenField.getPassword()).trim();
+              if (token.length() == 0) {
+                stateLabel.setText("Type the token first.");
+                return;
+              }
+              models.setLibraryToken(library [0], token);
+              tokenField.setText("");
+              stateLabel.setText("The token is set. Test it to see whose account it is.");
+            } catch (IOException ex) {
+              stateLabel.setText("Not kept: " + ex.getMessage() + ".");
+            }
+          }
+        });
+      forgetButton.addActionListener(new ActionListener() {
+          public void actionPerformed(ActionEvent ev) {
+            try {
+              models.setLibraryToken(library [0], null);
+              tokenField.setText("");
+              stateLabel.setText("No token is set.");
+            } catch (IOException ex) {
+              stateLabel.setText("Not forgotten: " + ex.getMessage() + ".");
+            }
+          }
+        });
+      testButton.addActionListener(new ActionListener() {
+          public void actionPerformed(ActionEvent ev) {
+            // The token typed if there is one, the one kept otherwise
+            final String typed = new String(tokenField.getPassword()).trim();
+            stateLabel.setText("Asking " + library [1] + "...");
+            Thread thread = new Thread("Sweet Home 3D token test") {
+                @Override
+                public void run() {
+                  String result;
+                  try {
+                    result = "Accepted: the account is " + models.testToken(library [0], typed.length() > 0 ? typed : null) + "."
+                        + (typed.length() > 0 ? " Save it to keep it." : "");
+                  } catch (IOException ex) {
+                    result = "Refused: " + ex.getMessage() + ".";
+                  } catch (RuntimeException ex) {
+                    result = "Refused: " + ex + ".";
+                  }
+                  final String text = result;
+                  EventQueue.invokeLater(new Runnable() {
+                      public void run() {
+                        stateLabel.setText("<html><body style='width: 430px'>" + text.replace("<", "&lt;") + "</body></html>");
+                      }
+                    });
+                }
+              };
+            thread.setDaemon(true);
+            thread.start();
+          }
+        });
+      constraints.gridy++;
+      constraints.gridwidth = 1;
+      constraints.gridx = 0;
+      constraints.insets = new Insets(2, 2, 2, 2);
+      panel.add(new JLabel(name + " API token:"), constraints);
+      constraints.gridx = 1;
+      panel.add(tokenField, constraints);
+      JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEADING, 4, 0));
+      buttons.add(saveButton);
+      buttons.add(testButton);
+      buttons.add(forgetButton);
+      constraints.gridx = 2;
+      panel.add(buttons, constraints);
+      constraints.gridy++;
+      constraints.gridx = 1;
+      constraints.gridwidth = 3;
+      panel.add(stateLabel, constraints);
+      if (library [2] != null) {
+        // Where the token is found: opened in the browser when the user clicks it
+        final JLabel pageLabel = new JLabel("<html>Found at <a href=''>" + library [2] + "</a></html>");
+        pageLabel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        pageLabel.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent ev) {
+              try {
+                java.awt.Desktop.getDesktop().browse(new java.net.URI(library [2]));
+              } catch (Exception ex) {
+                pageLabel.setText(library [2]);
+              }
+            }
+          });
+        constraints.gridy++;
+        panel.add(pageLabel, constraints);
+      }
+    }
+    constraints.gridy++;
+    constraints.gridx = 0;
+    constraints.gridwidth = 4;
+    constraints.insets = new Insets(8, 2, 2, 2);
+    panel.add(new JLabel("<html><body style='width: 430px'>The tokens are kept in the file <b>"
+        + com.eteks.sweethome3d.viewcontroller.AssistantOnlineModels.TOKEN_FILE + "</b> of the folder of the preferences, one line "
+        + "for each library, as sketchfab=&lt;token&gt;. Poly Haven needs none.</body></html>"), constraints);
+    JOptionPane.showMessageDialog(window, panel, "Model libraries", JOptionPane.PLAIN_MESSAGE);
   }
 
   /**
