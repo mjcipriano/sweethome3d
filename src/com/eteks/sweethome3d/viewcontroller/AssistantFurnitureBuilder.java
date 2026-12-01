@@ -173,13 +173,20 @@ final class AssistantFurnitureBuilder {
     }
     // A part that lets see through it, as a sheer curtain, a glass shade or a plastic bin
     float opacity = getNumber(part, "opacity", 1);
-    if (part.get("opacity") != null) {
-      if (!(opacity >= 0.05f && opacity <= 1)) {
-        this.notes.add("the \"opacity\" of a part is between 0.05 (almost invisible) and 1 (opaque): "
-            + part.get("opacity") + " was ignored");
-      } else if (opacity < 1) {
-        return this.mesh.getMaterial(color, opacity);
-      }
+    if (part.get("opacity") != null && !(opacity >= 0.05f && opacity <= 1)) {
+      this.notes.add("the \"opacity\" of a part is between 0.05 (almost invisible) and 1 (opaque): "
+          + part.get("opacity") + " was ignored");
+      opacity = 1;
+    }
+    // A part that shows its color without light, as a lit shade, a screen or a sheer in front of a window
+    float glow = getNumber(part, "glow", 0);
+    if (part.get("glow") != null && !(glow >= 0 && glow <= 1)) {
+      this.notes.add("the \"glow\" of a part is between 0 and 1 (its color whatever the light): "
+          + part.get("glow") + " was ignored");
+      glow = 0;
+    }
+    if (opacity < 1 || glow > 0) {
+      return this.mesh.getMaterial(color, opacity, glow);
     }
     return this.mesh.getMaterial(color);
   }

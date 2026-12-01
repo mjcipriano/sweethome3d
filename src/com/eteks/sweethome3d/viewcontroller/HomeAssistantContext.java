@@ -710,6 +710,7 @@ public class HomeAssistantContext {
         + "Any part takes \"texture\":\"<texture name>\" with texture_scale and texture_angle in place of a color, and "
         + "\"yaw\", \"pitch\" and \"roll\" in degrees to turn it around the vertical, its width and its depth. "
         + "\"opacity\":0.05..1 with a color lets see through a part, as a sheer curtain, a glass shade or a plastic bin. "
+        + "\"glow\":0..1 shows that share of its color whatever the light, as a lit shade or a screen. "
         + "\"level\":\"<name>\" puts the piece on that level, as in add_furniture, add_picture and duplicate; without it, "
         + "a piece placed in a room of one other level only goes to that level, not to the selected one, and the answer says so. "
         + "Up to 150 parts. \"catalog\" also saves it in that category of the furniture catalog, with \"place\":false "
