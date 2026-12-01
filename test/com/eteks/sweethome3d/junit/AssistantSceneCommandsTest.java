@@ -205,6 +205,19 @@ public class AssistantSceneCommandsTest {
     assertEquals(0x336699, door.getModelMaterials() [1].getColor() & 0xFFFFFF);
     summary = run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"material\":\"steel\",\"color\":\"#000000\"}");
     assertTrue(summary, summary.contains("no material named"));
+    // A translucent material keeps its opacity in the alpha of its color
+    summary = run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"material\":\"fabric_seat\",\"opacity\":0.4}");
+    assertEquals(0x66336699, door.getModelMaterials() [1].getColor().intValue());
+    assertEquals(0xFF336699, door.getModelMaterials() [2].getColor().intValue());
+    summary = run("{\"action\":\"list_materials\",\"names\":[\"Door\"]}");
+    assertTrue(summary, summary.contains("(#336699, opacity 0.40)"));
+    summary = run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"material\":\"wood\",\"opacity\":0.4}");
+    assertTrue(summary, summary.contains("give a \"color\" with the \"opacity\""));
+    assertNull(door.getModelMaterials() [0].getColor());
+    summary = run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"material\":\"fabric_seat\",\"opacity\":1}");
+    assertEquals(0xFF336699, door.getModelMaterials() [1].getColor().intValue());
+    this.homeController.undo();
+    this.homeController.undo();
     summary = run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"reset\":true}");
     assertNull(door.getModelMaterials());
     this.homeController.undo();
