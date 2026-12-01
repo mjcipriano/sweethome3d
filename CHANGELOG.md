@@ -1,5 +1,28 @@
 # Changelog
 
+## [7.43.0](https://github.com/mjcipriano/sweethome3d/compare/v7.42.1...v7.43.0) (2026-12-01)
+
+
+### Features
+
+* moldings of the walls of a room, window treatments, a level for created pieces, translucent parts ([f9156f2](https://github.com/mjcipriano/sweethome3d/commit/f9156f2d1bc8803914eaf0cf68e47a23fb2d00b7)), closes [#274](https://github.com/mjcipriano/sweethome3d/issues/274)
+* moldings, window treatments, level for created pieces, translucent parts ([08de54a](https://github.com/mjcipriano/sweethome3d/commit/08de54afaaad375c664577502e91f0a31ce297a0))
+* set_material makes a material of a model translucent with opacity ([b214500](https://github.com/mjcipriano/sweethome3d/commit/b2145009c50e4725f3965a1785f2c0839c83853e))
+* set_material makes a material of a model translucent with opacity ([f7e6a7e](https://github.com/mjcipriano/sweethome3d/commit/f7e6a7ea605e0b8716cbce8623b71b745eafe27a)), closes [#274](https://github.com/mjcipriano/sweethome3d/issues/274)
+* the moldings of a room are mitred at its corners ([3f1af6c](https://github.com/mjcipriano/sweethome3d/commit/3f1af6c43289f6abca8cab38bcc1b5b0227fc230)), closes [#274](https://github.com/mjcipriano/sweethome3d/issues/274)
+* the Sketchfab token is typed in the application (Model libraries dialog) ([6992e28](https://github.com/mjcipriano/sweethome3d/commit/6992e28ffee361c9bd3edeb0c85da8745040da35))
+* the user types the token of a model library in the application, where it is tested ([ffd10d4](https://github.com/mjcipriano/sweethome3d/commit/ffd10d4832a2b3a3359bc22fbd6ebb025d1f4817)), closes [#275](https://github.com/mjcipriano/sweethome3d/issues/275)
+
+
+### Bug Fixes
+
+* a file with two walls of the same id keeps its joins, and check_home follow-ups ([66e363a](https://github.com/mjcipriano/sweethome3d/commit/66e363a9c425648cd4ed7f74d7f67c0f648d5750))
+* duplicate wall ids in a file keep their joins; check_home follow-ups ([#267](https://github.com/mjcipriano/sweethome3d/issues/267)) ([6604691](https://github.com/mjcipriano/sweethome3d/commit/6604691dc0822cc0d322efcb165dbe3ee71e0df8))
+* mouse look snapping back when the pointer is recentered, with a navigation log ([53970e6](https://github.com/mjcipriano/sweethome3d/commit/53970e62ef67204238274d7bcaa6f1903814b494))
+* search_catalog matches words not letters; modify_wall moves an end with its joins; mulled dormer windows ([689c640](https://github.com/mjcipriano/sweethome3d/commit/689c640b03f88eab4dc182ab791301eed04f0edc))
+* search_catalog matches words, not letters; modify_wall moves an end with its joins; mulled dormer windows ([d075bfb](https://github.com/mjcipriano/sweethome3d/commit/d075bfba255951716d8a0d2b3a0a5c12c0bb33b3))
+* the mouse look doesn't take the pointer brought back to the center for a move, and logs its moves ([5f4bee0](https://github.com/mjcipriano/sweethome3d/commit/5f4bee058c644b28a5c039c8af7663e3a63c1244)), closes [#271](https://github.com/mjcipriano/sweethome3d/issues/271)
+
 ## [7.42.1](https://github.com/mjcipriano/sweethome3d/compare/v7.42.0...v7.42.1) (2026-11-30)
 
 
