@@ -178,7 +178,24 @@ public class AssistantTrimCommandsTest {
     // Sheers let see through, and hang from a rod above the window down to the floor
     run("{\"action\":\"add_window_treatment\",\"window\":\"F2\",\"type\":\"sheer\"}");
     HomePieceOfFurniture sheer = getPiece("Sheer - Zz window");
-    assertTrue(sheer.getProperty("assistantParts"), sheer.getProperty("assistantParts").contains("\"opacity\":0.35"));
+    assertTrue(sheer.getProperty("assistantParts"), sheer.getProperty("assistantParts").contains("\"opacity\":0.6"));
+    // A blind is closed unless asked: its slats are turned and lap over each other
+    assertTrue(answer, answer.contains("Its slats are closed"));
+    assertTrue(blind.getProperty("assistantParts"), blind.getProperty("assistantParts").contains("\"pitch\":-80")
+        || blind.getProperty("assistantParts").contains("\"pitch\":80"));
+    run("{\"action\":\"add_window_treatment\",\"window\":\"F2\",\"type\":\"wood_blind\",\"color\":\"#D9BE8C\",\"drop\":0.8,\"slats\":\"open\"}");
+    assertFalse(blind.getProperty("assistantParts"), blind.getProperty("assistantParts").contains("\"pitch\""));
+    run("{\"action\":\"add_window_treatment\",\"window\":\"F2\",\"type\":\"wood_blind\",\"color\":\"#D9BE8C\",\"drop\":0.8,\"tilt\":45}");
+    assertTrue(blind.getProperty("assistantParts"), blind.getProperty("assistantParts").contains("\"pitch\":-45")
+        || blind.getProperty("assistantParts").contains("\"pitch\":45"));
+    // A key that the treatment doesn't read is refused, and nothing changes
+    String partsBefore = sheer.getProperty("assistantParts");
+    answer = run("{\"action\":\"add_window_treatment\",\"window\":\"F2\",\"type\":\"sheer\",\"tilt\":0}");
+    assertTrue(answer, answer.contains("a sheer doesn't read the key [tilt]"));
+    assertTrue(answer, answer.contains("Nothing was built"));
+    assertEquals(partsBefore, sheer.getProperty("assistantParts"));
+    answer = run("{\"action\":\"add_trim\",\"room\":\"R1\",\"crown\":{\"heigth\":10}}");
+    assertTrue(answer, answer.contains("doesn't read [crown.heigth]"));
     assertEquals(1, sheer.getElevation(), 0.1f);
     assertEquals(220.5f, sheer.getElevation() + sheer.getHeight(), 0.5f);
 
@@ -204,6 +221,38 @@ public class AssistantTrimCommandsTest {
     // What isn't a window, or a type that doesn't exist
     assertTrue(run("{\"action\":\"add_window_treatment\",\"window\":\"R1\",\"type\":\"blind\"}").contains("is the id of a window or of a door"));
     assertTrue(run("{\"action\":\"add_window_treatment\",\"window\":\"F1\",\"type\":\"shutters\"}").contains("\"type\" is one of"));
+  }
+
+  @Test
+  public void testOneTreatmentSpansWindowsSideBySide() {
+    // A second window at the right of the first, and a higher one above them
+    String answer = run("{\"action\":\"add_door_or_window\",\"name\":\"Zz window\",\"x\":370,\"y\":405,\"elevation\":90},"
+        + "{\"action\":\"add_window_treatment\",\"windows\":[\"F2\",\"F3\"],\"type\":\"sheer\"}");
+    int count = this.home.getFurniture().size();
+    assertNotNull(answer, getPiece("Sheer - Zz window"));
+    // One sheer in place of the two, from the left edge of the first window to the right edge of the last
+    answer = run("{\"action\":\"add_window_treatment\",\"windows\":[\"F2\",\"F3\"],\"type\":\"sheer\",\"span\":true,"
+        + "\"opacity\":0.6,\"open\":0.2,\"rod_height\":235}");
+    assertTrue(answer, answer.contains("one rod above the highest of the windows given"));
+    assertEquals(answer, count - 1, this.home.getFurniture().size());
+    HomePieceOfFurniture sheer = getPiece("Sheer - Zz window");
+    assertEquals(310, sheer.getX(), 0.5f);
+    // The rod goes 15 cm past the windows at each side
+    assertEquals(250, sheer.getWidth(), 0.5f);
+    assertEquals(237.5f, sheer.getElevation() + sheer.getHeight(), 0.5f);
+    String parts = sheer.getProperty("assistantParts");
+    // A rod and a panel at each side
+    assertEquals(parts, 3, parts.split("\"shape\"").length - 1);
+    // It follows its windows, and goes on with the one that is left
+    run("{\"action\":\"move\",\"id\":\"F3\",\"dx\":20}");
+    assertEquals(320, sheer.getX(), 0.5f);
+    assertEquals(270, sheer.getWidth(), 0.5f);
+    run("{\"action\":\"delete\",\"id\":\"F3\"}");
+    assertEquals(250, sheer.getX(), 0.5f);
+    assertEquals(130, sheer.getWidth(), 0.5f);
+    // Windows that aren't side by side in a wall
+    answer = run("{\"action\":\"add_window_treatment\",\"windows\":[\"F2\",\"F1\"],\"type\":\"curtain\",\"span\":true}");
+    assertTrue(answer, answer.contains("isn't in line with F2"));
   }
 
   @Test

@@ -68,6 +68,8 @@ final class AssistantMeshBuilder {
     private final float   xOffset;
     private final float   yOffset;
     private float         opacity = 1;
+    /** The share of its color that it shows without any light, from 0 to 1. */
+    private float         glow;
     /** The ARGB pixels of a square image, kept to draw pictures of the model, or <code>null</code>. */
     private int []        pixels;
     private int           pixelsSize;
@@ -140,12 +142,23 @@ final class AssistantMeshBuilder {
    * @param opacity from 0 (invisible) to 1 (opaque)
    */
   Material getMaterial(int color, float opacity) {
+    return getMaterial(color, opacity, 0);
+  }
+
+  /**
+   * Returns the material of the given color, which may let see through it and glow.
+   * @param opacity from 0 (invisible) to 1 (opaque)
+   * @param glow    the share of its color it shows without any light, from 0 to 1
+   */
+  Material getMaterial(int color, float opacity, float glow) {
     color &= 0xFFFFFF;
-    String key = String.format("glass_%06X_%d", color, Math.round(opacity * 100));
+    glow = Math.max(0, Math.min(1, glow));
+    String key = String.format(glow > 0 ? "glass_%06X_%d_%d" : "glass_%06X_%d", color, Math.round(opacity * 100), Math.round(glow * 100));
     Material material = this.materials.get(key);
     if (material == null) {
       material = new Material(key, color, null, null, 0, 0, 0, 0, 0);
       material.opacity = Math.max(0.05f, Math.min(1, opacity));
+      material.glow = glow;
       this.materials.put(key, material);
     }
     return material;
@@ -285,6 +298,7 @@ final class AssistantMeshBuilder {
       named = new Material(count == 1 ? name : name + "_" + count, material.color, material.image, material.imageName,
           material.textureWidth, material.textureHeight, material.angle, material.xOffset, material.yOffset);
       named.opacity = material.opacity;
+      named.glow = material.glow;
       this.materials.put(key, named);
     }
     return named;
@@ -695,6 +709,10 @@ final class AssistantMeshBuilder {
           material.imageName);
       if (material.opacity < 1) {
         description = description.replace("\nd 1\n", String.format(Locale.US, "\nd %.2f\n", material.opacity));
+      }
+      if (material.glow > 0) {
+        description += String.format(Locale.US, "Ke %.4f %.4f %.4f\n", material.glow * ((material.color >> 16) & 0xFF) / 255f,
+            material.glow * ((material.color >> 8) & 0xFF) / 255f, material.glow * (material.color & 0xFF) / 255f);
       }
       mtl.append(description);
     }

@@ -1676,6 +1676,14 @@ public class OBJLoader extends LoaderBase implements Loader {
         Material material = getMaterial(currentAppearance);
         material.setAmbientColor(ambientColor);
       }
+    } else if ("Ke".equals(tokenizer.sval)) {
+      // Read emissive color Ke r g b
+      Color3f emissiveColor = new Color3f(Math.max(0, Math.min(1, parseNumber(tokenizer))),
+          Math.max(0, Math.min(1, parseNumber(tokenizer))), Math.max(0, Math.min(1, parseNumber(tokenizer))));
+      if (currentAppearance != null) {
+        Material material = getMaterial(currentAppearance);
+        material.setEmissiveColor(emissiveColor);
+      }
     } else if ("Kd".equals(tokenizer.sval)) {
       // Read diffuse or emissive color Kd r g b
       Color3f diffuseColor = new Color3f(parseNumber(tokenizer),

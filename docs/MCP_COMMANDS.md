@@ -974,23 +974,45 @@ room it opens on, at its size, without any place to compute:
 ```json
 {"action":"add_window_treatment","window":"F165","type":"wood_blind","color":"#D9BE8C","drop":0.8}
 {"action":"add_window_treatment","windows":["F116","F117","F118","F119"],"type":"blind"}
-{"action":"add_window_treatment","window":"F180","type":"sheer"}
+{"action":"add_window_treatment","window":"F166","type":"wood_blind","slats":"half","drop":0.6}
+{"action":"add_window_treatment","windows":["F16","F170","F17","F169"],"type":"sheer","span":true,"open":0.2}
 {"action":"remove_window_treatment","window":"F165"}
 ```
 
 | `type` | Built |
 | --- | --- |
-| `blind`, `wood_blind` | A head rail and slats, let down by `drop` (0 raised, 1 down to the sill) |
+| `blind`, `wood_blind` | A head rail, slats and a bottom rail, let down by `drop` (0 raised, 1 down to the sill); the slats that are raised are stacked on the bottom rail |
 | `cellular` | A head rail and a shade let down by `drop` |
-| `curtain` | A rod above the window and a panel at each side down to the floor; `drop` is how much of the window they cover (0.5 by default), `"length":"sill"` stops them under the sill |
-| `sheer` | A rod and one translucent panel across the window (`opacity` 0.35 by default) |
+| `curtain` | A rod above the window and panels in folds down to the floor, half drawn by default |
+| `sheer` | A rod and a translucent panel in folds across the window |
 | `valance` | A band 25 cm high across the top of the window |
 
-- `color`, and `rod_color` for curtains. `room` names the room when rooms are
-  at both sides of the window.
+- **Slats.** `"slats":"closed|half|open"`, or `"tilt"` from 0 (flat) to 90, turns
+  the slats of a `blind` or a `wood_blind`. They are closed by default: the slats
+  lap over each other and the blind reads as a panel of its color. Open slats
+  lie flat and show the window between them.
+- **Curtains and sheers.**
+  - `"open"` from 0 (drawn across the window) to 1 (pulled to its sides): 0 for
+    a sheer, 0.5 for a curtain. `drop` still works for a curtain as `1 - open`.
+  - `"fullness"` from 1 (flat) to 3 gives the depth of the folds (2 by default).
+  - `"opacity"` from 0.05 to 1: 0.6 for a sheer, 1 for a curtain. A translucent
+    panel also glows a little, as fabric does in front of a window.
+  - `"rod_height"` is the height of the rod above the floor, `rod_color` its
+    color, and `"length":"sill"` stops the panels under the sill.
+- **One treatment across several windows.** `"span":true` with `"windows":[...]`
+  builds one treatment from the first edge to the last, above the highest of
+  the windows given, so list a window that sits above the others too (an arch
+  over three windows). The windows must be side by side in one wall. Without
+  `span`, each window gets its own.
+- `color` for all of them. `room` names the room when rooms are at both sides
+  of the window.
+- A key that the type doesn't read (`tilt` on a sheer, a misspelled key) is
+  refused with the list of its keys, and nothing is built. `add_trim` does the
+  same for its keys and for the keys of each molding.
 - A window keeps one treatment of each type: the same type again replaces it.
 - The treatments are built again, with their id, after a command that moves or
-  resizes their window, and removed when it is deleted.
+  resizes their window, and removed when it is deleted. Blinds built by 7.43.0
+  are built again closed by the first command that runs.
 
 ## Furniture made from parts
 
@@ -1004,7 +1026,9 @@ room it opens on, at its size, without any place to compute:
 ```
 
 `"opacity"` from 0.05 to 1, with a color, lets see through a part: a sheer
-curtain, a glass shade, a plastic bin. `"level":"<name>"` puts the piece on
+curtain, a glass shade, a plastic bin. `"glow"` from 0 to 1 shows that share
+of its color whatever the light: a lit shade, a screen, a sheer in front of a
+window. `"level":"<name>"` puts the piece on
 that level, as in `add_furniture`, `add_picture` and `duplicate`. Without it,
 a piece placed in a room of one other level only goes to that level instead of
 the selected one, and the answer names the level.

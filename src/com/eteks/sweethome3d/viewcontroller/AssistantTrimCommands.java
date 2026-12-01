@@ -52,6 +52,13 @@ final class AssistantTrimCommands {
   private static final String [] KIND_NAMES = {"Chair rail", "Crown molding", "Wainscot"};
   private static final List<String> TREATMENTS = Arrays.asList("blind", "wood_blind", "cellular", "curtain", "sheer", "valance");
   private static final String DEFAULT_COLOR = "#F4F2EC";
+  private static final List<String> ADD_TRIM_KEYS = Arrays.asList("action", "room", "id", "walls", "chair_rail", "crown", "wainscot");
+  private static final String [][] TRIM_SPEC_KEYS = {
+      {"height", "profile_height", "depth", "color"}, {"height", "depth", "color"}, {"height", "depth", "panels", "color"}};
+  private static final List<String> TREATMENT_KEYS = Arrays.asList("action", "window", "windows", "id", "room", "type", "color", "drop", "span");
+  private static final List<String> BLIND_KEYS = Arrays.asList("slats", "tilt");
+  private static final List<String> CURTAIN_KEYS = Arrays.asList("opacity", "fullness", "open", "rod_color", "rod_height", "length");
+  private static final List<String> SLATS = Arrays.asList("open", "half", "closed");
   private static final int MAX_PARTS = 150;
 
   private final Home                     home;
@@ -79,9 +86,15 @@ final class AssistantTrimCommands {
         + "  {\"action\":\"add_window_treatment\",\"window\":\"F12\",\"type\":\"blind|wood_blind|cellular|curtain|sheer|valance\","
         + "\"color\":\"#D9BE8C\",\"drop\":0.8}  "
         + "(a blind, curtains or a valance at a window or a glazed door, on the side of the room it opens on, at its size: no place "
-        + "to compute. \"drop\" from 0 to 1 is how far a blind is let down, or how much of the window curtains cover. "
-        + "\"windows\":[...] treats several; \"room\":\"R1\" chooses the side when rooms are at both sides. It is built again "
-        + "when a command moves or resizes its window, and removed with it. Sheers let see through)\n"
+        + "to compute. \"drop\" from 0 to 1 is how far a blind is let down, its raised slats stacked at its bottom rail. "
+        + "\"slats\":\"closed|half|open\" or \"tilt\" from 0 (flat, lets see through) to 90 turns the slats of a blind or a wood "
+        + "blind: closed by default, when it reads as a panel of its color. Curtains and sheers hang in folds from a rod: "
+        + "\"open\" from 0 (drawn across the window) to 1 (pulled to its sides), \"fullness\" from 1 (flat) to 3 for the folds, "
+        + "\"opacity\" from 0.05 to 1 (0.6 for a sheer), \"rod_height\" above the floor, \"rod_color\", \"length\":\"sill\" to stop "
+        + "under the sill. \"windows\":[...] treats several, each with its own; with \"span\":true they get ONE treatment on one "
+        + "rod, from the first edge to the last and above the highest of them: list the window above the others too. "
+        + "\"room\":\"R1\" chooses the side when rooms are at both sides. It is built again "
+        + "when a command moves or resizes its window, and removed with it. A key that a type doesn't read is refused)\n"
         + "  {\"action\":\"remove_window_treatment\",\"window\":\"F12\"}  (removes the treatments of a window)\n";
   }
 
@@ -339,6 +352,8 @@ final class AssistantTrimCommands {
     part.put("color", color);
     if (opacity < 1) {
       part.put("opacity", Double.valueOf(opacity));
+      // Fabric that lets light through is bright in front of its window
+      part.put("glow", Double.valueOf(0.35));
     }
     parts.add(part);
   }
@@ -465,6 +480,10 @@ final class AssistantTrimCommands {
     // The middle of what the parts cover: a piece stands at the middle of its model
     double [] box = {Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE};
     for (Object part : parts) {
+      if (!(((Map<?, ?>)part).get("points") instanceof List)) {
+        // A slat, within the rail it hangs from
+        continue;
+      }
       for (Object point : (List<?>)((Map<?, ?>)part).get("points")) {
         double x = ((Number)((List<?>)point).get(0)).doubleValue();
         double y = ((Number)((List<?>)point).get(1)).doubleValue();
@@ -562,6 +581,32 @@ final class AssistantTrimCommands {
         onlyWalls.add((Wall)item);
       }
     }
+    // Nothing is built with a key that isn't read
+    List<String> unknown = new ArrayList<String>();
+    if ("add_trim".equals(command.getAction())) {
+      for (String key : command.getParameters().keySet()) {
+        if (!ADD_TRIM_KEYS.contains(key) && !key.startsWith("_")) {
+          unknown.add(key);
+        }
+      }
+      if (!unknown.isEmpty()) {
+        throw new IOException("add_trim doesn't read " + (unknown.size() == 1 ? "the key " : "the keys ") + unknown
+            + "; its keys: " + ADD_TRIM_KEYS.subList(1, ADD_TRIM_KEYS.size()) + ". Nothing was built");
+      }
+    }
+    for (int i = 0; i < KINDS.size(); i++) {
+      if (command.getParameters().get(KINDS.get(i)) instanceof Map) {
+        for (Object key : ((Map<?, ?>)command.getParameters().get(KINDS.get(i))).keySet()) {
+          if (!Arrays.asList(TRIM_SPEC_KEYS [i]).contains(key)) {
+            unknown.add(KINDS.get(i) + "." + key);
+          }
+        }
+        if (!unknown.isEmpty()) {
+          throw new IOException("a " + KINDS.get(i).replace('_', ' ') + " doesn't read " + unknown + "; its keys: "
+              + Arrays.asList(TRIM_SPEC_KEYS [i]) + ". Nothing was built");
+        }
+      }
+    }
     int built = 0;
     for (int i = 0; i < KINDS.size(); i++) {
       String kind = KINDS.get(i);
@@ -642,7 +687,9 @@ final class AssistantTrimCommands {
     List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
     for (HomePieceOfFurniture piece : this.home.getFurniture()) {
       Map<?, ?> treatment = getDescription(piece, TREATMENT_PROPERTY);
-      if (treatment != null && window.getId().equals(treatment.get("window"))) {
+      if (treatment != null
+          && (window.getId().equals(treatment.get("window"))
+              || treatment.get("windows") instanceof List && ((List<?>)treatment.get("windows")).contains(window.getId()))) {
         pieces.add(piece);
       }
     }
@@ -664,7 +711,9 @@ final class AssistantTrimCommands {
       if (!(item instanceof HomePieceOfFurniture) || !((HomePieceOfFurniture)item).isDoorOrWindow()) {
         throw new IOException("\"window\" is the id of a window or of a door: no such piece " + id);
       }
-      windows.add((HomePieceOfFurniture)item);
+      if (!windows.contains(item)) {
+        windows.add((HomePieceOfFurniture)item);
+      }
     }
     if (windows.isEmpty()) {
       throw new IOException("give the window with \"window\":\"F#\", or several with \"windows\":[...]");
@@ -697,51 +746,190 @@ final class AssistantTrimCommands {
     return sides == 1 ? chosen : null;
   }
 
+  private static String getType(Map<?, ?> spec) {
+    return String.valueOf(spec.get("type")).trim().toLowerCase(Locale.ENGLISH).replace(' ', '_').replace('-', '_');
+  }
+
   /**
-   * Returns the parts of a treatment of a window, in the centimeters of the plan and above the floor of its level.
-   * @param side the direction from the window to its room
+   * Returns the keys a treatment of a type reads, with the keys of the command.
    */
-  private List<Object> getTreatmentParts(HomePieceOfFurniture window, double [] side, Map<String, Object> spec) throws IOException {
-    String type = String.valueOf(spec.get("type")).trim().toLowerCase(Locale.ENGLISH).replace(' ', '_').replace('-', '_');
+  private static List<String> getTreatmentKeys(String type) {
+    List<String> keys = new ArrayList<String>(TREATMENT_KEYS);
+    if ("blind".equals(type) || "wood_blind".equals(type)) {
+      keys.addAll(BLIND_KEYS);
+    } else if ("curtain".equals(type) || "sheer".equals(type)) {
+      keys.addAll(CURTAIN_KEYS);
+    }
+    return keys;
+  }
+
+  /**
+   * Returns the face of the wall that windows are in, at the side of their room, as a side that runs
+   * from their first edge to their last, with the lowest sill and the highest top of them in
+   * <code>heights</code>.
+   * @param side the direction from the windows to their room
+   */
+  private Side getFrame(List<HomePieceOfFurniture> windows, double [] side, double [] heights) throws IOException {
+    HomePieceOfFurniture first = windows.get(0);
+    // Along the first window
+    double ux = Math.cos(first.getAngle());
+    double uy = Math.sin(first.getAngle());
+    double from = Double.MAX_VALUE;
+    double to = -Double.MAX_VALUE;
+    double out = -Double.MAX_VALUE;
+    heights [0] = Double.MAX_VALUE;
+    heights [1] = -Double.MAX_VALUE;
+    for (HomePieceOfFurniture window : windows) {
+      double dx = window.getX() - first.getX();
+      double dy = window.getY() - first.getY();
+      double across = dx * side [0] + dy * side [1];
+      if (window.getLevel() != first.getLevel()
+          || Math.abs(Math.cos(window.getAngle()) * ux + Math.sin(window.getAngle()) * uy) < 0.985
+          || Math.abs(across) > 40) {
+        throw new IOException("\"span\" is for windows side by side in one wall: " + this.executor.getId(window)
+            + " isn't in line with " + this.executor.getId(first));
+      }
+      double along = dx * ux + dy * uy;
+      from = Math.min(from, along - window.getWidth() / 2);
+      to = Math.max(to, along + window.getWidth() / 2);
+      out = Math.max(out, across + window.getDepth() / 2);
+      heights [0] = Math.min(heights [0], window.getElevation());
+      heights [1] = Math.max(heights [1], window.getElevation() + window.getHeight());
+    }
+    Side frame = new Side();
+    frame.x1 = first.getX() + ux * from + side [0] * out;
+    frame.y1 = first.getY() + uy * from + side [1] * out;
+    frame.x2 = first.getX() + ux * to + side [0] * out;
+    frame.y2 = first.getY() + uy * to + side [1] * out;
+    frame.nx = side [0];
+    frame.ny = side [1];
+    return frame;
+  }
+
+  private static Double round(double value) {
+    return Double.valueOf(Math.round(value * 100) / 100.);
+  }
+
+  /**
+   * Adds to <code>parts</code> a slat of a blind, turned around its length.
+   * @param middle  the height of its middle
+   * @param tilt    its angle in degrees: 0 if it lies flat
+   */
+  private static void addSlat(List<Object> parts, Side frame, double width, double out, double middle,
+                              double slatDepth, double thickness, double tilt, String color) {
+    double ux = (frame.x2 - frame.x1) / width;
+    double uy = (frame.y2 - frame.y1) / width;
+    Map<String, Object> part = new LinkedHashMap<String, Object>();
+    part.put("shape", "box");
+    part.put("x", round((frame.x1 + frame.x2) / 2 + frame.nx * out));
+    part.put("y", round((frame.y1 + frame.y2) / 2 + frame.ny * out));
+    part.put("z", round(middle - thickness / 2));
+    part.put("width", round(width - 1));
+    part.put("depth", round(slatDepth));
+    part.put("height", round(thickness));
+    part.put("yaw", round(Math.toDegrees(Math.atan2(uy, ux))));
+    if (tilt != 0) {
+      // The edge at the side of the room goes down
+      part.put("pitch", round(-uy * frame.nx + ux * frame.ny >= 0 ? tilt : -tilt));
+    }
+    part.put("color", color);
+    parts.add(part);
+  }
+
+  /**
+   * Adds to <code>parts</code> a panel of fabric that hangs in folds along a part of a side.
+   * @param from,to    the part of the side, from its first end
+   * @param out        how far from the face of the wall its middle hangs
+   * @param fullness   the width of its fabric for a width of 1 once hung
+   */
+  private static void addFolds(List<Object> parts, Side side, double from, double to, double out, double fullness,
+                               double bottom, double height, String color, double opacity) {
+    if (to - from < 1) {
+      return;
+    }
+    // Folds of about 10 cm, as deep as the fullness asks for
+    int folds = (int)Math.max(1, Math.round((to - from) / 5));
+    double step = (to - from) / folds;
+    double amplitude = fullness <= 1.01 ? 0 : Math.min(5.5, step / 2 * Math.sqrt(fullness * fullness - 1));
+    if (amplitude < 0.2) {
+      addBar(parts, side, from, to, out - 0.3, out + 0.3, bottom, height, color, opacity);
+      return;
+    }
+    double length = Math.hypot(side.x2 - side.x1, side.y2 - side.y1);
+    double ux = (side.x2 - side.x1) / length;
+    double uy = (side.y2 - side.y1) / length;
+    double [][] points = new double [2 * (folds + 1)][];
+    for (int i = 0; i <= folds; i++) {
+      double along = from + i * step;
+      double fold = out + (i % 2 == 0 ? -amplitude : amplitude);
+      points [i] = new double [] {side.x1 + ux * along + side.nx * (fold - 0.3), side.y1 + uy * along + side.ny * (fold - 0.3)};
+      points [points.length - 1 - i] = new double [] {side.x1 + ux * along + side.nx * (fold + 0.3), side.y1 + uy * along + side.ny * (fold + 0.3)};
+    }
+    addPrism(parts, points, bottom, height, color, opacity);
+  }
+
+  /**
+   * Returns the parts of a treatment of windows, in the centimeters of the plan and above the floor of their level.
+   * @param windows one window, or the windows that one treatment spans
+   * @param side    the direction from the windows to their room
+   */
+  private List<Object> getTreatmentParts(List<HomePieceOfFurniture> windows, double [] side, Map<String, Object> spec) throws IOException {
+    String type = getType(spec);
     if (!TREATMENTS.contains(type)) {
       throw new IOException("\"type\" is one of " + TREATMENTS);
     }
+    boolean curtain = "curtain".equals(type) || "sheer".equals(type);
     double drop = number(spec, "drop", "curtain".equals(type) ? 0.5 : 1);
     if (!(drop >= 0 && drop <= 1)) {
       throw new IOException("\"drop\" is from 0 (raised, or drawn open) to 1 (let down, or drawn closed)");
     }
-    double width = window.getWidth();
-    double bottom = window.getElevation();
+    double [] heights = new double [2];
+    Side frame = getFrame(windows, side, heights);
+    double width = Math.hypot(frame.x2 - frame.x1, frame.y2 - frame.y1);
+    double bottom = heights [0];
     // Under the ceiling of the level, where a window drawn taller than its wall goes on above it
-    double ceiling = HomeDefects.getLevelHeight(this.home, window.getLevel());
-    double top = Math.min(bottom + window.getHeight(), ceiling - 2);
+    double ceiling = HomeDefects.getLevelHeight(this.home, windows.get(0).getLevel());
+    double top = Math.min(heights [1], ceiling - 2);
     double windowHeight = Math.max(10, top - bottom);
-    // Along the window, and from the face of its wall into the room
-    final double ux = Math.cos(window.getAngle());
-    final double uy = Math.sin(window.getAngle());
-    final double faceX = window.getX() + side [0] * window.getDepth() / 2;
-    final double faceY = window.getY() + side [1] * window.getDepth() / 2;
-    Side frame = new Side();
-    frame.x1 = faceX - ux * width / 2;
-    frame.y1 = faceY - uy * width / 2;
-    frame.x2 = faceX + ux * width / 2;
-    frame.y2 = faceY + uy * width / 2;
-    frame.nx = side [0];
-    frame.ny = side [1];
     List<Object> parts = new ArrayList<Object>();
     if ("blind".equals(type) || "wood_blind".equals(type)) {
       boolean wood = "wood_blind".equals(type);
       String color = color(spec, wood ? "#B08A5A" : "#F1EFEA");
+      double tilt = 90;
+      if (spec.get("tilt") != null) {
+        tilt = number(spec, "tilt", Double.NaN);
+        if (!(tilt >= 0 && tilt <= 90)) {
+          throw new IOException("\"tilt\" is the angle of the slats, from 0 (flat, open) to 90 (closed)");
+        }
+      } else if (spec.get("slats") != null) {
+        int slats = SLATS.indexOf(String.valueOf(spec.get("slats")).trim().toLowerCase(Locale.ENGLISH));
+        if (slats < 0) {
+          throw new IOException("\"slats\" is one of " + SLATS);
+        }
+        tilt = slats * 45;
+      }
       double slatDepth = wood ? 5 : 2.5;
       double spacing = wood ? 4.5 : 2.2;
-      double slatBottom = top - 4 - drop * (windowHeight - 4);
-      // As many slats as the height asks for, 120 at most
-      int count = (int)Math.max(1, Math.min(120, Math.floor((top - 4 - slatBottom) / spacing)));
-      double step = count > 0 ? (top - 4 - slatBottom) / count : spacing;
-      addBar(parts, frame, 0, width, 0.5, 0.5 + slatDepth + 1, top - 4, 4, color, 1);
-      for (int i = 1; i <= count && drop > 0; i++) {
-        addBar(parts, frame, 0.5, width - 0.5, 1, 1 + slatDepth, top - 4 - i * step, wood ? 0.5 : 0.3, color, 1);
+      double thickness = wood ? 0.35 : 0.2;
+      double rail = 4;
+      double bottomRail = wood ? 2 : 1.2;
+      // The slats of the whole window, 120 at most
+      int count = (int)Math.max(1, Math.min(120, Math.floor((windowHeight - rail - bottomRail) / spacing)));
+      double step = (windowHeight - rail - bottomRail) / count;
+      // The ones let down hang under the head rail, the others are stacked on the bottom rail
+      int hung = (int)Math.round(count * drop);
+      double stack = Math.min((count - hung) * (thickness + 0.1), windowHeight - rail - bottomRail - hung * step);
+      addBar(parts, frame, 0, width, 0.5, 0.5 + slatDepth + 1, top - rail, rail, color, 1);
+      // Closed slats lap over each other
+      double pitch = Math.min(tilt, 80);
+      for (int i = 0; i < hung; i++) {
+        addSlat(parts, frame, width, 1 + slatDepth / 2, top - rail - (i + 0.5) * step, slatDepth, thickness, pitch, color);
       }
+      double hungBottom = top - rail - hung * step;
+      if (stack > 0.05) {
+        addBar(parts, frame, 0.5, width - 0.5, 1, 1 + slatDepth, hungBottom - stack, stack, color, 1);
+      }
+      addBar(parts, frame, 0.5, width - 0.5, 1, 1 + slatDepth, hungBottom - stack - bottomRail, bottomRail, color, 1);
     } else if ("cellular".equals(type)) {
       String color = color(spec, "#EFEBE2");
       addBar(parts, frame, 0, width, 0.5, 4.5, top - 4, 4, color, 1);
@@ -758,17 +946,32 @@ final class AssistantTrimCommands {
       String color = color(spec, sheer ? "#FFFFFF" : "#C9B79C");
       String rodColor = spec.get("rod_color") != null && AssistantCommandExecutor.parseColor(spec.get("rod_color").toString()) != null
           ? spec.get("rod_color").toString() : "#6B5B4B";
+      double opacity = number(spec, "opacity", sheer ? 0.6 : 1);
+      double fullness = number(spec, "fullness", 2);
+      // Sheers hang across their window, curtains half drawn
+      double open = number(spec, "open", sheer && spec.get("drop") == null ? 0 : 1 - drop);
+      if (!(opacity >= 0.05 && opacity <= 1) || !(fullness >= 1 && fullness <= 3) || !(open >= 0 && open <= 1)) {
+        throw new IOException("\"opacity\" is from 0.05 to 1, \"fullness\" from 1 (flat) to 3, and \"open\" from 0 (drawn across "
+            + "the window) to 1 (pulled to its sides)");
+      }
       double rod = Math.min(top + 8, ceiling - 4);
+      if (spec.get("rod_height") != null) {
+        rod = number(spec, "rod_height", Double.NaN);
+        if (!(rod >= bottom + 20 && rod <= ceiling - 2.5)) {
+          throw new IOException("\"rod_height\" is the height of the rod above the floor, from " + Math.round(bottom + 20)
+              + " to " + Math.round(ceiling - 2.5) + " cm here");
+        }
+      }
       // Down to the floor, or to under the sill of a window with "length":"sill"
       double hem = "sill".equals(spec.get("length")) && bottom > 20 ? bottom - 10 : 1;
-      addBar(parts, frame, -15, width + 15, 6, 8.5, rod, 2.5, rodColor, 1);
-      if (sheer) {
-        addBar(parts, frame, -10, width + 10, 6.8, 7.4, hem, rod - hem, color, number(spec, "opacity", 0.35));
+      addBar(parts, frame, -15, width + 15, 7, 9.5, rod, 2.5, rodColor, 1);
+      if (open < 0.02) {
+        addFolds(parts, frame, -10, width + 10, 8.25, fullness, hem, rod - hem, color, opacity);
       } else {
-        // A panel at each side, wider as the curtains are drawn
-        double panel = (width + 20) * Math.max(0.12, drop / 2);
-        addBar(parts, frame, -10, -10 + panel, 5.5, 9, hem, rod - hem, color, 1);
-        addBar(parts, frame, width + 10 - panel, width + 10, 5.5, 9, hem, rod - hem, color, 1);
+        // A panel at each side, narrower as the curtains are pulled
+        double panel = (width + 20) * Math.max(0.08, (1 - open) / 2);
+        addFolds(parts, frame, -10, -10 + panel, 8.25, fullness, hem, rod - hem, color, opacity);
+        addFolds(parts, frame, width + 10 - panel, width + 10, 8.25, fullness, hem, rod - hem, color, opacity);
       }
     }
     return parts;
@@ -789,27 +992,66 @@ final class AssistantTrimCommands {
       wantedRoom = (Room)item;
     }
     Map<String, Object> spec = new LinkedHashMap<String, Object>();
-    for (String key : new String [] {"type", "color", "drop", "rod_color", "length", "opacity"}) {
-      if (command.getParameters().get(key) != null) {
+    spec.put("type", command.getParameters().get("type"));
+    final String type = getType(spec);
+    if (!TREATMENTS.contains(type)) {
+      throw new IOException("\"type\" is one of " + TREATMENTS);
+    }
+    // Nothing is built with a key that this treatment doesn't read
+    List<String> keys = getTreatmentKeys(type);
+    List<String> unknown = new ArrayList<String>();
+    for (String key : command.getParameters().keySet()) {
+      if (!keys.contains(key) && !key.startsWith("_")) {
+        unknown.add(key);
+      }
+    }
+    if (!unknown.isEmpty()) {
+      keys.remove("action");
+      throw new IOException("a " + type.replace('_', ' ') + " doesn't read " + (unknown.size() == 1 ? "the key " : "the keys ") + unknown
+          + "; its keys: " + keys + ". Nothing was built");
+    }
+    for (String key : keys) {
+      if (command.getParameters().get(key) != null
+          && !Arrays.asList("action", "window", "windows", "id", "room", "type").contains(key)) {
         spec.put(key, command.getParameters().get(key));
       }
     }
+    boolean span = Boolean.TRUE.equals(spec.get("span")) && windows.size() > 1;
+    if (!span) {
+      spec.remove("span");
+    }
+    // One treatment for each window, or one for all of them
+    List<List<HomePieceOfFurniture>> groups = new ArrayList<List<HomePieceOfFurniture>>();
+    if (span) {
+      groups.add(windows);
+    } else {
+      for (HomePieceOfFurniture window : windows) {
+        groups.add(java.util.Collections.singletonList(window));
+      }
+    }
     StringBuilder added = new StringBuilder();
-    for (HomePieceOfFurniture window : windows) {
+    for (List<HomePieceOfFurniture> group : groups) {
+      HomePieceOfFurniture window = group.get(0);
       double [] side = getRoomSide(window, wantedRoom);
+      if (side == null && command.getParameters().get("_side") instanceof List) {
+        List<?> stored = (List<?>)command.getParameters().get("_side");
+        side = new double [] {((Number)stored.get(0)).doubleValue(), ((Number)stored.get(1)).doubleValue()};
+      }
       if (side == null) {
         notes.add("Ignored add_window_treatment for " + this.executor.getId(window) + ": "
             + (wantedRoom != null ? "the room given isn't at a side of it" : "no room indoors, or one at each of its sides: name its room with \"room\":\"R#\""));
         continue;
       }
-      List<Object> parts = getTreatmentParts(window, side, spec);
-      String type = String.valueOf(spec.get("type")).trim().toLowerCase(Locale.ENGLISH).replace(' ', '_').replace('-', '_');
+      List<Object> parts = getTreatmentParts(group, side, spec);
       // One treatment of each type at a window
       List<HomePieceOfFurniture> replaced = new ArrayList<HomePieceOfFurniture>();
-      for (HomePieceOfFurniture piece : getTreatmentPieces(window)) {
-        Map<?, ?> treatment = getDescription(piece, TREATMENT_PROPERTY);
-        if (treatment.get("spec") instanceof Map && type.equals(String.valueOf(((Map<?, ?>)treatment.get("spec")).get("type")))) {
-          replaced.add(piece);
+      for (HomePieceOfFurniture groupWindow : group) {
+        for (HomePieceOfFurniture piece : getTreatmentPieces(groupWindow)) {
+          Map<?, ?> treatment = getDescription(piece, TREATMENT_PROPERTY);
+          if (treatment.get("spec") instanceof Map && type.equals(getType((Map<?, ?>)treatment.get("spec")))
+              && !replaced.contains(piece)) {
+            replaced.add(piece);
+          }
         }
       }
       String name = type.substring(0, 1).toUpperCase(Locale.ENGLISH) + type.substring(1).replace('_', ' ')
@@ -821,16 +1063,33 @@ final class AssistantTrimCommands {
       }
       Map<String, Object> description = new LinkedHashMap<String, Object>();
       description.put("window", window.getId());
+      if (group.size() > 1) {
+        List<Object> ids = new ArrayList<Object>();
+        for (HomePieceOfFurniture groupWindow : group) {
+          ids.add(groupWindow.getId());
+        }
+        description.put("windows", ids);
+      }
       description.put("spec", new LinkedHashMap<String, Object>(spec));
       description.put("side", Arrays.asList(Double.valueOf(side [0]), Double.valueOf(side [1])));
       description.put("signature", getSignature(parts));
       piece.setProperty(TREATMENT_PROPERTY, AssistantShapeCommands.toJson(description));
-      added.append(added.length() > 0 ? ", " : "").append(this.executor.getId(piece)).append(" at ").append(this.executor.getId(window));
+      added.append(added.length() > 0 ? ", " : "").append(this.executor.getId(piece)).append(" at ");
+      for (int i = 0; i < group.size(); i++) {
+        added.append(i > 0 ? "+" : "").append(this.executor.getId(group.get(i)));
+      }
     }
     if (added.length() > 0 && !this.syncing) {
-      notes.add("Added " + String.valueOf(spec.get("type")).replace('_', ' ') + ": " + added
-          + ", on the side of the room and at the size of the window. Each one is built again when a command moves or resizes "
-          + "its window, and removed with it");
+      String detail = "";
+      if ("blind".equals(type) || "wood_blind".equals(type)) {
+        detail = spec.get("tilt") == null && spec.get("slats") == null
+            ? " Its slats are closed: \"slats\":\"half\" or \"open\", or \"tilt\" from 0 to 90, turns them." : "";
+      } else if (span) {
+        detail = " It hangs from one rod above the highest of the windows given.";
+      }
+      notes.add("Added " + type.replace('_', ' ') + ": " + added
+          + ", on the side of the room and at the size of " + (span ? "the windows together" : "the window") + "." + detail
+          + " It is built again when a command moves or resizes its window, and removed with it");
     }
   }
 
@@ -910,17 +1169,27 @@ final class AssistantTrimCommands {
               }
             }
           } else if (treatment != null) {
-            HomePieceOfFurniture window = null;
-            for (HomePieceOfFurniture homePiece : this.home.getFurniture()) {
-              if (homePiece.getId().equals(treatment.get("window"))) {
-                window = homePiece;
+            // The windows of the treatment that are still in the home
+            List<Object> ids = new ArrayList<Object>();
+            if (treatment.get("windows") instanceof List) {
+              ids.addAll((List<?>)treatment.get("windows"));
+            } else {
+              ids.add(treatment.get("window"));
+            }
+            List<HomePieceOfFurniture> windows = new ArrayList<HomePieceOfFurniture>();
+            for (Object id : ids) {
+              for (HomePieceOfFurniture homePiece : this.home.getFurniture()) {
+                if (homePiece.getId().equals(id)) {
+                  windows.add(homePiece);
+                }
               }
             }
-            if (window == null) {
+            if (windows.isEmpty()) {
               delete(java.util.Collections.singletonList(piece), tally);
               removed++;
               continue;
             }
+            HomePieceOfFurniture window = windows.get(0);
             Map<String, Object> spec = treatment.get("spec") instanceof Map
                 ? new LinkedHashMap<String, Object>((Map<String, Object>)treatment.get("spec")) : new LinkedHashMap<String, Object>();
             // On the same side of the window as before, turned with it
@@ -932,10 +1201,16 @@ final class AssistantTrimCommands {
               double sign = nx * ((Number)stored.get(0)).doubleValue() + ny * ((Number)stored.get(1)).doubleValue() >= 0 ? 1 : -1;
               side = new double [] {sign * nx, sign * ny};
             }
-            if (side != null && !getSignature(getTreatmentParts(window, side, spec)).equals(treatment.get("signature"))) {
+            if (side != null && (windows.size() != ids.size()
+                                 || !getSignature(getTreatmentParts(windows, side, spec)).equals(treatment.get("signature")))) {
               Map<String, Object> parameters = new LinkedHashMap<String, Object>(spec);
               parameters.put("action", "add_window_treatment");
-              parameters.put("window", this.executor.getId(window));
+              List<Object> windowIds = new ArrayList<Object>();
+              for (HomePieceOfFurniture treated : windows) {
+                windowIds.add(this.executor.getId(treated));
+              }
+              parameters.put("windows", windowIds);
+              parameters.put("_side", Arrays.asList(Double.valueOf(side [0]), Double.valueOf(side [1])));
               addWindowTreatment(new AssistantCommand("add_window_treatment", parameters), tally, new ArrayList<String>());
               rebuilt++;
             }
