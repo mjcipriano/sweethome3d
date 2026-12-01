@@ -106,6 +106,11 @@ final class AssistantMeshBuilder {
     private float [][]     textureCoordinates;
     /** The normal given to all its vertices, or <code>null</code>. */
     private float []       normal;
+    /** Where its vertices are on the curved surface it belongs to, in centimeters, or <code>null</code>. */
+    private float [][]     surface;
+    /** The distances after which that surface comes back on itself, along each of its directions, or 0. */
+    private float          surfacePeriodX;
+    private float          surfacePeriodY;
 
     Face(int [] indices, Material material, boolean smooth) {
       this.indices = indices;
@@ -239,6 +244,24 @@ final class AssistantMeshBuilder {
       Face face = new Face(indices, material, smooth);
       face.textureCoordinates = textureCoordinates;
       face.normal = normal;
+      this.faces.add(face);
+    }
+  }
+
+  /**
+   * Adds a polygon of a curved surface, with the place of each of its vertices on that surface once it is
+   * laid flat, in centimeters: a texture then goes from a face to the next one, instead of being laid in the
+   * plane of each face.
+   * @param periodX the distance after which the surface comes back on itself along the first direction
+   *                (the texture is then slightly resized to close without a seam), or 0
+   * @param periodY the same distance along the second direction, or 0
+   */
+  void addSurfaceFace(int [] indices, Material material, boolean smooth, float [][] surface, float periodX, float periodY) {
+    if (indices.length >= 3 && getNormal(indices) != null) {
+      Face face = new Face(indices, material, smooth);
+      face.surface = surface;
+      face.surfacePeriodX = periodX;
+      face.surfacePeriodY = periodY;
       this.faces.add(face);
     }
   }
@@ -736,7 +759,7 @@ final class AssistantMeshBuilder {
             started = true;
           }
           if (material.isTextured()) {
-            float [][] coordinates = face.textureCoordinates != null ? face.textureCoordinates : getTextureCoordinates(face);
+            float [][] coordinates = getFaceTextureCoordinates(face);
             for (float [] coordinate : coordinates) {
               obj.append("vt ").append(Math.round(coordinate [0] * 10000) / 10000f).append(' ')
                   .append(Math.round(coordinate [1] * 10000) / 10000f).append('\n');
@@ -984,7 +1007,7 @@ final class AssistantMeshBuilder {
       Material material = face.material;
       int [] pixels = material.pixels;
       float [][] coordinates = pixels == null ? null
-          : face.textureCoordinates != null ? face.textureCoordinates : getTextureCoordinates(face);
+          : getFaceTextureCoordinates(face);
       float [] a = view [face.indices [0]];
       float [] normal = face.normal != null ? face.normal : getNormal(face.indices);
       float shade = 0.85f;
@@ -1071,11 +1094,45 @@ final class AssistantMeshBuilder {
     return picture;
   }
 
+  private float [][] getFaceTextureCoordinates(Face face) {
+    return face.textureCoordinates != null ? face.textureCoordinates : getTextureCoordinates(face);
+  }
+
+  /**
+   * Returns the texture coordinates of the vertices of a face of a curved surface: its texture
+   * is laid on the surface at its size, resized by the same amount in both directions if the
+   * surface comes back on itself, to repeat a whole number of times around it.
+   */
+  private float [][] getSurfaceTextureCoordinates(Face face) {
+    Material material = face.material;
+    double cos = Math.cos(material.angle);
+    double sin = Math.sin(material.angle);
+    double resize = 1;
+    if (Math.abs(sin) < 1E-3) {
+      if (face.surfacePeriodX > 0 && Math.round(face.surfacePeriodX / material.textureWidth) >= 1) {
+        resize = face.surfacePeriodX / material.textureWidth / Math.round(face.surfacePeriodX / material.textureWidth);
+      } else if (face.surfacePeriodY > 0 && Math.round(face.surfacePeriodY / material.textureHeight) >= 1) {
+        resize = face.surfacePeriodY / material.textureHeight / Math.round(face.surfacePeriodY / material.textureHeight);
+      }
+    }
+    float [][] coordinates = new float [face.indices.length][];
+    for (int i = 0; i < coordinates.length; i++) {
+      double s = face.surface [i][0] / (material.textureWidth * resize);
+      double t = face.surface [i][1] / (material.textureHeight * resize);
+      coordinates [i] = new float [] {(float)(s * cos + t * sin + material.xOffset),
+                                      (float)(-s * sin + t * cos + material.yOffset)};
+    }
+    return coordinates;
+  }
+
   /**
    * Returns the texture coordinates of the vertices of a face: its texture is
    * laid in its plane, its rows horizontal, at the size of the texture.
    */
   private float [][] getTextureCoordinates(Face face) {
+    if (face.surface != null) {
+      return getSurfaceTextureCoordinates(face);
+    }
     float [] normal = getNormal(face.indices);
     float [] u;
     float [] v;

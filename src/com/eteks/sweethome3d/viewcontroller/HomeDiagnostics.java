@@ -50,6 +50,8 @@ public class HomeDiagnostics {
     FURNITURE_BELOW_FLOOR(true),
     /** A piece of furniture goes through the ceiling. */
     FURNITURE_ABOVE_CEILING(false),
+    /** A piece of furniture, a door or a window is at the height of another level than its own. */
+    FURNITURE_ON_OTHER_LEVEL(false),
     /** A piece of furniture is in no room. */
     FURNITURE_OUTSIDE_ROOMS(false),
     /** A room surrounded by walls has no door. */
@@ -643,6 +645,38 @@ public class HomeDiagnostics {
           Float ground = getHeight(terrainTriangles, piece.getX(), piece.getY());
           placedOnPurpose = ground != null && Math.abs(bottom - ground.floatValue()) <= 5;
         }
+      }
+      Level seenLevel = placedOnPurpose || HomeTerrain.isTerrain(piece) ? null : HomeDefects.getLevelAtHeight(home, piece);
+      if (seenLevel != null && piece.isDoorOrWindow()) {
+        // A window high in a wall of its own level that is two stories tall is where it belongs
+        Wall wall = getClosestWall(piece, homeWalls, DOOR_SNAP_DISTANCE);
+        if (wall != null && wall.getLevel() == level
+            && Math.min(HomeDefects.getWallHeight(home, wall, 0), HomeDefects.getWallHeight(home, wall, 1))
+                >= piece.getElevation() + piece.getHeight() - 5) {
+          seenLevel = null;
+        }
+      } else if (seenLevel != null) {
+        // As what hangs in a room two stories tall, with no floor of the other level under it
+        boolean floor = false;
+        for (Room room : home.getRooms()) {
+          if (room.getLevel() == seenLevel && room.getPointCount() >= 3 && room.isFloorVisible()
+              && room.containsPoint(piece.getX(), piece.getY(), 0)) {
+            floor = true;
+            break;
+          }
+        }
+        if (!floor) {
+          seenLevel = null;
+        }
+      }
+      if (seenLevel != null) {
+        add(issues, counts, new Issue(Type.FURNITURE_ON_OTHER_LEVEL, id + " belongs to the level \"" + seenLevel.getName()
+            + "\": it is kept in the level \"" + level.getName() + "\" at " + format(piece.getElevation())
+            + " cm, which is " + format(level.getElevation() + piece.getElevation() - seenLevel.getElevation())
+            + " cm above the floor of \"" + seenLevel.getName() + "\". What is built from it (window treatments, "
+            + "moldings, schedules) reads its level: {\"action\":\"move_to_level\",\"id\":\""
+            + id(piece, "F", i) + "\",\"level\":\"" + seenLevel.getName() + "\"} moves it without changing its height",
+            piece, null));
       }
       if (piece.getElevation() < -0.5f) {
         // A piece put under the floor on purpose (a sunken slab, the ground around a house) is no defect

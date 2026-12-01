@@ -661,6 +661,73 @@ public class AssistantHouseModelingTest {
    * Returns the volume enclosed by the faces of an OBJ model, positive if
    * they are turned outward.
    */
+  /**
+   * Returns how many times the texture of a model repeats across all its faces along u,
+   * and the most a face covers of it.
+   */
+  private static double [] getTextureSpan(Content model) throws Exception {
+    List<double []> coordinates = new ArrayList<double []>();
+    double min = Double.MAX_VALUE;
+    double max = -Double.MAX_VALUE;
+    double widest = 0;
+    InputStream in = model.openStream();
+    try {
+      BufferedReader reader = new BufferedReader(new InputStreamReader(in, "ISO-8859-1"));
+      for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+        String [] parts = line.trim().split(" +");
+        if (parts [0].equals("vt")) {
+          coordinates.add(new double [] {Double.parseDouble(parts [1]), Double.parseDouble(parts [2])});
+        } else if (parts [0].equals("f") && parts [1].indexOf('/') > 0) {
+          double faceMin = Double.MAX_VALUE;
+          double faceMax = -Double.MAX_VALUE;
+          for (int i = 1; i < parts.length; i++) {
+            double u = coordinates.get(Integer.parseInt(parts [i].split("/") [1]) - 1) [0];
+            faceMin = Math.min(faceMin, u);
+            faceMax = Math.max(faceMax, u);
+          }
+          min = Math.min(min, faceMin);
+          max = Math.max(max, faceMax);
+          widest = Math.max(widest, faceMax - faceMin);
+        }
+      }
+    } finally {
+      in.close();
+    }
+    return new double [] {max - min, widest};
+  }
+
+  @Test
+  public void testTexturesGoAroundCurvedParts() throws Exception {
+    File image = File.createTempFile("dots", ".png");
+    image.deleteOnExit();
+    javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(64, 64, java.awt.image.BufferedImage.TYPE_INT_RGB), "png", image);
+    String summary = run("{\"action\":\"import_texture\",\"image\":\"" + image.getAbsolutePath().replace("\\", "\\\\")
+        + "\",\"name\":\"Zz dots\",\"width\":24}");
+    assertTrue(summary, summary.contains("Added the texture \"Zz dots\""));
+    // A shade with a mean radius of 11.9 cm: 74.8 cm around, 3 times the texture with no seam,
+    // each of its 32 faces showing the part of the texture after the one of the face before
+    String [][] shapes = {
+        {"{\"shape\":\"lathe\",\"profile\":[[16,0],[7.8,19]],\"caps\":\"none\",\"texture\":\"Zz dots\"}", "3", String.valueOf(3 / 32.)},
+        {"{\"shape\":\"lathe\",\"profile\":[[16,0],[7.8,19]],\"caps\":\"none\",\"texture\":\"Zz dots\",\"texture_scale\":0.5}", "6", String.valueOf(6 / 32.)},
+        // 62.8 cm around
+        {"{\"shape\":\"capsule\",\"diameter\":20,\"length\":50,\"texture\":\"Zz dots\"}", "3", String.valueOf(3 / 24.)},
+        {"{\"shape\":\"sphere\",\"diameter\":20,\"texture\":\"Zz dots\"}", "3", String.valueOf(3 / 16.)},
+        // 94.2 cm around the middle of its tube
+        {"{\"shape\":\"torus\",\"diameter\":30,\"tube\":6,\"texture\":\"Zz dots\"}", "4", String.valueOf(4 / 32.)},
+        // Its section of 12 sides, 24.8 cm around, shows the texture once: along its path, as many times as its length holds it
+        {"{\"shape\":\"sweep\",\"path\":[[0,0,0],[100.5,0,0]],\"diameter\":8,\"caps\":\"none\",\"texture\":\"Zz dots\"}",
+         String.valueOf(100.5 / (12 * 8 * Math.sin(Math.PI / 12))), String.valueOf(100.5 / (12 * 8 * Math.sin(Math.PI / 12)))}};
+    for (int i = 0; i < shapes.length; i++) {
+      summary = run("{\"action\":\"create_furniture\",\"name\":\"Dotted" + i + "\",\"x\":" + (i * 300) + ",\"y\":2400,\"parts\":["
+          + shapes [i][0] + "]}");
+      HomePieceOfFurniture piece = getPiece("Dotted" + i);
+      assertNotNull(summary, piece);
+      double [] span = getTextureSpan(piece.getModel());
+      assertEquals(shapes [i][0], Double.parseDouble(shapes [i][1]), span [0], 0.01);
+      assertEquals(shapes [i][0], Double.parseDouble(shapes [i][2]), span [1], Double.parseDouble(shapes [i][2]) * 0.05 + 0.002);
+    }
+  }
+
   private static double getVolume(Content model) throws Exception {
     List<double []> vertices = new ArrayList<double []>();
     double volume = 0;

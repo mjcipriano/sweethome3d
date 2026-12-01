@@ -22,7 +22,10 @@ package com.eteks.sweethome3d.viewcontroller;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 import javax.swing.undo.AbstractUndoableEdit;
 import javax.swing.undo.CannotRedoException;
@@ -98,6 +101,26 @@ class AssistantPlanCommands {
       notes.add("Ignored move_to_level: there is no level \"" + levelName + "\"");
       return;
     }
+    String keep = command.getString("keep");
+    if (keep != null) {
+      keep = keep.trim().toLowerCase(Locale.ENGLISH);
+      if (!"absolute".equals(keep) && !"relative".equals(keep)) {
+        notes.add("Ignored move_to_level: \"keep\" is \"absolute\" (the height above the ground stays, the elevation "
+            + "changes) or \"relative\" (the elevation above the floor of the level stays)");
+        return;
+      }
+    }
+    // Without "keep", what is already seen in the level it goes to stays where it is seen
+    final Map<HomePieceOfFurniture, Float> elevations = new LinkedHashMap<HomePieceOfFurniture, Float>();
+    for (Selectable item : targets) {
+      if (item instanceof HomePieceOfFurniture && ((HomePieceOfFurniture)item).getLevel() != level
+          && ((HomePieceOfFurniture)item).getLevel() != null) {
+        HomePieceOfFurniture piece = (HomePieceOfFurniture)item;
+        if ("absolute".equals(keep) || keep == null && HomeDefects.getLevelAtHeight(this.home, piece) == level) {
+          elevations.put(piece, Float.valueOf(piece.getLevel().getElevation() + piece.getElevation() - level.getElevation()));
+        }
+      }
+    }
     final List<Selectable> moved = new ArrayList<Selectable>();
     for (Selectable item : targets) {
       if (item instanceof HomePieceOfFurniture && ((HomePieceOfFurniture)item).getLevel() != level
@@ -125,6 +148,9 @@ class AssistantPlanCommands {
           for (Selectable item : moved) {
             if (item instanceof HomePieceOfFurniture) {
               ((HomePieceOfFurniture)item).setLevel(level);
+              if (elevations.get(item) != null) {
+                ((HomePieceOfFurniture)item).setElevation(elevations.get(item).floatValue());
+              }
             } else if (item instanceof Room) {
               ((Room)item).setLevel(level);
             } else {
@@ -147,6 +173,29 @@ class AssistantPlanCommands {
     tally [4] += moved.size();
     notes.add("Moved " + moved.size() + (moved.size() == 1 ? " item" : " items")
         + " to the level \"" + level.getName() + "\"");
+    // What happened to the height of the furniture
+    int kept = 0;
+    int shown = 0;
+    StringBuilder list = new StringBuilder();
+    for (Selectable item : moved) {
+      if (item instanceof HomePieceOfFurniture) {
+        HomePieceOfFurniture piece = (HomePieceOfFurniture)item;
+        if (elevations.get(piece) != null) {
+          kept++;
+        }
+        if (shown < 8 && (elevations.get(piece) != null || piece.isDoorOrWindow() || piece.getElevation() != 0)) {
+          list.append(shown++ > 0 ? ", " : "").append(this.executor.getId(piece)).append(" at ")
+              .append(Math.round(piece.getElevation() * 10) / 10f).append(" cm")
+              .append(elevations.get(piece) != null ? " (same height above the ground)" : " (same elevation above its floor)");
+        }
+      }
+    }
+    if (shown > 0) {
+      notes.add("Elevation in \"" + level.getName() + "\": " + list
+          + (kept > 0 ? ". Furniture already at the height of that level kept its height above the ground"
+              : ". Furniture kept its elevation above the floor of its level, so its height above the ground changed")
+          + "; \"keep\":\"absolute\" or \"relative\" chooses");
+    }
   }
 
   private static void detach(Wall wall, Wall other) {

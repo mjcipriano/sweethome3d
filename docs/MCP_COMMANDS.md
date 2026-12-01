@@ -203,7 +203,7 @@ on wall finishes, openings, headers and railings in the same guide.
 | `modify_level` | `new_name`, `elevation`, `height`, `floor_thickness`, `viewable`, `elevation_index` |
 | `delete_level` | Deletes an empty level, given by `name`, `id` or `ids` (several levels). One that isn't empty is refused with the list of what is on it, unless `"move_contents_to":"<level>"` or `"delete_contents":true` |
 | `merge_levels` | Moves everything `from` a level `into` another one and deletes it. Furniture keeps its height above the ground |
-| `move_to_level` | Moves furniture, walls or rooms to `level` |
+| `move_to_level` | Moves furniture, walls or rooms to `level`. Furniture keeps its elevation above the floor of its level, except a piece already at the height of the level it goes to (a window kept in the level under the one it shows in), which keeps its height above the ground. `"keep":"absolute"` (the height above the ground) or `"relative"` (the elevation) chooses, and the answer gives the new elevations |
 | `add_stairs` | Stairs from the selected level to the next one, which they cut open: `x`, `y`, `angle`, `width`, `shape` (`straight`, `L`, `U`, `spiral`), `turn` (`left`, `right`), `railing` (`true`, `"left"`, `"right"`). Options: `length`, `tread`, `rise`, `color` |
 | `set_cutout` | Sets the opening that stairs, or any piece, cut in the floors and the ceilings they pass, which is their whole footprint otherwise: `id`, then `rect` (`{"left":N,"right":N,"front":N,"back":N}`, distances in cm from the center of the piece as the plan shows it, each one the half of the piece by default and free to go beyond it), or `points` (an outline `[[right,front],...]` in cm from the center), or `plan_points` (an outline in the coordinates of the plan). `margins` grow or shrink each side of a rectangle or of the footprint, `offset` (`{"right":N,"front":N}`) moves the outline. `"mode":"footprint"` puts the whole footprint back, `"mode":"none"` stops the piece from cutting. The outline turns, moves, mirrors and stretches with the piece, and is saved as the cut-out shape every version of Sweet Home 3D reads. The answer and `describe_item` give the outline in the plan and the floors it opens `bottom` and `top`, in cm above the bottom of the piece, limit the heights between which it cuts (its bottom and its top otherwise; `null` puts them back): a top under the ceiling of a room open on two stories leaves that ceiling whole. `"cuts":["floors"]` or `["ceilings"]` cuts only those `"mode":"headroom"` computes the opening of stairs made by `add_stairs` from their steps: the part of the flights and landings where the underside of the floor above is less than `headroom` cm (203.2 by default, 6 ft 8 in) over a step; it is kept as an outline. `check_home` reports `stair_headroom` when steps have less than that under a floor left closed `"volumes":[{...},{...}]` gives the piece up to 8 openings, each with its own `rect`, `points` or `plan_points`, `bottom`, `top` and `cuts`: the floor opened over the upper flight only, and a wider well in the ceiling above. They are kept in the property `com.eteks.sweethome3d.cutVolumes`; a version that doesn't know it cuts all the outlines over the height of the piece `"cuts":["floors","ceilings","roofs"]` also cuts the outline as a hole in the roofs built by `add_roof` over it; the hole follows the opening when a command runs after the piece moved or changed, and goes away with it |
 
@@ -1010,6 +1010,11 @@ room it opens on, at its size, without any place to compute:
   refused with the list of its keys, and nothing is built. `add_trim` does the
   same for its keys and for the keys of each molding.
 - A window keeps one treatment of each type: the same type again replaces it.
+- A window kept in a level under the one it shows in (a dormer window in the
+  ground level at 388 cm) gets its treatment where it shows, down to the floor
+  of that level. If no level is at its height, the command fails and says so.
+  `check_home` reports such a window or piece as `furniture_on_other_level`,
+  with the `move_to_level` that puts it in its level without moving it.
 - The treatments are built again, with their id, after a command that moves or
   resizes their window, and removed when it is deleted. Blinds built by 7.43.0
   are built again closed by the first command that runs.
@@ -1095,6 +1100,23 @@ Curved shapes:
 Any part takes `color`, or `texture` with `texture_scale` and
 `texture_angle`, `rotation` (degrees around the vertical) and `yaw`, `pitch`,
 `roll`.
+
+A texture is laid at its size on each flat face. On a curved part it follows
+the surface from a face to the next one:
+
+- `lathe`, `cylinder`, `cone`, `sphere`, `capsule` and `torus`: around the
+  axis and along the profile. The distance around is measured at the mean
+  radius of the profile, so the image is narrower where the part is thinner
+  and wider where it is thicker.
+- `sweep`: along the path and around the section.
+- `cushion` and a `box` with a `radius`: each side with half of the round
+  edges around it.
+
+Around a part that closes on itself the image is resized, by the same amount
+in both directions, to repeat a whole number of times with no seam (a texture
+24 cm wide shows 3 times around 75 cm, each 25 cm wide). `texture_scale`
+changes the size of the image and `texture_angle` turns it; a turned texture
+isn't resized and may show a seam.
 
 Options of the piece: `x`, `y`, `angle`, `elevation`, `tags`,
 `"catalog":"<category>"` to save it in the furniture catalog (`"place":false`

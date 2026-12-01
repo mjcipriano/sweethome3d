@@ -409,6 +409,45 @@ final class AssistantFurnitureBuilder {
           + normal [2] * (faceCenter [2] - inside [2]) < 0) {
         AssistantMeshBuilder.reverse(indices);
       }
+      boolean rodSide = smoothFaces.get(i).booleanValue() && unitFaces.get(i).length <= 4;
+      boolean ball = "sphere".equals(shape) || "ball".equals(shape) || "ellipsoid".equals(shape);
+      if (rodSide && (ball || rod || "disc".equals(shape) || "disk".equals(shape))) {
+        // A texture runs around the axis and along it, from a face to the next one
+        float across = "x".equals(axis) ? (depth + height) / 4 : "y".equals(axis) ? (width + height) / 4 : (width + depth) / 4;
+        float axisLength = "x".equals(axis) ? width : "y".equals(axis) ? depth : height;
+        float [][] surface = new float [indices.length][];
+        // Around the middle of the face, for the face that closes the turn
+        double sumX = 0;
+        double sumY = 0;
+        for (int j = 0; j < indices.length; j++) {
+          sumX += unitVertices.get(indices [j] - firstVertex) [0];
+          sumY += unitVertices.get(indices [j] - firstVertex) [1];
+        }
+        double reference = Math.atan2(sumY, sumX);
+        for (int pass = 0; pass < 2; pass++) {
+          double sum = 0;
+          int count = 0;
+          for (int j = 0; j < indices.length; j++) {
+            float [] unit = unitVertices.get(indices [j] - firstVertex);
+            boolean pole = Math.hypot(unit [0], unit [1]) < 1E-4;
+            if (pass == 0 && !pole) {
+              double around = Math.atan2(unit [1], unit [0]);
+              around += 2 * Math.PI * Math.round((reference - around) / (2 * Math.PI));
+              sum += around;
+              count++;
+              surface [j] = new float [] {(float)(-around * across),
+                  (float)(ball ? Math.asin(Math.max(-1, Math.min(1, 2 * unit [2]))) * axisLength / 2 : unit [2] * axisLength)};
+            } else if (pass == 1 && pole) {
+              surface [j] = new float [] {(float)(-reference * across), ball ? Math.signum(unit [2]) * (float)Math.PI * axisLength / 4 : unit [2] * axisLength};
+            }
+          }
+          if (count > 0) {
+            reference = sum / count;
+          }
+        }
+        this.mesh.addSurfaceFace(indices, material, true, surface, (float)(2 * Math.PI * across), 0);
+        continue;
+      }
       this.mesh.addFace(indices, material, smoothFaces.get(i).booleanValue());
     }
     return height / 2;
