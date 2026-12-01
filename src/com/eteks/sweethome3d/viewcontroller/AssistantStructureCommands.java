@@ -465,6 +465,56 @@ class AssistantStructureCommands {
     final double arcExtent = command.getDouble("arc_extent", Double.NaN);
     final double [] ends = {command.getDouble("x1", Double.NaN), command.getDouble("y1", Double.NaN),
                             command.getDouble("x2", Double.NaN), command.getDouble("y2", Double.NaN)};
+    // The ends as points, or one end moved to a point or to a length of the wall
+    Object startValue = command.getParameters().get("start");
+    Object endValue = command.getParameters().get("end");
+    Object toValue = command.getParameters().get("to");
+    if (startValue instanceof List && ((List<?>)startValue).size() == 2 && ((List<?>)startValue).get(0) instanceof Number
+        && ((List<?>)startValue).get(1) instanceof Number) {
+      ends [0] = ((Number)((List<?>)startValue).get(0)).doubleValue();
+      ends [1] = ((Number)((List<?>)startValue).get(1)).doubleValue();
+    } else if (startValue != null) {
+      notes.add("Ignored modify_wall: \"start\" is the point [x,y] where the wall starts");
+      return;
+    }
+    if (endValue instanceof List && ((List<?>)endValue).size() == 2 && ((List<?>)endValue).get(0) instanceof Number
+        && ((List<?>)endValue).get(1) instanceof Number) {
+      ends [2] = ((Number)((List<?>)endValue).get(0)).doubleValue();
+      ends [3] = ((Number)((List<?>)endValue).get(1)).doubleValue();
+    } else if (endValue != null || toValue != null || command.has("length")) {
+      // {"end":"start|end","to":[x,y]} or {"end":"start|end","length":N}: the end of the wall by default
+      String movedEnd = endValue != null ? endValue.toString().trim().toLowerCase(Locale.ENGLISH) : "end";
+      double length = command.getDouble("length", Double.NaN);
+      boolean point = toValue instanceof List && ((List<?>)toValue).size() == 2 && ((List<?>)toValue).get(0) instanceof Number
+          && ((List<?>)toValue).get(1) instanceof Number;
+      if (!"start".equals(movedEnd) && !"end".equals(movedEnd) || point == !Double.isNaN(length) || !Double.isNaN(length) && !(length >= 1)) {
+        notes.add("Ignored modify_wall: \"end\" is the point [x,y] where the wall ends, or \"start\" or \"end\" with "
+            + "\"to\":[x,y] (where that end goes) or \"length\":N (the length of the wall in cm, the other end staying)");
+        return;
+      } else if (walls.size() != 1) {
+        notes.add("Ignored modify_wall: the ends of one wall are moved, not the ones of " + walls.size());
+        return;
+      }
+      Wall movedWall = (Wall)walls.get(0);
+      int index = "start".equals(movedEnd) ? 0 : 2;
+      if (point) {
+        ends [index] = ((Number)((List<?>)toValue).get(0)).doubleValue();
+        ends [index + 1] = ((Number)((List<?>)toValue).get(1)).doubleValue();
+      } else if (movedWall.getLength() < 0.1 || movedWall.getArcExtent() != null && movedWall.getArcExtent().floatValue() != 0) {
+        notes.add("Ignored modify_wall: \"length\" lengthens a straight wall along its line");
+        return;
+      } else {
+        double ux = (movedWall.getXEnd() - movedWall.getXStart()) / movedWall.getLength();
+        double uy = (movedWall.getYEnd() - movedWall.getYStart()) / movedWall.getLength();
+        if (index == 0) {
+          ends [0] = movedWall.getXEnd() - ux * length;
+          ends [1] = movedWall.getYEnd() - uy * length;
+        } else {
+          ends [2] = movedWall.getXStart() + ux * length;
+          ends [3] = movedWall.getYStart() + uy * length;
+        }
+      }
+    }
     if (!AssistantCommandExecutor.sizeSane(height) || !AssistantCommandExecutor.sizeSane(heightAtEnd)
         || !AssistantCommandExecutor.sizeSane(thickness) || height <= 0 || heightAtEnd < 0 || thickness <= 0
         || Math.abs(arcExtent) > 340
@@ -555,11 +605,67 @@ class AssistantStructureCommands {
       }
       notes.add("Ignored modify_wall: give at least one of \"height\", \"height_at_end\", \"thickness\", \"arc_extent\", "
           + "\"top_color\", \"baseboard\", \"left_color\", \"right_color\", \"left_texture\", \"right_texture\", "
-          + "\"left_finish\", \"right_finish\", \"openings\", \"x1\", \"y1\", \"x2\" and \"y2\"");
+          + "\"left_finish\", \"right_finish\", \"openings\", \"x1\", \"y1\", \"x2\" and \"y2\" (or \"start\":[x,y], "
+          + "\"end\":[x,y], or \"end\":\"start|end\" with \"to\":[x,y] or \"length\":N)");
       return;
     }
-    this.executor.postModification(walls, new Runnable() {
+    // The walls joined at an end that moves follow it, as when the end is dragged in the plan
+    final List<Object []> followers = new ArrayList<Object []>();
+    final List<Selectable> modifiedWalls = new ArrayList<Selectable>(walls);
+    final List<HomePieceOfFurniture> doorsInWall = new ArrayList<HomePieceOfFurniture>();
+    if (moved) {
+      Wall movedWall = (Wall)walls.get(0);
+      if (command.getBoolean("follow", true)) {
+        for (int end = 0; end < 2; end++) {
+          if (Double.isNaN(ends [end * 2]) && Double.isNaN(ends [end * 2 + 1])) {
+            continue;
+          }
+          float oldX = end == 0 ? movedWall.getXStart() : movedWall.getXEnd();
+          float oldY = end == 0 ? movedWall.getYStart() : movedWall.getYEnd();
+          Wall joined = end == 0 ? movedWall.getWallAtStart() : movedWall.getWallAtEnd();
+          for (Wall other : this.home.getWalls()) {
+            if (other == movedWall || other.getLevel() != movedWall.getLevel()
+                || other != joined && other.getWallAtStart() != movedWall && other.getWallAtEnd() != movedWall) {
+              continue;
+            }
+            // The end of the other wall that stands at the end that moves
+            if (Math.hypot(other.getXStart() - oldX, other.getYStart() - oldY) <= 1
+                && (other == joined || other.getWallAtStart() == movedWall)) {
+              followers.add(new Object [] {other, Boolean.TRUE, Integer.valueOf(end)});
+              modifiedWalls.add(other);
+            } else if (Math.hypot(other.getXEnd() - oldX, other.getYEnd() - oldY) <= 1
+                       && (other == joined || other.getWallAtEnd() == movedWall)) {
+              followers.add(new Object [] {other, Boolean.FALSE, Integer.valueOf(end)});
+              modifiedWalls.add(other);
+            }
+          }
+        }
+      }
+      // The doors and the windows that stand in the wall
+      for (HomePieceOfFurniture piece : this.home.getFurniture()) {
+        if (piece.isDoorOrWindow() && piece.getLevel() == movedWall.getLevel()
+            && java.awt.geom.Line2D.ptSegDist(movedWall.getXStart(), movedWall.getYStart(), movedWall.getXEnd(), movedWall.getYEnd(),
+                   piece.getX(), piece.getY()) <= movedWall.getThickness() / 2 + piece.getDepth() / 2 + 3) {
+          doorsInWall.add(piece);
+        }
+      }
+    }
+    this.executor.postModification(modifiedWalls, new Runnable() {
         public void run() {
+          for (Object [] follower : followers) {
+            Wall other = (Wall)follower [0];
+            int end = ((Integer)follower [2]).intValue();
+            Wall movedWall = (Wall)walls.get(0);
+            float x = !Double.isNaN(ends [end * 2]) ? (float)ends [end * 2] : end == 0 ? movedWall.getXStart() : movedWall.getXEnd();
+            float y = !Double.isNaN(ends [end * 2 + 1]) ? (float)ends [end * 2 + 1] : end == 0 ? movedWall.getYStart() : movedWall.getYEnd();
+            if (((Boolean)follower [1]).booleanValue()) {
+              other.setXStart(x);
+              other.setYStart(y);
+            } else {
+              other.setXEnd(x);
+              other.setYEnd(y);
+            }
+          }
           for (Selectable item : walls) {
             Wall wall = (Wall)item;
             if (!Double.isNaN(ends [0])) {
@@ -621,8 +727,30 @@ class AssistantStructureCommands {
       note.append("; and ").append(walls.size() - 10).append(" more walls");
     }
     notes.add(note.toString());
+    if (!followers.isEmpty()) {
+      StringBuilder followed = new StringBuilder();
+      for (Object [] follower : followers) {
+        followed.append(followed.length() > 0 ? ", " : "").append(this.executor.getId((Wall)follower [0]));
+      }
+      notes.add("The end of " + followed + ", joined to the end that moved, followed it (\"follow\":false leaves "
+          + (followers.size() == 1 ? "it" : "them") + ")");
+    }
     if (droppedJoins != null) {
       notes.add(droppedJoins);
+    }
+    // The doors and the windows that the wall left behind
+    StringBuilder leftDoors = new StringBuilder();
+    for (HomePieceOfFurniture door : doorsInWall) {
+      Wall movedWall = (Wall)walls.get(0);
+      if (java.awt.geom.Line2D.ptSegDist(movedWall.getXStart(), movedWall.getYStart(), movedWall.getXEnd(), movedWall.getYEnd(),
+              door.getX(), door.getY()) > movedWall.getThickness() / 2 + door.getDepth() / 2 + 3) {
+        leftDoors.append(leftDoors.length() > 0 ? ", " : "").append(this.executor.getId(door))
+            .append(door.getName() != null ? " \"" + door.getName() + "\"" : "");
+      }
+    }
+    if (leftDoors.length() > 0) {
+      notes.add("Warning: " + leftDoors + " stood in " + this.executor.getId(walls.get(0)) + " and " + (doorsInWall.size() == 1 ? "is" : "are")
+          + " out of it now: move or delete what the wall left behind");
     }
   }
 
@@ -656,7 +784,7 @@ class AssistantStructureCommands {
   }
 
   private static final List<String> MODIFY_WALL_KEYS = java.util.Arrays.asList("action", "id", "ids", "target", "where",
-      "height", "height_at_end", "thickness", "arc_extent", "x1", "y1", "x2", "y2", "top_color",
+      "height", "height_at_end", "thickness", "arc_extent", "x1", "y1", "x2", "y2", "start", "end", "to", "length", "follow", "top_color",
       "baseboard", "left_baseboard", "right_baseboard", "left_color", "right_color", "color",
       "left_texture", "right_texture", "texture", "category", "catalog_id", "scale", "angle", "offset_x", "offset_y",
       "texture_scale", "texture_angle", "left_finish", "right_finish", "openings");

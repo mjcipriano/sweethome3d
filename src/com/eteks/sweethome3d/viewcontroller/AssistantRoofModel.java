@@ -983,9 +983,22 @@ final class AssistantRoofModel {
           + "that clips the roof, which closes it");
       sizes.clear();
     }
+    // Side by side with a given space between them (0 for windows mulled together), or spread along the front
+    double windowSpacing = number(dormer, "window_spacing", number(dormer, "window_gap", Double.NaN));
+    double windowsWidth = 0;
+    for (double [] size : sizes) {
+      windowsWidth += size [0];
+    }
+    if (!Double.isNaN(windowSpacing)
+        && (windowSpacing < 0 || windowsWidth + windowSpacing * (sizes.size() - 1) > width - 16)) {
+      this.notes.add("the \"window_spacing\" " + format(windowSpacing) + " of the dormer " + (dormerIndex + 1)
+          + " was ignored: its windows and the spaces between them must fit in its front, " + format(width - 16) + " cm at most");
+      windowSpacing = Double.NaN;
+    }
+    double nextWindow = -(windowsWidth + (Double.isNaN(windowSpacing) ? 0 : windowSpacing) * (sizes.size() - 1)) / 2;
     for (int i = 0; i < sizes.size(); i++) {
       double bay = width / sizes.size();
-      double windowWidth = Math.min(sizes.get(i) [0], bay - (sizes.size() > 1 ? 10 : 16));
+      double windowWidth = Double.isNaN(windowSpacing) ? Math.min(sizes.get(i) [0], bay - (sizes.size() > 1 ? 10 : 16)) : sizes.get(i) [0];
       double windowHeight = Math.min(sizes.get(i) [1], height - 10);
       if (windowWidth < 10 || windowHeight < 10) {
         continue;
@@ -993,7 +1006,8 @@ final class AssistantRoofModel {
       double sill = frontHeight + (Double.isNaN(sizes.get(i) [2])
           ? Math.max(4, (height - windowHeight) / 2)
           : Math.max(2, Math.min(height - windowHeight - 2, sizes.get(i) [2])));
-      double along = -width / 2 + bay * (i + 0.5);
+      double along = Double.isNaN(windowSpacing) ? -width / 2 + bay * (i + 0.5) : nextWindow + sizes.get(i) [0] / 2;
+      nextWindow += sizes.get(i) [0] + (Double.isNaN(windowSpacing) ? 0 : windowSpacing);
       // The window faces the outside of the roof
       this.windows.add(new float [] {(float)(centerX + ux * along), (float)(centerY + uy * along),
           (float)Math.atan2(normal [0], -normal [1]),

@@ -1318,20 +1318,26 @@ public class AssistantCommandExecutor {
     List<CatalogMatch> matches = searchCatalog(query, false, MAX_SEARCH_RESULTS);
     StringBuilder note = new StringBuilder("Catalog search \"").append(query.trim()).append("\": ");
     if (matches.isEmpty()) {
-      note.append("no matches");
+      note.append("no piece of the catalog matches. Try one word of what it is (a single noun finds more), or build it "
+          + "with create_furniture, or bring a model with import_furniture or import_model");
     } else {
       for (int i = 0; i < matches.size(); i++) {
         if (i > 0) {
           note.append(", ");
         }
         CatalogMatch match = matches.get(i);
+        String handle = getCatalogHandle(match.piece);
         note.append('"').append(match.piece.getName()).append('"')
+            .append(handle != null ? " [\"" + handle + "\"]" : "")
             .append(" (").append(match.categoryName);
         if (match.piece.isDoorOrWindow()) {
           note.append(", door/window");
         }
         note.append(')');
       }
+    }
+    if (note.indexOf("[\"") > 0) {
+      note.append(". Several pieces have the same name: give the text between brackets as the name to get that one");
     }
     notes.add(note.toString());
   }
@@ -2701,18 +2707,88 @@ public class AssistantCommandExecutor {
   }
 
   /**
-   * Searches the furniture catalog for pieces matching <code>query</code>,
-   * best match first. Matching is scored: an exact name beats a name containing
-   * every query word, which beats substring and partial word matches; plural
-   * "s" suffixes are ignored when comparing words.
+   * Returns the piece of the furniture catalog that a handle designates, or <code>null</code>: its
+   * catalog id, or the name shared by several pieces followed by the rank of the piece among them
+   * between parentheses, as <code>Bookcase (3)</code>.
+   */
+  public CatalogPieceOfFurniture findCatalogPieceByHandle(String handle) {
+    if (handle == null || this.preferences.getFurnitureCatalog() == null) {
+      return null;
+    }
+    String text = handle.trim();
+    String rankedName = null;
+    int rank = 0;
+    java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("^(.+?)\\s*\\((\\d+)\\)$").matcher(text);
+    if (matcher.matches()) {
+      rankedName = matcher.group(1).trim();
+      rank = Integer.parseInt(matcher.group(2));
+    }
+    CatalogPieceOfFurniture ranked = null;
+    int count = 0;
+    for (FurnitureCategory category : this.preferences.getFurnitureCatalog().getCategories()) {
+      for (CatalogPieceOfFurniture piece : category.getFurniture()) {
+        if (piece.getId() != null && piece.getId().equalsIgnoreCase(text)) {
+          return piece;
+        }
+        if (rankedName != null && piece.getName() != null && piece.getName().equalsIgnoreCase(rankedName) && ++count == rank) {
+          ranked = piece;
+        }
+      }
+    }
+    // The rank only tells apart pieces with the same name
+    return count > 1 ? ranked : null;
+  }
+
+  /**
+   * Returns what designates a piece of the catalog among the ones that have its name: its catalog id if it
+   * has one of its own, otherwise its name and its rank among them, or <code>null</code> if no other
+   * piece has its name.
+   */
+  public String getCatalogHandle(CatalogPieceOfFurniture piece) {
+    if (piece.getName() == null || this.preferences.getFurnitureCatalog() == null) {
+      return null;
+    }
+    int count = 0;
+    int rank = 0;
+    int sameId = 0;
+    for (FurnitureCategory category : this.preferences.getFurnitureCatalog().getCategories()) {
+      for (CatalogPieceOfFurniture other : category.getFurniture()) {
+        if (other.getName() != null && other.getName().equalsIgnoreCase(piece.getName())) {
+          count++;
+          if (other == piece) {
+            rank = count;
+          }
+        }
+        if (piece.getId() != null && piece.getId().equalsIgnoreCase(other.getId())) {
+          sameId++;
+        }
+      }
+    }
+    return count <= 1 ? null : piece.getId() != null && sameId == 1 ? piece.getId() : piece.getName() + " (" + rank + ")";
+  }
+
+  /**
+   * Searches the furniture catalog for pieces matching <code>query</code>, best match first.
+   * A catalog id, or a name with its rank as <code>Bookcase (3)</code>, gives that piece alone.
+   * Otherwise the words of the query are compared with the words of the names: whole words, a plural
+   * "s" ignored, then words of the names that start with a word of the query of 3 letters or more. A
+   * name of one or two characters, as a letter, only matches a word of the query equal to it. When
+   * fewer than 3 names match, the pieces whose category, tags or description have words of the query
+   * come after them.
    */
   public List<CatalogMatch> searchCatalog(String query, boolean doorOrWindow, int maxResults) {
     List<CatalogMatch> matches = new ArrayList<CatalogMatch>();
     if (query == null || this.preferences.getFurnitureCatalog() == null) {
       return matches;
     }
+    CatalogPieceOfFurniture designated = findCatalogPieceByHandle(query);
+    if (designated != null && (!doorOrWindow || designated.isDoorOrWindow())) {
+      matches.add(new CatalogMatch(designated, designated.getCategory() != null ? designated.getCategory().getName() : "", 2000));
+      return matches;
+    }
     String normalizedQuery = query.trim().toLowerCase();
     List<String> queryTokens = tokenize(normalizedQuery);
+    List<CatalogMatch> secondaryMatches = new ArrayList<CatalogMatch>();
     for (FurnitureCategory category : this.preferences.getFurnitureCatalog().getCategories()) {
       for (CatalogPieceOfFurniture piece : category.getFurniture()) {
         if (doorOrWindow && !piece.isDoorOrWindow()) {
@@ -2725,8 +2801,37 @@ public class AssistantCommandExecutor {
         int score = scoreMatch(name.toLowerCase(), normalizedQuery, queryTokens);
         if (score > 0) {
           matches.add(new CatalogMatch(piece, category.getName(), score));
+        } else if (name.trim().length() > 2) {
+          // What the piece is said to be, beside its name
+          StringBuilder text = new StringBuilder(category.getName() != null ? category.getName() : "");
+          if (piece.getDescription() != null) {
+            text.append(' ').append(piece.getDescription());
+          }
+          if (piece.getTags() != null) {
+            for (String tag : piece.getTags()) {
+              text.append(' ').append(tag);
+            }
+          }
+          List<String> textTokens = tokenize(text.toString().toLowerCase());
+          int matched = 0;
+          for (String queryToken : queryTokens) {
+            for (String textToken : textTokens) {
+              if (queryToken.length() >= 3 && tokensEqual(queryToken, textToken)) {
+                matched++;
+                break;
+              }
+            }
+          }
+          // Most of the words of the query, not one among many
+          if (matched > 0 && matched * 2 >= queryTokens.size()) {
+            secondaryMatches.add(new CatalogMatch(piece, category.getName(), 20 + (60 * matched) / queryTokens.size()));
+          }
         }
       }
+    }
+    if (matches.size() < 3) {
+      Collections.sort(secondaryMatches);
+      matches.addAll(secondaryMatches);
     }
     Collections.sort(matches);
     if (matches.size() > maxResults) {
@@ -2744,11 +2849,35 @@ public class AssistantCommandExecutor {
       return 1000;
     }
     List<String> nameTokens = tokenize(name);
+    if (nameTokens.isEmpty()) {
+      return 0;
+    }
+    // Whole words, then words of the name that start with a word of the query
     int matched = 0;
+    int started = 0;
     for (String queryToken : queryTokens) {
+      boolean equal = false;
+      boolean prefix = false;
       for (String nameToken : nameTokens) {
         if (tokensEqual(queryToken, nameToken)) {
-          matched++;
+          equal = true;
+          break;
+        } else if (queryToken.length() >= 3 && nameToken.length() > queryToken.length() && nameToken.startsWith(queryToken)) {
+          prefix = true;
+        }
+      }
+      if (equal) {
+        matched++;
+      } else if (prefix) {
+        started++;
+      }
+    }
+    // The words of the name that are words of the query
+    int nameMatched = 0;
+    for (String nameToken : nameTokens) {
+      for (String queryToken : queryTokens) {
+        if (tokensEqual(queryToken, nameToken)) {
+          nameMatched++;
           break;
         }
       }
@@ -2757,12 +2886,12 @@ public class AssistantCommandExecutor {
     if (!queryTokens.isEmpty() && matched == queryTokens.size()) {
       // Every query word appears in the name ("table" matches "Round table")
       score = 500;
-    } else if (name.contains(query)) {
+    } else if (query.length() >= 3 && name.contains(query)) {
       score = 400;
-    } else if (query.contains(name)) {
-      score = 350;
-    } else if (matched > 0) {
-      score = 100 + (200 * matched) / queryTokens.size();
+    } else if (matched > 0 || started > 0) {
+      // By the count of words of the query found in the name, whole words first; a name whose every word is
+      // in the query ("Dresser" for "white dresser") comes before one with words that aren't
+      score = 100 + (250 * matched + 120 * started) / queryTokens.size() + (nameMatched == nameTokens.size() ? 40 : 0);
     } else {
       return 0;
     }
@@ -2808,6 +2937,13 @@ public class AssistantCommandExecutor {
       this.piece = piece;
       this.categoryName = categoryName;
       this.score = score;
+    }
+
+    /**
+     * Returns the piece of the catalog that was found.
+     */
+    public CatalogPieceOfFurniture getPiece() {
+      return this.piece;
     }
 
     public int compareTo(CatalogMatch other) {
