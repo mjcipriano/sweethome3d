@@ -45,7 +45,10 @@ UTF-8/ASCII.
   the bridge, versions installed side by side, signed releases, background
   mode and session restore.
 - `docs/MCP_COMMANDS.md`: the reference of the edit commands. Update it with
-  `HomeAssistantContext.getCommandReference()`.
+  `HomeAssistantContext.getCommandReference()`. Its section "Moldings and
+  window treatments" covers `viewcontroller/AssistantTrimCommands`: chair
+  rails, crowns, wainscots and blinds built from parts, which follow their
+  walls and their window.
 - `docs/HOUSE_MODELING_TUTORIAL.md`: a house built step by step through the
   MCP server; its commands are in `docs/examples/demo-house`.
 - `docs/LAYERS_AND_FURNITURE_LIBRARIES.md`: tags and layers of furniture

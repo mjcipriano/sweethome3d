@@ -219,7 +219,9 @@ before the stairs; the answer gives the floor size the stairs take.
 | `modify_furniture` | Changes furniture in one command: place, angle, size, elevation, color, name, tags, level, visibility. See [below](#one-command-to-change-furniture) |
 | `add_door_or_window` | A catalog door or window: `name`, `x`, `y`, `angle`. Give a point of the center line of the wall and the direction of the wall as the angle |
 | `replace_furniture` | Swaps pieces for another catalog piece at the same place, angle, level and tags: `name`, `"keep_size":true` |
-| `duplicate` | Copies of furniture, each shifted by `dx`,`dy`: `count` |
+| `duplicate` | Copies of furniture, each shifted by `dx`,`dy`: `count`; `level` puts the copies on another level |
+| `add_trim`, `remove_trim` | The moldings of the walls of a room: chair rail, crown, wainscot ([below](#moldings-and-window-treatments)) |
+| `add_window_treatment`, `remove_window_treatment` | Blinds, curtains, sheers or a valance at a window, which follow it |
 | `search_catalog` | The best catalog matches for `query`, reported in the answer |
 
 Furniture can only be added by a name of the catalog: the `search_catalog`
@@ -931,6 +933,65 @@ and WGS84 are taken as equal, which is right within about a meter. A plan is
 flat, so a lot is drawn at its true size around the georeferenced point; this
 is for placing a house on its lot, not for surveying.
 
+## Moldings and window treatments
+
+A finish band of `modify_wall` is paint: it has no depth. The moldings of a
+room are pieces built along the faces of the walls that face it.
+
+```json
+{"action":"modify_room","id":"R30","chair_rail":{"height":86,"profile_height":6,"depth":2,"color":"#F4F2EC"},
+ "crown":{"height":10,"depth":8,"color":"#F4F2EC"},"wainscot":{"height":92,"color":"#F2F0EA","panels":true}}
+{"action":"add_trim","room":"R30","crown":true,"walls":["W20","W21"]}
+{"action":"remove_trim","room":"R30","kinds":["wainscot"]}
+```
+
+| Key | Molding |
+| --- | --- |
+| `chair_rail` | A rail whose middle is `height` cm above the floor (86), `profile_height` high (6) and `depth` deep (2) |
+| `crown` | A molding `height` high (10) and `depth` deep (8) at the top of the walls, or under the ceiling of the room where it is lower |
+| `wainscot` | A panel `depth` thick (1.2) from the floor up to `height` (92); `"panels":true` adds raised panels of about 60 cm between the openings |
+
+- `true` in place of an object gives these sizes; `color` is `#F4F2EC` by
+  default. `add_trim` takes the same keys as `modify_room`, with `room`.
+- Only the straight walls of the level of the room are followed, where the
+  room is in front of them; `walls` limits the molding to some of them.
+- A molding is cut at the doors and the windows it would cross: a rail stops
+  at a door and passes under a window that starts above it.
+- Where the moldings of two walls meet at a corner of the room, inside or
+  outside, each is cut on the bisector of the corner (mitred); at a door or at
+  the end of a wall, a molding ends square.
+- Each kind is one piece with the tags `trim` and `built_in`, a part of the
+  building for `check_home`. Giving a kind again replaces it; `false` removes it.
+- After the commands of a call, the moldings whose walls, doors or windows
+  changed are built again, with their id; the ones of a room that was
+  deleted are removed.
+- A piece holds 150 parts at most: a wainscot too long for its panels is built
+  without them, and the answer says so.
+
+`add_window_treatment` dresses a window or a glazed door on the side of the
+room it opens on, at its size, without any place to compute:
+
+```json
+{"action":"add_window_treatment","window":"F165","type":"wood_blind","color":"#D9BE8C","drop":0.8}
+{"action":"add_window_treatment","windows":["F116","F117","F118","F119"],"type":"blind"}
+{"action":"add_window_treatment","window":"F180","type":"sheer"}
+{"action":"remove_window_treatment","window":"F165"}
+```
+
+| `type` | Built |
+| --- | --- |
+| `blind`, `wood_blind` | A head rail and slats, let down by `drop` (0 raised, 1 down to the sill) |
+| `cellular` | A head rail and a shade let down by `drop` |
+| `curtain` | A rod above the window and a panel at each side down to the floor; `drop` is how much of the window they cover (0.5 by default), `"length":"sill"` stops them under the sill |
+| `sheer` | A rod and one translucent panel across the window (`opacity` 0.35 by default) |
+| `valance` | A band 25 cm high across the top of the window |
+
+- `color`, and `rod_color` for curtains. `room` names the room when rooms are
+  at both sides of the window.
+- A window keeps one treatment of each type: the same type again replaces it.
+- The treatments are built again, with their id, after a command that moves or
+  resizes their window, and removed when it is deleted.
+
 ## Furniture made from parts
 
 `create_furniture` builds a piece that is in no catalog.
@@ -941,6 +1002,12 @@ is for placing a house on its lot, not for surveying.
           {"shape":"box","z":220,"width":86,"depth":86,"height":8,"color":"#B8B4AC"},
           {"shape":"cylinder","z":228,"diameter":30,"height":35,"color":"#A0522D"}]}
 ```
+
+`"opacity"` from 0.05 to 1, with a color, lets see through a part: a sheer
+curtain, a glass shade, a plastic bin. `"level":"<name>"` puts the piece on
+that level, as in `add_furniture`, `add_picture` and `duplicate`. Without it,
+a piece placed in a room of one other level only goes to that level instead of
+the selected one, and the answer names the level.
 
 Parts are in centimeters in the frame of the piece: `x` to its right, `y`
 toward its front, `z` up. `x`,`y` are the **center** of a part and `z` its

@@ -171,6 +171,16 @@ final class AssistantFurnitureBuilder {
       }
       this.notes.add("no texture \"" + part.get("texture") + "\" was found, the color of the part was used");
     }
+    // A part that lets see through it, as a sheer curtain, a glass shade or a plastic bin
+    float opacity = getNumber(part, "opacity", 1);
+    if (part.get("opacity") != null) {
+      if (!(opacity >= 0.05f && opacity <= 1)) {
+        this.notes.add("the \"opacity\" of a part is between 0.05 (almost invisible) and 1 (opaque): "
+            + part.get("opacity") + " was ignored");
+      } else if (opacity < 1) {
+        return this.mesh.getMaterial(color, opacity);
+      }
+    }
     return this.mesh.getMaterial(color);
   }
 

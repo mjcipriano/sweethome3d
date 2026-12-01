@@ -71,6 +71,45 @@ class AssistantBuildingCommands {
     if ("add_rectangular_room".equals(action) || "add_room_with_walls".equals(action)) {
       addRectangularRoom(command, tally, notes);
     } else if ("modify_room".equals(action) || "modify_rooms".equals(action)) {
+      if (AssistantTrimCommands.hasTrim(command)) {
+        // The moldings of the room: "chair_rail", "crown" and "wainscot", as add_trim
+        List<Room> trimmedRooms = new ArrayList<Room>();
+        for (Selectable item : this.executor.resolveTargets(command)) {
+          if (item instanceof Room) {
+            trimmedRooms.add((Room)item);
+          }
+        }
+        String named = command.getString("room") != null ? command.getString("room") : command.getString("id");
+        if (trimmedRooms.isEmpty() && named != null) {
+          for (Room room : this.home.getRooms()) {
+            if (named.trim().equalsIgnoreCase(room.getName()) || HomeItemIds.find(this.home, named.trim()) == room) {
+              trimmedRooms.add(room);
+            }
+          }
+        }
+        if (trimmedRooms.isEmpty()) {
+          notes.add("Ignored the moldings of modify_room: give the room with \"id\":\"R#\"");
+        }
+        java.util.Map<String, Object> otherParameters = new java.util.LinkedHashMap<String, Object>(command.getParameters());
+        for (Room room : trimmedRooms) {
+          java.util.Map<String, Object> trimParameters = new java.util.LinkedHashMap<String, Object>();
+          trimParameters.put("action", "add_trim");
+          trimParameters.put("room", this.executor.getId(room));
+          for (String key : new String [] {"chair_rail", "crown", "wainscot", "walls"}) {
+            if (command.getParameters().get(key) != null) {
+              trimParameters.put(key, command.getParameters().get(key));
+            }
+          }
+          this.executor.applySubCommand(new AssistantCommand("add_trim", trimParameters), tally, notes);
+        }
+        if (AssistantTrimCommands.hasOnlyTrim(command)) {
+          return true;
+        }
+        for (String key : new String [] {"chair_rail", "crown", "wainscot", "walls"}) {
+          otherParameters.remove(key);
+        }
+        command = new AssistantCommand(action, otherParameters);
+      }
       modifyRooms(command, tally, notes);
     } else if ("add_level".equals(action)) {
       addLevel(command, notes);
@@ -1179,8 +1218,19 @@ class AssistantBuildingCommands {
       }
     }
     if (!copies.isEmpty()) {
-      this.executor.beginTurnUpdate();
-      this.homeController.getFurnitureController().addFurniture(copies);
+      if (command.getString("level") != null) {
+        // The copies go to another level
+        List<Level> levels = HomeItemIds.findLevels(this.home, command.getString("level"));
+        if (levels.isEmpty()) {
+          notes.add("Ignored duplicate: there is no level \"" + command.getString("level") + "\"");
+          return;
+        }
+        this.executor.addFurnitureAtLevel(copies, levels.get(0));
+        notes.add("The " + (copies.size() == 1 ? "copy is" : copies.size() + " copies are") + this.executor.getLevelNote(levels.get(0)));
+      } else {
+        this.executor.beginTurnUpdate();
+        this.homeController.getFurnitureController().addFurniture(copies);
+      }
       tally [0] += copies.size();
     }
   }

@@ -709,6 +709,9 @@ public class HomeAssistantContext {
         + "with a section of width x height or a \"diameter\" (gutters, handrails, edging; \"closed\":true for a loop). "
         + "Any part takes \"texture\":\"<texture name>\" with texture_scale and texture_angle in place of a color, and "
         + "\"yaw\", \"pitch\" and \"roll\" in degrees to turn it around the vertical, its width and its depth. "
+        + "\"opacity\":0.05..1 with a color lets see through a part, as a sheer curtain, a glass shade or a plastic bin. "
+        + "\"level\":\"<name>\" puts the piece on that level, as in add_furniture, add_picture and duplicate; without it, "
+        + "a piece placed in a room of one other level only goes to that level, not to the selected one, and the answer says so. "
         + "Up to 150 parts. \"catalog\" also saves it in that category of the furniture catalog, with \"place\":false "
         + "to save it without adding it to the home; \"tags\":[...] tags it; \"structure\":true for a part of the building or "
         + "of its site (a chimney, a post, a fence), which check_home doesn't report as furniture out of its room; "
@@ -791,6 +794,7 @@ public class HomeAssistantContext {
         + "  {\"action\":\"begin_group\",\"name\":\"<what the group does>\"} ... {\"action\":\"end_group\"}  (everything changed by the calls "
         + "between them is undone as ONE step, shown under that name by get_history; "
         + "the undo tool ends the group and undoes it)\n"
+        + AssistantTrimCommands.getReference()
         + AssistantArrangeCommands.getReference()
         + AssistantGardenCommands.getReference()
         + AssistantPlantCommands.getReference()

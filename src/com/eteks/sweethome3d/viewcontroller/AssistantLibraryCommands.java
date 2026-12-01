@@ -237,7 +237,9 @@ class AssistantLibraryCommands {
       if (model.getBounds() != null) {
         piece.setProperty(AssistantShapeCommands.PARTS_BOUNDS_PROPERTY, AssistantShapeCommands.formatBounds(model.getBounds()));
       }
-      piece.setLevel(this.home.getSelectedLevel());
+      Level pieceLevel = this.executor.getPieceLevel(command, x, command.getDouble("y", Double.NaN));
+      piece.setLevel(pieceLevel);
+      note.append(this.executor.getLevelNote(pieceLevel));
       List<String> tags = command.getStringList("tags");
       if (!tags.isEmpty()) {
         piece.setProperty(HomeItemTags.TAGS_PROPERTY,
@@ -281,8 +283,7 @@ class AssistantLibraryCommands {
         note.append(AssistantStateCommands.addStates(piece, baseState != null ? baseState.trim() : null, states,
             AssistantStateCommands.getAnchor(command)));
       }
-      this.executor.beginTurnUpdate();
-      this.homeController.getFurnitureController().addFurniture(Collections.singletonList(piece));
+      this.executor.addFurnitureAtLevel(Collections.singletonList(piece), piece.getLevel());
       tally [0]++;
     }
     for (String partNote : partNotes) {

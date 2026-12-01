@@ -332,12 +332,18 @@ class AssistantObjectCommands {
     }
     piece.setAngle((float)Math.toRadians(command.getDouble("angle", 0)));
     piece.setElevation((float)elevation);
-    piece.setLevel(this.home.getSelectedLevel());
-    this.executor.beginTurnUpdate();
-    this.homeController.getFurnitureController().addFurniture(Collections.singletonList(piece));
+    Level pieceLevel;
+    try {
+      pieceLevel = this.executor.getPieceLevel(command, x, y);
+    } catch (IOException ex) {
+      notes.add("Ignored add_picture \"" + name.trim() + "\": " + ex.getMessage());
+      return;
+    }
+    this.executor.addFurnitureAtLevel(Collections.singletonList(piece), pieceLevel);
     tally [0]++;
     notes.add("Added \"" + name.trim() + "\" showing the picture on its " + (onTop ? "top" : "front") + ", "
-        + Math.round(width) + " x " + Math.round(depth) + " x " + Math.round(height) + " cm (width x depth x height)");
+        + Math.round(width) + " x " + Math.round(depth) + " x " + Math.round(height) + " cm (width x depth x height)"
+        + this.executor.getLevelNote(pieceLevel));
   }
 
   // ---- 3D models ----
