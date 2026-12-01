@@ -140,6 +140,11 @@ final class AssistantTrimCommands {
     double height;
     Wall   wall;
     List<double []> openings = new ArrayList<double []>();
+    /**
+     * How far along the side, for each centimeter out of the wall, a molding goes at its start and at its
+     * end to be cut on the bisector of the corner it makes there with the molding of the next wall.
+     */
+    double startMitre, endMitre;
   }
 
   private Room getRoom(AssistantCommand command) throws IOException {
@@ -215,6 +220,31 @@ final class AssistantTrimCommands {
         }
       }
     }
+    // Where two sides meet at a corner, their moldings are cut on its bisector: a molding out of its wall by
+    // d ends where it meets the one of the other wall, the corner + d (n1 + n2) / (1 + n1.n2)
+    for (Side side : sides) {
+      double length = Math.hypot(side.x2 - side.x1, side.y2 - side.y1);
+      double ux = (side.x2 - side.x1) / length;
+      double uy = (side.y2 - side.y1) / length;
+      for (int end = 0; end < 2; end++) {
+        double cornerX = end == 0 ? side.x1 : side.x2;
+        double cornerY = end == 0 ? side.y1 : side.y2;
+        for (Side other : sides) {
+          double facing = side.nx * other.nx + side.ny * other.ny;
+          if (other == side || Math.abs(facing) > 0.995
+              || Math.min(Math.hypot(other.x1 - cornerX, other.y1 - cornerY), Math.hypot(other.x2 - cornerX, other.y2 - cornerY)) > 1.5) {
+            continue;
+          }
+          double mitre = Math.max(-3, Math.min(3, (other.nx * ux + other.ny * uy) / (1 + facing)));
+          if (end == 0) {
+            side.startMitre = mitre;
+          } else {
+            side.endMitre = mitre;
+          }
+          break;
+        }
+      }
+    }
     return sides;
   }
 
@@ -283,11 +313,15 @@ final class AssistantTrimCommands {
     double length = Math.hypot(side.x2 - side.x1, side.y2 - side.y1);
     double ux = (side.x2 - side.x1) / length;
     double uy = (side.y2 - side.y1) / length;
+    // At an end of the side, cut on the bisector of the corner
+    double startMitre = from <= 0.01 ? side.startMitre : 0;
+    double endMitre = to >= length - 0.01 ? side.endMitre : 0;
     addPrism(parts, new double [][] {
-        {side.x1 + ux * from + side.nx * out1, side.y1 + uy * from + side.ny * out1},
-        {side.x1 + ux * to + side.nx * out1, side.y1 + uy * to + side.ny * out1},
-        {side.x1 + ux * to + side.nx * out2, side.y1 + uy * to + side.ny * out2},
-        {side.x1 + ux * from + side.nx * out2, side.y1 + uy * from + side.ny * out2}}, bottom, height, color, opacity);
+        {side.x1 + ux * (from + startMitre * out1) + side.nx * out1, side.y1 + uy * (from + startMitre * out1) + side.ny * out1},
+        {side.x1 + ux * (to + endMitre * out1) + side.nx * out1, side.y1 + uy * (to + endMitre * out1) + side.ny * out1},
+        {side.x1 + ux * (to + endMitre * out2) + side.nx * out2, side.y1 + uy * (to + endMitre * out2) + side.ny * out2},
+        {side.x1 + ux * (from + startMitre * out2) + side.nx * out2, side.y1 + uy * (from + startMitre * out2) + side.ny * out2}},
+        bottom, height, color, opacity);
   }
 
   private static void addPrism(List<Object> parts, double [][] points, double bottom, double height, String color, double opacity) {

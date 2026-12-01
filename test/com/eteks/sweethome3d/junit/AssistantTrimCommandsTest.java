@@ -124,6 +124,13 @@ public class AssistantTrimCommandsTest {
     // Cut at the door, which it would cross, and not at the window, which starts above it
     String railParts = rail.getProperty("assistantParts");
     assertEquals(5, railParts.split("\\{\"shape\"").length - 1);
+    // Mitred at the corners of the room: at the corner (0, 0), the rail of the north wall and the one of the
+    // west wall both end on the bisector, at (2, 2), and don't overlap
+    assertTrue(railParts, railParts.contains("[0,0]") && railParts.contains("[2,2]"));
+    assertTrue(railParts, railParts.contains("[500,400]") && railParts.contains("[498,398]"));
+    assertFalse(railParts, railParts.contains("[0,2]") || railParts.contains("[2,0]"));
+    // Square at the door, where no molding continues it
+    assertTrue(railParts, railParts.contains("[204,0]") && railParts.contains("[204,2]"));
     // The crown under the ceiling, the wainscot from the floor
     assertEquals(250, crown.getElevation() + crown.getHeight(), 0.1f);
     assertEquals(0, wainscot.getElevation(), 0.1f);

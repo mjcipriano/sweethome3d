@@ -957,6 +957,9 @@ room are pieces built along the faces of the walls that face it.
   room is in front of them; `walls` limits the molding to some of them.
 - A molding is cut at the doors and the windows it would cross: a rail stops
   at a door and passes under a window that starts above it.
+- Where the moldings of two walls meet at a corner of the room, inside or
+  outside, each is cut on the bisector of the corner (mitred); at a door or at
+  the end of a wall, a molding ends square.
 - Each kind is one piece with the tags `trim` and `built_in`, a part of the
   building for `check_home`. Giving a kind again replaces it; `false` removes it.
 - After the commands of a call, the moldings whose walls, doors or windows
