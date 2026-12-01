@@ -1,0 +1,242 @@
+/*
+ * AssistantTrimCommandsTest.java
+ *
+ * Sweet Home 3D, Copyright (c) 2024 Space Mushrooms <info@sweethome3d.com>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ */
+package com.eteks.sweethome3d.junit;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+
+import java.io.File;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+
+import com.eteks.sweethome3d.io.DefaultUserPreferences;
+import com.eteks.sweethome3d.model.CatalogDoorOrWindow;
+import com.eteks.sweethome3d.model.Content;
+import com.eteks.sweethome3d.model.FurnitureCategory;
+import com.eteks.sweethome3d.model.Home;
+import com.eteks.sweethome3d.model.HomePieceOfFurniture;
+import com.eteks.sweethome3d.model.Level;
+import com.eteks.sweethome3d.model.Sash;
+import com.eteks.sweethome3d.model.UserPreferences;
+import com.eteks.sweethome3d.swing.SwingViewFactory;
+import com.eteks.sweethome3d.tools.URLContent;
+import com.eteks.sweethome3d.viewcontroller.AssistantCommandExecutor;
+import com.eteks.sweethome3d.viewcontroller.AssistantCommandParser;
+import com.eteks.sweethome3d.viewcontroller.HomeController;
+import com.eteks.sweethome3d.viewcontroller.HomeItemIds;
+
+/**
+ * Tests the moldings of the walls of a room and the treatments of its windows, and the level that
+ * the pieces built by commands go to.
+ */
+public class AssistantTrimCommandsTest {
+  private String                   previousNo3D;
+  private Home                     home;
+  private HomeController           homeController;
+  private AssistantCommandExecutor executor;
+
+  /**
+   * A room of 500 x 400 cm in walls 250 cm high, with a door in its north wall and a window in its south wall.
+   */
+  @Before
+  public void setUp() throws Exception {
+    this.previousNo3D = System.getProperty("com.eteks.sweethome3d.no3D");
+    System.setProperty("com.eteks.sweethome3d.no3D", "true");
+    UserPreferences preferences = new DefaultUserPreferences();
+    Content dummy = new URLContent(new File("dummy.png").toURI().toURL());
+    FurnitureCategory category = new FurnitureCategory("Zz openings");
+    preferences.getFurnitureCatalog().add(category, new CatalogDoorOrWindow(null, "Zz door", null, dummy, dummy, 90, 12, 205, 0, true,
+        1, 0, new Sash [0], null, null, true, null, null));
+    preferences.getFurnitureCatalog().add(category, new CatalogDoorOrWindow(null, "Zz window", null, dummy, dummy, 100, 12, 120, 90, true,
+        1, 0, new Sash [0], null, null, true, null, null));
+    this.home = new Home(250);
+    this.homeController = new HomeController(this.home, preferences, new SwingViewFactory());
+    this.homeController.getView();
+    this.executor = new AssistantCommandExecutor(this.home, preferences, this.homeController);
+    run("{\"action\":\"add_rectangular_room\",\"name\":\"Dining\",\"x\":0,\"y\":0,\"width\":500,\"depth\":400,\"thickness\":10,\"height\":250},"
+        + "{\"action\":\"add_door_or_window\",\"name\":\"Zz door\",\"x\":250,\"y\":-5},"
+        + "{\"action\":\"add_door_or_window\",\"name\":\"Zz window\",\"x\":250,\"y\":405,\"elevation\":90}");
+  }
+
+  @After
+  public void tearDown() {
+    if (this.previousNo3D == null) {
+      System.clearProperty("com.eteks.sweethome3d.no3D");
+    } else {
+      System.setProperty("com.eteks.sweethome3d.no3D", this.previousNo3D);
+    }
+  }
+
+  private String run(String commands) {
+    return this.executor.execute(AssistantCommandParser.parse("{\"commands\":[" + commands + "]}").getCommands());
+  }
+
+  private HomePieceOfFurniture getPiece(String name) {
+    for (HomePieceOfFurniture piece : this.home.getFurniture()) {
+      if (name.equals(piece.getName())) {
+        return piece;
+      }
+    }
+    return null;
+  }
+
+  @Test
+  public void testMoldingsFollowTheWallsOfTheRoom() {
+    String answer = run("{\"action\":\"modify_room\",\"id\":\"R1\",\"chair_rail\":{\"height\":86,\"profile_height\":6,\"depth\":2,"
+        + "\"color\":\"#F4F2EC\"},\"crown\":true,\"wainscot\":{\"height\":92,\"panels\":true}}");
+    assertTrue(answer, answer.contains("Added the chair rail "));
+    assertTrue(answer, answer.contains("Added the crown molding "));
+    assertTrue(answer, answer.contains("Added the wainscot "));
+    HomePieceOfFurniture rail = getPiece("Chair rail - Dining");
+    HomePieceOfFurniture crown = getPiece("Crown molding - Dining");
+    HomePieceOfFurniture wainscot = getPiece("Wainscot - Dining");
+    assertNotNull(rail);
+    // Along the four walls, inside the room: its box is the room, and its middle 86 cm above the floor
+    assertEquals(250, rail.getX(), 0.5f);
+    assertEquals(200, rail.getY(), 0.5f);
+    assertEquals(500, rail.getWidth(), 0.5f);
+    assertEquals(400, rail.getDepth(), 0.5f);
+    assertEquals(83, rail.getElevation(), 0.1f);
+    assertEquals(6, rail.getHeight(), 0.1f);
+    // Cut at the door, which it would cross, and not at the window, which starts above it
+    String railParts = rail.getProperty("assistantParts");
+    assertEquals(5, railParts.split("\\{\"shape\"").length - 1);
+    // The crown under the ceiling, the wainscot from the floor
+    assertEquals(250, crown.getElevation() + crown.getHeight(), 0.1f);
+    assertEquals(0, wainscot.getElevation(), 0.1f);
+    assertEquals(92, wainscot.getHeight(), 0.1f);
+    assertTrue(wainscot.getProperty("assistantParts").split("\\{\"shape\"").length - 1 > 12);
+    // Parts of the building: no crossing, no furniture out of place
+    String check = run("{\"action\":\"check_home\"}");
+    assertFalse(check, check.contains("Chair rail") || check.contains("Wainscot") || check.contains("Crown"));
+
+    // A window that comes down in the rail cuts it, and the rail keeps its id
+    String railId = HomeItemIds.getId(rail);
+    answer = run("{\"action\":\"set_elevation\",\"id\":\"F2\",\"elevation\":60}");
+    assertTrue(answer, answer.contains("built again after what changed along"));
+    assertSame(rail, getPiece("Chair rail - Dining"));
+    assertEquals(railId, HomeItemIds.getId(rail));
+    assertEquals(6, rail.getProperty("assistantParts").split("\\{\"shape\"").length - 1);
+    // Asked again with another height, it is replaced, not added
+    answer = run("{\"action\":\"add_trim\",\"room\":\"R1\",\"chair_rail\":{\"height\":100}}");
+    assertTrue(answer, answer.contains("Built again the chair rail " + railId));
+    assertEquals(97, rail.getElevation(), 0.1f);
+    int count = this.home.getFurniture().size();
+    // Removed by kind, then all of them
+    answer = run("{\"action\":\"remove_trim\",\"room\":\"R1\",\"kinds\":[\"crown\"]}");
+    assertTrue(answer, answer.contains("Removed 1 molding of R1"));
+    assertNull(getPiece("Crown molding - Dining"));
+    run("{\"action\":\"remove_trim\",\"room\":\"R1\"}");
+    assertEquals(count - 3, this.home.getFurniture().size());
+    assertTrue(run("{\"action\":\"add_trim\",\"room\":\"R1\"}").contains("give \"chair_rail\", \"crown\" or \"wainscot\""));
+    assertTrue(run("{\"action\":\"add_trim\",\"room\":\"R1\",\"crown\":{\"height\":90}}").contains("2 to 40 cm high"));
+  }
+
+  @Test
+  public void testWindowTreatmentsFollowTheirWindow() {
+    String answer = run("{\"action\":\"add_window_treatment\",\"window\":\"F2\",\"type\":\"wood_blind\",\"color\":\"#D9BE8C\",\"drop\":0.8}");
+    assertTrue(answer, answer.contains("Added wood blind: "));
+    HomePieceOfFurniture blind = getPiece("Wood blind - Zz window");
+    assertNotNull(answer, blind);
+    HomePieceOfFurniture window = (HomePieceOfFurniture)HomeItemIds.find(this.home, "F2");
+    // In the room, against the window, as wide as it, hanging from its top
+    assertEquals(250, blind.getX(), 0.5f);
+    assertTrue("y = " + blind.getY(), blind.getY() < 400 && blind.getY() > 385);
+    assertEquals(100, blind.getWidth(), 0.5f);
+    assertEquals(210, blind.getElevation() + blind.getHeight(), 0.5f);
+    assertEquals(0.8 * 116 + 4, blind.getHeight(), 3f);
+    // Sheers let see through, and hang from a rod above the window down to the floor
+    run("{\"action\":\"add_window_treatment\",\"window\":\"F2\",\"type\":\"sheer\"}");
+    HomePieceOfFurniture sheer = getPiece("Sheer - Zz window");
+    assertTrue(sheer.getProperty("assistantParts"), sheer.getProperty("assistantParts").contains("\"opacity\":0.35"));
+    assertEquals(1, sheer.getElevation(), 0.1f);
+    assertEquals(220.5f, sheer.getElevation() + sheer.getHeight(), 0.5f);
+
+    // The window moves and widens: both follow it and keep their ids
+    String blindId = HomeItemIds.getId(blind);
+    answer = run("{\"action\":\"move\",\"id\":\"F2\",\"dx\":80}");
+    assertTrue(answer, answer.contains("2 moldings or window treatments were built again"));
+    assertEquals(330, blind.getX(), 0.5f);
+    assertEquals(330, sheer.getX(), 0.5f);
+    assertEquals(blindId, HomeItemIds.getId(blind));
+    run("{\"action\":\"resize\",\"id\":\"F2\",\"width\":140}");
+    assertEquals(140, blind.getWidth(), 0.5f);
+    // The same type again replaces it; the window deleted takes its treatments with it
+    int count = this.home.getFurniture().size();
+    run("{\"action\":\"add_window_treatment\",\"window\":\"F2\",\"type\":\"wood_blind\",\"drop\":0.2}");
+    assertEquals(count, this.home.getFurniture().size());
+    assertTrue(blind.getHeight() < 40);
+    answer = run("{\"action\":\"delete\",\"id\":\"F2\"}");
+    assertTrue(answer, answer.contains("2 were removed with their rooms or their windows"));
+    assertNull(getPiece("Wood blind - Zz window"));
+    assertNull(getPiece("Sheer - Zz window"));
+    assertSame(null, HomeItemIds.find(this.home, "F2") == window ? window : null);
+    // What isn't a window, or a type that doesn't exist
+    assertTrue(run("{\"action\":\"add_window_treatment\",\"window\":\"R1\",\"type\":\"blind\"}").contains("is the id of a window or of a door"));
+    assertTrue(run("{\"action\":\"add_window_treatment\",\"window\":\"F1\",\"type\":\"shutters\"}").contains("\"type\" is one of"));
+  }
+
+  @Test
+  public void testPiecesGoToTheLevelAsked() {
+    run("{\"action\":\"add_level\",\"name\":\"Upper\"}");
+    Level ground = this.home.getLevels().get(0);
+    Level upper = this.home.getLevels().get(1);
+    this.home.setSelectedLevel(upper);
+    String parts = "\"parts\":[{\"shape\":\"box\",\"x\":0,\"y\":0,\"z\":0,\"width\":60,\"depth\":40,\"height\":70,\"color\":\"#806040\"}]";
+    // Named
+    String answer = run("{\"action\":\"create_furniture\",\"name\":\"Zz stool\",\"x\":3000,\"y\":3000,\"level\":\"" + ground.getName() + "\"," + parts + "}");
+    assertSame(ground, getPiece("Zz stool").getLevel());
+    assertTrue(answer, answer.contains("on the level \"" + ground.getName() + "\" (not the selected one)"));
+    assertSame("The selected level didn't change", upper, this.home.getSelectedLevel());
+    // In a room of one other level only: that level, and the answer says so
+    answer = run("{\"action\":\"create_furniture\",\"name\":\"Zz bench\",\"x\":250,\"y\":200," + parts + "}");
+    assertSame(ground, getPiece("Zz bench").getLevel());
+    assertTrue(answer, answer.contains("(not the selected one)"));
+    // Nowhere in a room: the selected level
+    run("{\"action\":\"create_furniture\",\"name\":\"Zz box\",\"x\":3000,\"y\":3000," + parts + "}");
+    assertSame(upper, getPiece("Zz box").getLevel());
+    // A level that doesn't exist
+    answer = run("{\"action\":\"create_furniture\",\"name\":\"Zz lost\",\"x\":0,\"y\":0,\"level\":\"Cellar\"," + parts + "}");
+    assertTrue(answer, answer.contains("there is no level \"Cellar\""));
+    assertNull(getPiece("Zz lost"));
+    // Copies sent to another level
+    run("{\"action\":\"duplicate\",\"id\":\"" + HomeItemIds.getId(getPiece("Zz box")) + "\",\"dx\":100,\"level\":\"" + ground.getName() + "\"}");
+    int onGround = 0;
+    for (HomePieceOfFurniture piece : this.home.getFurniture()) {
+      if ("Zz box".equals(piece.getName()) && piece.getLevel() == ground) {
+        onGround++;
+      }
+    }
+    assertEquals(1, onGround);
+    // A part that lets see through it
+    run("{\"action\":\"create_furniture\",\"name\":\"Zz veil\",\"x\":3000,\"y\":3200,\"parts\":[{\"shape\":\"box\",\"x\":0,\"y\":0,\"z\":0,"
+        + "\"width\":100,\"depth\":2,\"height\":200,\"color\":\"#FFFFFF\",\"opacity\":0.35}]}");
+    assertNotNull(getPiece("Zz veil"));
+    answer = run("{\"action\":\"create_furniture\",\"name\":\"Zz ghost\",\"x\":3000,\"y\":3400,\"parts\":[{\"shape\":\"box\",\"x\":0,\"y\":0,\"z\":0,"
+        + "\"width\":100,\"depth\":2,\"height\":200,\"color\":\"#FFFFFF\",\"opacity\":7}]}");
+    assertTrue(answer, answer.contains("\"opacity\" of a part is between 0.05"));
+  }
+}

@@ -37,6 +37,7 @@ public final class AssistantHelp {
       {"Levels and stairs", "add_level select_level modify_level delete_level merge_levels move_to_level add_stairs set_cutout"},
       {"Furniture, doors and windows", "search_catalog add_furniture add_door_or_window modify_furniture replace_furniture duplicate "
           + "create_furniture modify_furniture_parts add_picture import_furniture add_to_catalog export_furniture_library "
+          + "add_trim remove_trim add_window_treatment remove_window_treatment "
           + "import_furniture_library furnish_room suggest_layout"},
       {"Changing items", "move rotate resize set_elevation set_visible rename delete select set_plan_visibility describe_item "
           + "reduce_detail restore_detail group align distribute mirror lock add_tags hide_layer"},

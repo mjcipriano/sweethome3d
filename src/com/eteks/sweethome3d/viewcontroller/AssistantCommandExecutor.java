@@ -112,6 +112,7 @@ public class AssistantCommandExecutor {
   private final AssistantSceneCommands sceneCommands;
   private final AssistantLayerCommands    layerCommands;
   private final AssistantLibraryCommands  libraryCommands;
+  private final AssistantTrimCommands     trimCommands;
   private final AssistantDesignCommands   designCommands;
   private ModelSizeProvider               modelSizeProvider;
   private ModelImageFilter                modelImageFilter;
@@ -260,6 +261,7 @@ public class AssistantCommandExecutor {
     this.sceneCommands = new AssistantSceneCommands(home, preferences, homeController, this);
     this.layerCommands = new AssistantLayerCommands(home, homeController, this);
     this.libraryCommands = new AssistantLibraryCommands(home, preferences, homeController, this);
+    this.trimCommands = new AssistantTrimCommands(home, this);
     this.designCommands = new AssistantDesignCommands(home, preferences, homeController, this, this.buildingCommands);
     this.structureCommands = new AssistantStructureCommands(home, preferences, homeController, this);
     this.ceilingCommands = new AssistantCeilingCommands(home, homeController, this);
@@ -576,6 +578,68 @@ public class AssistantCommandExecutor {
    * Sets the object that keeps the tokens of the libraries of 3D models which ask for an account.
    */
   /**
+   * Returns the level a new piece of furniture goes to: the one that the command names with
+   * <code>level</code>; otherwise the selected level, or, when the selected level has no room at the
+   * place of the piece and the rooms of one other level only are there, that level.
+   * @param x,y the place of the piece, or NaN
+   * @throws IOException if the level named doesn't exist
+   */
+  Level getPieceLevel(AssistantCommand command, double x, double y) throws java.io.IOException {
+    if (command.getString("level") != null) {
+      List<Level> levels = HomeItemIds.findLevels(this.home, command.getString("level"));
+      if (levels.isEmpty()) {
+        throw new java.io.IOException("there is no level \"" + command.getString("level") + "\"");
+      }
+      return levels.get(0);
+    }
+    Level selectedLevel = this.home.getSelectedLevel();
+    if (!Double.isNaN(x) && !Double.isNaN(y) && this.home.getLevels().size() > 1) {
+      List<Level> roomLevels = new ArrayList<Level>();
+      for (Room room : this.home.getRooms()) {
+        Level level = room.getLevel();
+        if (level != null && level.isViewable() && room.getPointCount() >= 3 && !roomLevels.contains(level)
+            && room.containsPoint((float)x, (float)y, 0)) {
+          roomLevels.add(level);
+        }
+      }
+      if (roomLevels.size() == 1 && !roomLevels.contains(selectedLevel)) {
+        return roomLevels.get(0);
+      }
+    }
+    return selectedLevel;
+  }
+
+  /**
+   * Adds pieces of furniture to a level, whatever the level selected.
+   */
+  void addFurnitureAtLevel(List<HomePieceOfFurniture> pieces, Level level) {
+    for (HomePieceOfFurniture piece : pieces) {
+      piece.setLevel(level);
+    }
+    beginTurnUpdate();
+    Level selectedLevel = this.home.getSelectedLevel();
+    if (level != null && level != selectedLevel) {
+      this.home.setSelectedLevel(level);
+    }
+    this.homeController.getFurnitureController().addFurniture(pieces);
+    if (this.home.getSelectedLevel() != selectedLevel && selectedLevel != null) {
+      this.home.setSelectedLevel(selectedLevel);
+    }
+  }
+
+  /**
+   * Returns the words that tell the level a piece was put on, in a home with several levels.
+   */
+  String getLevelNote(Level level) {
+    return level != null && this.home.getLevels().size() > 1
+        ? " on the level \"" + level.getName() + "\"" + (level != this.home.getSelectedLevel() ? " (not the selected one)" : "") : "";
+  }
+
+  AssistantTrimCommands getTrimCommands() {
+    return this.trimCommands;
+  }
+
+  /**
    * Returns the libraries of 3D models of the web, with the tokens that the user gave for them.
    */
   public AssistantOnlineModels getOnlineModels() {
@@ -797,6 +861,8 @@ public class AssistantCommandExecutor {
       getBuildingCommands().syncFollowingCeilings(tally, notes);
       // The holes of roofs that follow the opening of a piece
       this.cutOutCommands.syncRoofHoles(tally, notes);
+      // The moldings that follow their walls, and the blinds and curtains that follow their window
+      this.trimCommands.sync(tally, notes);
       if (commands.size() > 1 && anyIssue) {
         // The commands that worked, as ranges
         StringBuilder text = new StringBuilder("Results by command: ");
@@ -1293,6 +1359,7 @@ public class AssistantCommandExecutor {
                && !this.objectCommands.apply(action, command, tally, notes)
                && !this.layerCommands.apply(action, command, tally, notes)
                && !this.libraryCommands.apply(action, command, tally, notes)
+               && !this.trimCommands.apply(action, command, tally, notes)
                && !this.designCommands.apply(action, command, tally, notes)
                && !this.siteCommands.apply(action, command, tally, notes)
                && !this.arrangeCommands.apply(action, command, tally, notes)

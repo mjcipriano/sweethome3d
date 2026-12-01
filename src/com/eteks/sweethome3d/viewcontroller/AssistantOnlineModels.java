@@ -414,6 +414,15 @@ public final class AssistantOnlineModels {
           + "imported. A license with NC forbids commercial use, with ND modified versions (recoloring or simplifying is one), "
           + "and all but CC0 require to name the author: model_credits lists them.");
     }
+    // Which libraries were asked, and which ones need the token of an account to download
+    StringBuilder asked = new StringBuilder();
+    for (Library library : searched) {
+      asked.append(asked.length() > 0 ? "; " : "").append(library.getId()).append(library.isTokenRequired()
+          ? " (its downloads need the token of an account of the user: " + (isTokenSet(library.getId()) ? "set" : "not set, the user "
+              + "types it under " + TOKEN_DIALOG) + ")" : " (no account needed)");
+    }
+    note.append("\nSearched: ").append(asked).append(". A model published elsewhere as a .glb, .gltf or .zip file is imported "
+        + "from its address: {\"action\":\"import_model\",\"source\":\"https://...glb\"}; a file on this computer with import_furniture.");
     notes.add(note.toString());
   }
 
