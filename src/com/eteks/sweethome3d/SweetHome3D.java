@@ -1043,6 +1043,11 @@ public class SweetHome3D extends HomeApplication {
           // Once the answer is written
           EventQueue.invokeLater(new Runnable() {
               public void run() {
+                // Nothing is left to save: the copies kept to recover the homes after a crash would be
+                // opened at the next launch as homes never saved, beside the homes that are opened again
+                if (autoRecoveryManager != null) {
+                  autoRecoveryManager.deleteAutoSavedFiles();
+                }
                 System.exit(0);
               }
             });

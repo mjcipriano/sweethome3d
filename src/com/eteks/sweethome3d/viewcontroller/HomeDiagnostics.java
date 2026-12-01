@@ -152,6 +152,8 @@ public class HomeDiagnostics {
     CEILING_THROUGH_WALL(true),
     /** Two rooms with ceilings at the same height run side by side a hair apart, with no wall between them. */
     CEILING_SEAM(true),
+    /** Items of the file of the home shared an id, and got one of their own when it was read. */
+    DUPLICATE_ID(true),
     /** Two walls of different levels in line end a hair apart where they stand side by side. */
     WALL_SEAM(true),
     /** Roofs made of pieces of furniture, which the checks of the roofs can't measure. */
@@ -200,6 +202,12 @@ public class HomeDiagnostics {
       }
     }
   }
+
+  /**
+   * The property of a home that lists the items of its file that shared an id with another item and got a
+   * new one when the file was read, set by the reader of homes.
+   */
+  public static final String DUPLICATED_IDS_PROPERTY = "com.eteks.sweethome3d.duplicatedIds";
 
   /** The names of the severities, from the least serious. */
   public static final String [] SEVERITIES = {"info", "warning", "error"};
@@ -330,6 +338,17 @@ public class HomeDiagnostics {
     HomeVisibleDefects.check(home, furniture, walls, rooms, issues, counts);
     HomeStructureDefects.check(home, furniture, walls, rooms, issues, counts);
     HomeOpenDefects.check(home, furniture, walls, rooms, issues, counts);
+    // Items that shared an id in the file of the home: repaired when it was read, and to save
+    String duplicatedIds = home.getProperty(DUPLICATED_IDS_PROPERTY);
+    if (duplicatedIds != null && duplicatedIds.length() > 0) {
+      int count = duplicatedIds.split(", ").length;
+      add(issues, counts, new Issue(Type.DUPLICATE_ID, count + (count == 1 ? " item" : " items") + " of the file of this home had the id "
+          + "of another item (" + (duplicatedIds.length() > 300 ? duplicatedIds.substring(0, 300) + "..." : duplicatedIds)
+          + "), as the parts of a wall cut by a version that gave its id to both. When the file was read, each got an id of "
+          + "its own, and the walls joined to them were bound to the one that touches them: joins that were lost each time "
+          + "the home was opened stay now. Save the home to write these ids in its file (save_home); fix_home acknowledges this",
+          null, null));
+    }
     AssistantCutOutCommands.check(home, furniture, rooms, issues, counts);
     return issues;
   }

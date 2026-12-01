@@ -130,6 +130,13 @@ final class HomeStructureDefects {
    */
   private static void checkOpenRoofEnds(Home home, List<Wall> walls, List<Issue> issues, int [] counts) {
     List<HomeDefects.RoofData> roofs = null;
+    List<HomePieceOfFurniture> covers = new ArrayList<HomePieceOfFurniture>();
+    for (HomePieceOfFurniture piece : home.getFurniture()) {
+      if (piece.isVisible() && isViewable(piece.getLevel()) && piece.getProperty(AssistantShapeCommands.ROOF_SPEC_PROPERTY) == null
+          && (HomeRoofs.isAutoRoof(piece) || HomeItemTags.hasTag(piece, "roof"))) {
+        covers.add(piece);
+      }
+    }
     for (HomeRoofs.Roof roof : HomeRoofs.get(home)) {
       if (!isViewable(roof.piece.getLevel())) {
         continue;
@@ -196,6 +203,16 @@ final class HomeStructureDefects {
                   }
                 }
               }
+              // And a roof that isn't built by add_roof, as the one of a catalog or of a plug-in, covers what
+              // is under its box: an end that opens under it shows from nowhere outside
+              for (HomePieceOfFurniture cover : covers) {
+                double top = cover.getGroundElevation() + cover.getHeight();
+                if (cover != roof.piece && top > closed && top >= underside
+                    && cover.containsPoint((float)(x - end [4] * 2), (float)(y - end [5] * 2), 0)) {
+                  closed = top;
+                  otherRoof = cover;
+                }
+              }
               gap = underside - closed;
             }
           }
@@ -246,7 +263,30 @@ final class HomeStructureDefects {
                   : gable
                       ? "Close it with gable walls (modify_roof with \"gable_walls\":true, or fix_home), or add a wall under it and fit it to the roof"
                       : "Add a wall under it and fit it to the roof (fit_walls_to_roof with its id)");
-          HomeDiagnostics.add(issues, counts, new Issue(Type.ROOF_END_OPEN, message, roof.piece, wall, wall != null || gable, 0));
+          // fit_walls_to_roof raises a wall that the roof covers along its line, a hair toward the middle of the roof
+          boolean fitted = false;
+          if (wall != null) {
+            double [] center = AssistantRoofGeometry.getCenter(roof.model.getPoints());
+            double nudgeX = -(wall.getYEnd() - wall.getYStart()) / wall.getLength() * 0.5;
+            double nudgeY = (wall.getXEnd() - wall.getXStart()) / wall.getLength() * 0.5;
+            if (nudgeX * (center [0] - wall.getXStart()) + nudgeY * (center [1] - wall.getYStart()) < 0) {
+              nudgeX = -nudgeX;
+              nudgeY = -nudgeY;
+            }
+            for (double t = 0.05; t < 1 && !fitted; t += 0.1) {
+              double height = geometry.getCeilingHeight(wall.getXStart() + (wall.getXEnd() - wall.getXStart()) * t + nudgeX,
+                  wall.getYStart() + (wall.getYEnd() - wall.getYStart()) * t + nudgeY);
+              fitted = !Double.isNaN(height) && roof.elevation + height
+                  > HomeDefects.getElevation(wall.getLevel()) + HomeDefects.getWallHeight(home, wall, (float)t) + 0.5;
+            }
+            if (!fitted) {
+              message = message.substring(0, message.indexOf(" Raise the wall to the roof:"))
+                  + " The roof doesn't pass over the line of that wall, so fit_walls_to_roof can't raise it: raise the wall by hand "
+                  + "(modify_wall with \"height\"), move the edge of the roof to the wall, or add a wall under the end";
+            }
+          }
+          HomeDiagnostics.add(issues, counts, new Issue(Type.ROOF_END_OPEN, message, roof.piece, wall,
+              wall != null ? fitted : gable, 0));
         }
       }
     }

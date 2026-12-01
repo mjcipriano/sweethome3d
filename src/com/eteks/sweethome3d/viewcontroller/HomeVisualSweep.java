@@ -264,6 +264,59 @@ final class HomeVisualSweep {
   }
 
   /**
+   * Tells where a look from a room passes the height of its ceiling to reach a roof just above it, and
+   * what closes that place: over the top of a wall lower than the ceiling, or between the outline of the
+   * room and the wall beside it.
+   * @param eye   where the look starts
+   * @param point where it meets the roof
+   */
+  private static String describeCeilingLine(Home home, Room room, double [] eye, float [] point, double ceiling) {
+    // Where the look is at the height of the ceiling
+    double t = point [2] - eye [2] > 0.01 ? (ceiling - eye [2]) / (point [2] - eye [2]) : 1;
+    float x = (float)(eye [0] + (point [0] - eye [0]) * t);
+    float y = (float)(eye [1] + (point [1] - eye [1]) * t);
+    float floor = HomeDefects.getElevation(room.getLevel());
+    Wall closest = null;
+    double closestDistance = 25;
+    for (Wall wall : home.getWalls()) {
+      if (wall.getLevel() == room.getLevel() && wall.getLength() >= 1) {
+        double distance = Math.max(0, java.awt.geom.Line2D.ptSegDist(wall.getXStart(), wall.getYStart(), wall.getXEnd(), wall.getYEnd(), x, y)
+            - wall.getThickness() / 2);
+        if (distance < closestDistance) {
+          closestDistance = distance;
+          closest = wall;
+        }
+      }
+    }
+    String place = "at (" + Math.round(x) + ", " + Math.round(y) + ")";
+    if (closest == null) {
+      return "the look passes the ceiling " + place + ", where no wall stands: the ceiling of the room stops short there. "
+          + "Bring the outline of the room to what closes it (modify_room with \"points\")";
+    }
+    String wallId = HomeItemIds.getId(closest);
+    double place01 = Math.max(0, Math.min(1, ((x - closest.getXStart()) * (closest.getXEnd() - closest.getXStart())
+        + (y - closest.getYStart()) * (closest.getYEnd() - closest.getYStart())) / (closest.getLength() * closest.getLength())));
+    double wallHeight = HomeDefects.getWallHeight(home, closest, (float)place01);
+    double wallTop = floor + wallHeight;
+    if (closest.containsPoint(x, y, 0.5f) && wallTop < ceiling + 0.05) {
+      // Over the wall
+      return "the look passes over the top of " + wallId + " " + place + ", "
+          + (ceiling - wallTop < 0.05 ? "level with the ceiling" : HomeDefects.format(Math.round((ceiling - wallTop) * 10) / 10.) + " cm under the ceiling")
+          + ": raise that wall above the ceiling, {\"action\":\"modify_wall\",\"id\":\"" + wallId
+          + "\",\"height\":" + HomeDefects.format(Math.ceil(ceiling - floor + 3)) + "}";
+    } else if (!room.containsPoint(x, y, 0) && !closest.containsPoint(x, y, 0.5f)) {
+      // Between the room and the wall
+      return "the look passes the ceiling " + place + ", " + HomeDefects.format(Math.max(0.1, Math.round(closestDistance * 10) / 10.))
+          + " cm from the face of " + wallId + " and out of the outline of the room: the ceiling stops short of that wall. "
+          + "Bring the side of the room to the wall (modify_room with \"points\"); raising the wall doesn't close it";
+    }
+    return "the look passes the ceiling " + place + ", beside " + wallId + " (its top is " + HomeDefects.format(Math.round((wallTop - ceiling) * 10) / 10.)
+        + " cm above the ceiling): the ceiling of the room and the roof are " + Math.max(1, Math.round(point [2] - ceiling))
+        + " cm apart there. Lower the ceiling under the roof where they meet, or let the ceiling follow the roof "
+        + "({\"action\":\"modify_room\",\"id\":\"" + HomeItemIds.getId(room) + "\",\"ceiling\":\"follow_roof\"})";
+  }
+
+  /**
    * Returns the elevation of the lowest underside of a roof above the floor of a room at a point, or NaN.
    */
   private static double getRoofUnderside(List<HomeRoofs.Roof> roofs, float floor, float x, float y) {
@@ -551,6 +604,12 @@ final class HomeVisualSweep {
               + Math.max(HomeDefects.getWallHeight(home, wall, 0), HomeDefects.getWallHeight(home, wall, 1)));
         }
       }
+      // The roofs rise above the walls
+      for (HomePieceOfFurniture piece : home.getFurniture()) {
+        if (isRoof(piece) && piece.isVisible() && (piece.getLevel() == null || piece.getLevel().isViewable())) {
+          top = Math.max(top, piece.getGroundElevation() + piece.getHeight());
+        }
+      }
       if (bounds [0] < bounds [2] && bounds [1] < bounds [3]) {
         float centerX = (bounds [0] + bounds [2]) / 2;
         float centerY = (bounds [1] + bounds [3]) / 2;
@@ -610,7 +669,14 @@ final class HomeVisualSweep {
             float y = (float)(side == 0 ? box.getCenterY() - distance : side == 2 ? box.getCenterY() + distance : box.getCenterY());
             float middle = piece.getGroundElevation() + piece.getHeight() * 0.5f;
             float yaw = (float)Math.atan2(-(box.getCenterX() - x), box.getCenterY() - y);
-            poses.add(new HomeViewpoints.Pose(x, y, middle + distance, yaw, (float)Math.toRadians(45), (float)Math.toRadians(70), true));
+            // Over the home, above every roof: a place 45 degrees up from a low roof may be under a higher one,
+            // from where the rooms under that roof would show
+            float cameraZ = middle + distance;
+            if (x >= bounds [0] && x <= bounds [2] && y >= bounds [1] && y <= bounds [3]) {
+              cameraZ = Math.max(cameraZ, top + 100);
+            }
+            poses.add(new HomeViewpoints.Pose(x, y, cameraZ, yaw, (float)Math.atan2(cameraZ - middle, distance),
+                (float)Math.toRadians(70), true));
             poseRooms.add(null);
             exteriorNames.add("from above " + roofSideNames [side] + " of the roof "
                 + HomeDefects.name(HomeItemIds.getId(piece), piece.getName()));
@@ -846,9 +912,9 @@ final class HomeVisualSweep {
             if (point [2] <= ceiling + CEILING_CRACK) {
               // The roof a few centimeters above the ceiling shows as a line where the ceiling meets a wall
               add(findings, prefix + "crack" + id, prefix + "(minor) the roof " + HomeDefects.name(id, piece.getName())
-                  + " shows as a line along the top of a wall, " + Math.max(1, Math.round(point [2] - ceiling))
-                  + " cm above the ceiling of the room: raise that wall to the roof (fit_walls_to_roof with its id), or lower "
-                  + "the ceiling by a centimeter", point, grid.size());
+                  + " shows as a line, " + Math.max(1, Math.round(point [2] - ceiling)) + " cm above the ceiling of the room: "
+                  + describeCeilingLine(home, room, new double [] {poses.get(i).getX(), poses.get(i).getY(), poses.get(i).getZ()},
+                        point, ceiling), point, grid.size());
             } else {
               add(findings, prefix + id, prefix + "the roof " + HomeDefects.name(id, piece.getName())
                   + " shows, which the ceiling of the room should hide", point, grid.size());

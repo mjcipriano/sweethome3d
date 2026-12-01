@@ -1757,6 +1757,7 @@ class AssistantBuildingCommands {
     final List<Selectable> seamedRooms = new ArrayList<Selectable>();
     // The walls of two levels that end a hair apart: the one to lengthen, then the other one
     final List<Wall []> seamedWalls = new ArrayList<Wall []>();
+    final boolean [] duplicateIdsTold = {false};
     final List<Selectable> rebuiltCeilings = new ArrayList<Selectable>();
     for (Issue issue : issues) {
       switch (issue.getType()) {
@@ -1804,6 +1805,9 @@ class AssistantBuildingCommands {
           break;
         case CEILING_GAP :
           // Closed by a ceiling of its own
+          break;
+        case DUPLICATE_ID :
+          duplicateIdsTold [0] = true;
           break;
         case STALE_JOIN :
           addOnce(modifiedItems, issue.getItem());
@@ -2093,6 +2097,13 @@ class AssistantBuildingCommands {
         fixed [0]++;
         notes.add("Brought the outline of " + this.executor.getId(room) + " back to its side of the walls it passed");
       }
+    }
+    if (duplicateIdsTold [0] && this.home.getProperty(HomeDiagnostics.DUPLICATED_IDS_PROPERTY) != null) {
+      // The ids were repaired when the file was read: saving the home writes them
+      this.homeController.setHomeProperty(HomeDiagnostics.DUPLICATED_IDS_PROPERTY, null);
+      fixed [0]++;
+      notes.add("The items that shared an id in the file have an id of their own since the file was read: save the home "
+          + "(save_home) to write them in its file");
     }
     // The walls in line of two levels get the same end
     for (Wall [] pair : seamedWalls) {
