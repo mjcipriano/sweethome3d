@@ -207,8 +207,18 @@ final class AssistantFurnitureBuilder {
     float pivotHeight;
     if ("prism".equals(shape) || "polygon".equals(shape) || "extrusion".equals(shape) && part.get("points") != null) {
       pivotHeight = addPrism(part);
-    } else if ("extrude".equals(shape) || "extrusion".equals(shape) || "sweep".equals(shape) || "path".equals(shape)) {
+    } else if ("sweep".equals(shape)
+               || ("extrude".equals(shape) || "extrusion".equals(shape) || "path".equals(shape)) && Boolean.TRUE.equals(part.get("smooth"))) {
+      pivotHeight = addSweep(part);
+    } else if ("extrude".equals(shape) || "extrusion".equals(shape) || "path".equals(shape)) {
       pivotHeight = addExtrusion(part);
+    } else if ("lathe".equals(shape) || "revolve".equals(shape) || "turned".equals(shape)) {
+      pivotHeight = addLathe(part);
+    } else if ("torus".equals(shape) || "ring".equals(shape) || "capsule".equals(shape) || "pill".equals(shape)
+               || "cushion".equals(shape) || "pillow".equals(shape)
+               || ("box".equals(shape) || "cube".equals(shape) || "board".equals(shape) || "panel".equals(shape))
+                   && getNumber(part, "radius", 0) > 0) {
+      pivotHeight = addRoundShape(part, shape);
     } else {
       pivotHeight = addSimpleShape(part, shape);
     }
@@ -260,6 +270,39 @@ final class AssistantFurnitureBuilder {
     String axis = part.get("axis") != null ? part.get("axis").toString().trim().toLowerCase(Locale.ENGLISH) : "z";
     if (!"x".equals(axis) && !"y".equals(axis)) {
       axis = "z";
+    }
+    boolean rod = "cylinder".equals(shape) || "tube".equals(shape) || "cone".equals(shape);
+    float length = getNumber(part, "length", Float.NaN);
+    if (rod && !Float.isNaN(length)) {
+      // Its size along its axis
+      if ("x".equals(axis)) {
+        width = length;
+      } else if ("y".equals(axis)) {
+        depth = length;
+      } else {
+        height = length;
+      }
+    }
+    if (rod && !Float.isNaN(diameter)) {
+      // Its diameter is its size across its axis: another size there would flatten it
+      String [] across = "x".equals(axis) ? new String [] {"depth", "height"}
+          : "y".equals(axis) ? new String [] {"width", "height"} : new String [] {"width", "depth"};
+      for (String key : across) {
+        float size = getNumber(part, key, Float.NaN);
+        if (!Float.isNaN(size) && Math.abs(size - diameter) > 0.01f) {
+          this.notes.add("a " + shape + " with \"axis\":\"" + axis + "\" has a \"diameter\" of " + diameter + " and a \"" + key
+              + "\" of " + size + " across its axis, which conflict: the diameter was kept. \"length\" is its size along its axis"
+              + ("z".equals(axis) ? "" : " (\"" + ("x".equals(axis) ? "width" : "depth") + "\" too)")
+              + "; give \"width\", \"depth\" and \"height\" without a diameter for an oval one");
+          if ("width".equals(key)) {
+            width = diameter;
+          } else if ("depth".equals(key)) {
+            depth = diameter;
+          } else {
+            height = diameter;
+          }
+        }
+      }
     }
     if (!Float.isNaN(diameter)) {
       // A diameter gives the two sizes across the axis, or the three of a sphere
@@ -390,9 +433,188 @@ final class AssistantFurnitureBuilder {
       }
     }
     AssistantMeshBuilder.Material material = getMaterial(part);
-    this.mesh.addPrism(AssistantMeshBuilder.getArea(points.toArray(new float [points.size()][])),
-        0, new float [] {height, 0, 0}, material, material);
+    java.awt.geom.Area area = AssistantMeshBuilder.getArea(points.toArray(new float [points.size()][]));
+    float radius = getNumber(part, "radius", 0);
+    if (radius > 0.05f) {
+      // Its corners rounded in the plan: what is left once a disc has gone along its outline, grown back
+      java.awt.BasicStroke stroke = new java.awt.BasicStroke(2 * radius, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND);
+      java.awt.geom.Area inner = new java.awt.geom.Area(area);
+      inner.subtract(new java.awt.geom.Area(stroke.createStrokedShape(area)));
+      if (inner.isEmpty()) {
+        this.notes.add("the \"radius\" of " + radius + " cm is too large for a prism this narrow: its corners were left sharp");
+      } else {
+        java.awt.geom.Area rounded = new java.awt.geom.Area(inner);
+        rounded.add(new java.awt.geom.Area(stroke.createStrokedShape(inner)));
+        area = rounded;
+      }
+    }
+    this.mesh.addPrism(area, 0, new float [] {height, 0, 0}, material, material);
     return 0;
+  }
+
+  /**
+   * Adds a section carried along the curve through the points (x, y, z) of a path, relative to the
+   * origin of the part. Returns 0, or NaN if it wasn't added.
+   */
+  private float addSweep(Map<?, ?> part) {
+    List<float []> path = getPoints(part, "path", 3);
+    float diameter = getNumber(part, "diameter", Float.NaN);
+    float width = getNumber(part, "width", diameter);
+    float height = getNumber(part, "height", diameter);
+    List<float []> profile = getPoints(part, "profile", 2);
+    boolean closed = Boolean.TRUE.equals(part.get("closed"));
+    List<double []> points = AssistantSmoothShapes.getDistinctPoints(path, closed);
+    if (points.size() < 2
+        || profile.size() < 3 && (!(width >= MIN_SIZE && width <= MAX_SIZE) || !(height >= MIN_SIZE && height <= MAX_SIZE))) {
+      this.notes.add("a sweep needs \"path\":[[x,y,z],[x,y,z],...] (2 points at least, relative to its x,y,z) and its section: "
+          + "a \"diameter\", a \"width\" and a \"height\", or \"profile\":[[u,v],...]: it was ignored");
+      return Float.NaN;
+    }
+    for (float [] point : path) {
+      if (Math.abs(point [0]) > MAX_SIZE || Math.abs(point [1]) > MAX_SIZE || Math.abs(point [2]) > MAX_SIZE) {
+        this.notes.add("a sweep with a path out of range was ignored");
+        return Float.NaN;
+      }
+    }
+    double [][] section;
+    boolean round;
+    if (profile.size() >= 3) {
+      section = new double [profile.size()][];
+      for (int i = 0; i < section.length; i++) {
+        section [i] = new double [] {profile.get(i) [0], profile.get(i) [1]};
+      }
+      round = section.length >= 12;
+    } else {
+      round = part.get("round") != null ? Boolean.TRUE.equals(part.get("round"))
+          : !Float.isNaN(diameter) && part.get("width") == null && part.get("height") == null;
+      section = AssistantSmoothShapes.getSection(width, height, round);
+    }
+    double [] up = null;
+    if (part.get("up") instanceof List && ((List<?>)part.get("up")).size() == 3) {
+      up = new double [3];
+      for (int i = 0; i < 3; i++) {
+        Object coordinate = ((List<?>)part.get("up")).get(i);
+        up [i] = coordinate instanceof Number ? ((Number)coordinate).doubleValue() : 0;
+      }
+      if (Math.abs(up [0]) + Math.abs(up [1]) + Math.abs(up [2]) < 1E-6) {
+        up = null;
+      }
+    }
+    double [] taper = {1, 1};
+    if (part.get("taper") instanceof List && ((List<?>)part.get("taper")).size() == 2) {
+      for (int i = 0; i < 2; i++) {
+        Object scale = ((List<?>)part.get("taper")).get(i);
+        taper [i] = scale instanceof Number ? Math.max(0, Math.min(20, ((Number)scale).doubleValue())) : 1;
+      }
+    } else if (part.get("taper") instanceof Number) {
+      taper [1] = Math.max(0, Math.min(20, ((Number)part.get("taper")).doubleValue()));
+    }
+    String caps = part.get("caps") != null ? part.get("caps").toString().trim().toLowerCase(Locale.ENGLISH) : "flat";
+    if (!"flat".equals(caps) && !"round".equals(caps) && !"none".equals(caps)) {
+      this.notes.add("the \"caps\" of a sweep are flat, round or none: flat was used");
+      caps = "flat";
+    } else if ("round".equals(caps) && !round) {
+      this.notes.add("only a sweep with a \"diameter\" has round caps: flat was used");
+      caps = "flat";
+    }
+    boolean curved = !Boolean.FALSE.equals(part.get("smooth"));
+    if (!AssistantSmoothShapes.addSweep(this.mesh, getMaterial(part), points, closed, curved,
+            Math.round(getNumber(part, "segments", 0)), section, round, up, taper, caps)) {
+      this.notes.add("a sweep whose path turns back on itself was ignored");
+      return Float.NaN;
+    }
+    return 0;
+  }
+
+  /**
+   * Adds a profile turned around the axis of the part. Returns 0, or NaN if it wasn't added.
+   */
+  private float addLathe(Map<?, ?> part) {
+    List<float []> profile = getPoints(part, "profile", 2);
+    List<double []> points = new ArrayList<double []>();
+    for (float [] point : profile) {
+      if (point [0] < -0.01f || point [0] > MAX_SIZE || Math.abs(point [1]) > MAX_SIZE) {
+        this.notes.add("a lathe with a point of its profile out of range was ignored: each one is [radius, z] with a radius of 0 or more");
+        return Float.NaN;
+      }
+      points.add(new double [] {point [0], point [1]});
+    }
+    if (points.size() < 2) {
+      this.notes.add("a lathe needs \"profile\":[[radius,z],[radius,z],...] (2 points at least, from its bottom to its top, "
+          + "relative to its z), turned around its axis: it was ignored");
+      return Float.NaN;
+    }
+    String axis = part.get("axis") != null ? part.get("axis").toString().trim().toLowerCase(Locale.ENGLISH) : "z";
+    float angle = getNumber(part, "sweep_angle", 360);
+    if (!(angle > 0 && angle <= 360)) {
+      this.notes.add("the \"sweep_angle\" of a lathe is from 1 to 360 degrees: a whole turn was built");
+      angle = 360;
+    }
+    String caps = part.get("caps") != null ? part.get("caps").toString().trim().toLowerCase(Locale.ENGLISH) : "flat";
+    int firstFace = this.mesh.getFaceCount();
+    if (!AssistantSmoothShapes.addLathe(this.mesh, getMaterial(part), points, !Boolean.FALSE.equals(part.get("smooth")),
+            Math.round(getNumber(part, "segments", 32)), angle, !"none".equals(caps), axis)
+        || this.mesh.getFaceCount() == firstFace) {
+      this.notes.add("a lathe whose profile has no size was ignored");
+      return Float.NaN;
+    }
+    return 0;
+  }
+
+  /**
+   * Adds a ring, a capsule, a cushion or a box with rounded edges centered at the origin, and returns
+   * the height of its center above its bottom, or NaN if it wasn't added.
+   */
+  private float addRoundShape(Map<?, ?> part, String shape) {
+    float diameter = getNumber(part, "diameter", Float.NaN);
+    String axis = part.get("axis") != null ? part.get("axis").toString().trim().toLowerCase(Locale.ENGLISH) : "z";
+    if (!"x".equals(axis) && !"y".equals(axis)) {
+      axis = "z";
+    }
+    if ("torus".equals(shape) || "ring".equals(shape)) {
+      float tube = getNumber(part, "tube", getNumber(part, "tube_diameter", getNumber(part, "thickness", Float.NaN)));
+      if (!(diameter >= MIN_SIZE && diameter <= MAX_SIZE) || !(tube >= MIN_SIZE && tube <= diameter)) {
+        this.notes.add("a torus needs a \"diameter\" (of the circle in the middle of its tube) and a \"tube\" "
+            + "(the diameter of its tube, the diameter of the ring at most): it was ignored");
+        return Float.NaN;
+      }
+      AssistantSmoothShapes.addTorus(this.mesh, getMaterial(part), diameter, tube, axis);
+      return "z".equals(axis) ? tube / 2 : (diameter + tube) / 2;
+    } else if ("capsule".equals(shape) || "pill".equals(shape)) {
+      float length = getNumber(part, "length", getNumber(part, "z".equals(axis) ? "height" : "x".equals(axis) ? "width" : "depth", Float.NaN));
+      if (!(diameter >= MIN_SIZE && diameter <= MAX_SIZE) || !(length >= diameter && length <= MAX_SIZE)) {
+        this.notes.add("a capsule needs a \"diameter\" and a \"length\" along its axis, its round ends included "
+            + "(its diameter at least): it was ignored");
+        return Float.NaN;
+      }
+      AssistantSmoothShapes.addCapsule(this.mesh, getMaterial(part), diameter, length, axis);
+      return "z".equals(axis) ? length / 2 : diameter / 2;
+    }
+    float width = getNumber(part, "width", Float.NaN);
+    float depth = getNumber(part, "depth", Float.NaN);
+    float height = getNumber(part, "height", Float.NaN);
+    if (!(width >= MIN_SIZE && width <= MAX_SIZE) || !(depth >= MIN_SIZE && depth <= MAX_SIZE)
+        || !(height >= MIN_SIZE && height <= MAX_SIZE)) {
+      this.notes.add("a " + shape + " without valid width, depth and height was ignored");
+      return Float.NaN;
+    }
+    boolean cushion = "cushion".equals(shape) || "pillow".equals(shape);
+    float smallest = Math.min(width, Math.min(depth, height));
+    float radius = getNumber(part, "radius", cushion ? smallest / 3 : 0);
+    if (!(radius > 0)) {
+      radius = smallest / 3;
+    } else if (radius > smallest / 2) {
+      this.notes.add("the \"radius\" of " + radius + " cm of a " + shape + " is half its smallest size at most: "
+          + smallest / 2 + " was used");
+      radius = smallest / 2;
+    }
+    float bulge = cushion ? getNumber(part, "bulge", 0.3f) : 0;
+    if (!(bulge >= 0 && bulge <= 1)) {
+      this.notes.add("the \"bulge\" of a cushion is from 0 (flat) to 1 (its middle twice as thick as its edges): 0.3 was used");
+      bulge = 0.3f;
+    }
+    AssistantSmoothShapes.addRoundedBox(this.mesh, getMaterial(part), width, depth, height, radius, bulge);
+    return height / 2;
   }
 
   /**
@@ -601,6 +823,14 @@ final class AssistantFurnitureBuilder {
           float lowestPathPoint = 0;
           for (float [] point : getPoints((Map<?, ?>)part, "path", 3)) {
             lowestPathPoint = Math.min(lowestPathPoint, point [2]);
+          }
+          Object shape = ((Map<?, ?>)part).get("shape");
+          if (shape != null && "lathe".equals(shape.toString().trim().toLowerCase(Locale.ENGLISH))
+              && !"x".equals(((Map<?, ?>)part).get("axis")) && !"y".equals(((Map<?, ?>)part).get("axis"))) {
+            // The lowest point of its profile [radius, z]
+            for (float [] point : getPoints((Map<?, ?>)part, "profile", 2)) {
+              lowestPathPoint = Math.min(lowestPathPoint, point [1]);
+            }
           }
           lowest = Math.min(lowest, z + lowestPathPoint);
         }

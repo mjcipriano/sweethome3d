@@ -418,6 +418,67 @@ public class AssistantHouseModelingTest {
   }
 
   @Test
+  public void testCurvedParts() throws Exception {
+    // Each curved shape is a closed solid seen from outside, of the volume its sizes give
+    String [][] shapes = {
+        // A profile turned around the vertical: a cylinder of 32 sides
+        {"{\"shape\":\"lathe\",\"smooth\":false,\"profile\":[[5,0],[5,20]]}", String.valueOf(0.5 * 32 * 25 * Math.sin(2 * Math.PI / 32) * 20), "0.001"},
+        // A turned column, curved between the points of its profile
+        {"{\"shape\":\"lathe\",\"profile\":[[2,0],[4,3],[3,6],[5,10],[1.5,14],[1.5,40],[3,42]]}", "600", "0.5"},
+        {"{\"shape\":\"torus\",\"diameter\":30,\"tube\":4}", String.valueOf(2 * Math.PI * Math.PI * 15 * 4), "0.07"},
+        {"{\"shape\":\"capsule\",\"diameter\":8,\"length\":30}", String.valueOf(Math.PI * 16 * 22 + 4 / 3. * Math.PI * 64), "0.07"},
+        {"{\"shape\":\"box\",\"width\":40,\"depth\":30,\"height\":30,\"radius\":4}",
+         String.valueOf(32 * 22 * 22 + 8 * (32 * 22 + 22 * 22 + 22 * 32) + Math.PI * 16 * 76 + 4 / 3. * Math.PI * 64), "0.02"},
+        // A straight bar of 12 sides, then segments cut at an angle where they meet
+        {"{\"shape\":\"sweep\",\"path\":[[0,0,0],[100,0,0]],\"diameter\":4}", String.valueOf(0.5 * 12 * 4 * Math.sin(Math.PI / 6) * 100), "0.001"},
+        {"{\"shape\":\"sweep\",\"smooth\":false,\"path\":[[0,0,0],[100,0,0],[100,100,0]],\"width\":4,\"height\":4}", "3200", "0.001"},
+        // A flat bow that doesn't twist: its section of 2.2 x 5 along a curve about 115 cm long
+        {"{\"shape\":\"sweep\",\"path\":[[-16,-16,44],[-17.5,-20,72],[0,-23,95],[17.5,-20,72],[16,-16,44]],\"width\":2.2,"
+            + "\"height\":5,\"up\":[0,1,0]}", String.valueOf(2.2 * 5 * 115), "0.08"},
+        {"{\"shape\":\"sweep\",\"closed\":true,\"path\":[[20,0,0],[0,20,0],[-20,0,0],[0,-20,0]],\"diameter\":3,\"caps\":\"round\"}",
+         String.valueOf(2 * Math.PI * Math.PI * 20 * 2.25), "0.15"},
+        {"{\"shape\":\"sweep\",\"path\":[[0,0,0],[0,0,30],[10,0,40]],\"diameter\":4,\"caps\":\"round\",\"taper\":[1,0.5]}", "330", "0.3"},
+        {"{\"shape\":\"cushion\",\"width\":190,\"depth\":93,\"height\":18,\"radius\":5,\"bulge\":0.3}", String.valueOf(190 * 93 * 18 * 0.85), "0.08"}};
+    for (int i = 0; i < shapes.length; i++) {
+      String summary = run("{\"action\":\"create_furniture\",\"name\":\"Curved" + i + "\",\"x\":" + (i * 300) + ",\"y\":900,\"parts\":["
+          + shapes [i][0] + "]}");
+      HomePieceOfFurniture piece = getPiece("Curved" + i);
+      assertNotNull(summary, piece);
+      double volume = Double.parseDouble(shapes [i][1]);
+      assertEquals(shapes [i][0], volume, getVolume(piece.getModel()), volume * Double.parseDouble(shapes [i][2]));
+    }
+    // The mattress keeps its sizes, and the bow the ones of its path and its section
+    assertEquals(190, getPiece("Curved10").getWidth(), 0.5f);
+    assertEquals(18, getPiece("Curved10").getHeight(), 0.5f);
+    assertEquals(35 + 2.2f, getPiece("Curved7").getWidth(), 2.5f);
+    assertEquals(44, getPiece("Curved7").getElevation(), 0.5f);
+    // A column stands on the lowest point of its profile
+    assertEquals(42, getPiece("Curved1").getHeight(), 0.1f);
+    assertEquals(10, getPiece("Curved1").getWidth(), 0.2f);
+
+    // The length of a cylinder laid down is along its axis, and a size across it that isn't its diameter is reported
+    String summary = run("{\"action\":\"create_furniture\",\"name\":\"Roll\",\"x\":0,\"y\":1500,\"parts\":["
+        + "{\"shape\":\"cylinder\",\"axis\":\"x\",\"diameter\":5.5,\"length\":40}]}");
+    assertEquals(summary, 40, getPiece("Roll").getWidth(), 0.01f);
+    assertEquals(5.5f, getPiece("Roll").getHeight(), 0.01f);
+    assertFalse(summary, summary.contains("conflict"));
+    summary = run("{\"action\":\"create_furniture\",\"name\":\"Roll2\",\"x\":0,\"y\":1600,\"parts\":["
+        + "{\"shape\":\"cylinder\",\"axis\":\"x\",\"diameter\":5.5,\"width\":40,\"height\":40}]}");
+    assertTrue(summary, summary.contains("which conflict: the diameter was kept"));
+    assertEquals(5.5f, getPiece("Roll2").getHeight(), 0.01f);
+    assertEquals(40, getPiece("Roll2").getWidth(), 0.01f);
+    // The corners of a prism rounded in the plan: a square of 40 less what 4 corners of 10 lose
+    summary = run("{\"action\":\"create_furniture\",\"name\":\"Pad\",\"x\":0,\"y\":1700,\"parts\":["
+        + "{\"shape\":\"prism\",\"points\":[[0,0],[40,0],[40,40],[0,40]],\"height\":10,\"radius\":10}]}");
+    assertEquals(summary, (1600 - (400 - Math.PI * 100)) * 10, getVolume(getPiece("Pad").getModel()), 200);
+    // What can't be built says what it needs
+    summary = run("{\"action\":\"create_furniture\",\"name\":\"None\",\"x\":0,\"y\":1800,\"parts\":[{\"shape\":\"lathe\"}]}");
+    assertTrue(summary, summary.contains("a lathe needs \"profile\""));
+    summary = run("{\"action\":\"create_furniture\",\"name\":\"None\",\"x\":0,\"y\":1800,\"parts\":[{\"shape\":\"torus\",\"diameter\":10}]}");
+    assertTrue(summary, summary.contains("a torus needs a \"diameter\""));
+  }
+
+  @Test
   public void testFurnitureParts() throws Exception {
     String summary = run("{\"action\":\"create_furniture\",\"name\":\"Shapes\",\"x\":0,\"y\":0,\"parts\":["
         + "{\"shape\":\"prism\",\"x\":0,\"y\":0,\"z\":0,\"height\":10,\"points\":[[0,0],[100,0],[100,50],[50,50],[50,100],[0,100]]},"

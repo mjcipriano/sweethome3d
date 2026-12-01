@@ -1042,11 +1042,55 @@ with its number and its size.
 | Shape | Fields |
 | --- | --- |
 | `box` | `width`, `depth`, `height` |
-| `cylinder`, `cone` | `diameter`, `height`, `top_scale` (0 to 1) to taper it, `"axis":"x"\|"y"` to lay it down |
+| `cylinder`, `cone` | `diameter`, `height`, `top_scale` (0 to 1) to taper it, `"axis":"x"\|"y"` to lay it down, with its `length` along that axis |
 | `sphere` | `diameter` |
 | `prism` | A polygon `points` (relative to the `x`,`y` of the part) pushed up by `height` |
 | `wedge` | A box cut in a slope: `high_side` (`back`, `front`, `left`, `right`), or `"ridge":"x"\|"y"` for a peak along its middle |
 | `extrude` | A bar along a `path` of points `[x,y,z]` with a `width` and a `height`, or a `diameter`; `"closed":true` for a loop |
+| `sweep` | A section carried along the **curve** through a `path` of points `[x,y,z]`: smooth, without joints |
+| `lathe` | A `profile` of points `[radius,z]` turned around the vertical |
+| `torus` | A ring: `diameter` of the circle in the middle of its tube, `tube` diameter |
+| `capsule` | A rod with round ends: `diameter`, `length` |
+| `cushion` | A soft box: `width`, `depth`, `height`, `radius` of its edges, `bulge` (0 to 1) of its top and bottom |
+
+Curved shapes:
+
+```json
+{"shape":"sweep","path":[[-16,-16,44],[-17.5,-20,72],[0,-23,95],[17.5,-20,72],[16,-16,44]],"width":2.2,"height":5,"up":[0,1,0]}
+{"shape":"lathe","profile":[[2,0],[4,3],[3,6],[5,10],[1.5,14],[1.5,40],[3,42]]}
+{"shape":"cushion","width":190,"depth":93,"height":18,"radius":5,"bulge":0.3}
+{"shape":"cylinder","axis":"x","diameter":5.5,"length":40}
+```
+
+- **`sweep`** is for bent wood and tube: a chair bow, the arm of a chandelier,
+  an arched rail, a wire basket.
+  - Its section is a circle (`diameter`), a rectangle (`width` across the path
+    and `height`), an ellipse (`"round":true` with a width and a height) or a
+    `"profile":[[u,v],...]`.
+  - The section turns as little as it can along the path, so a flat bow
+    doesn't twist. `"up":[x,y,z]` gives the direction its `height` keeps.
+  - `"taper":[start,end]` scales the section along the path, `"caps"` is
+    `flat`, `round` (a circle only) or `none`, `"segments"` the count of rings
+    (8 for each span of the path by default, 240 at most), `"closed":true` a loop.
+  - `"smooth":false` keeps straight segments between the points, cut at an
+    angle where they meet: a frame without notches. `extrude` is unchanged, and
+    `"smooth":true` on an `extrude` makes it a sweep.
+- **`lathe`** is for turned shapes: a column, a finial, a globe, a bell shade,
+  a vase, a turned leg, a bowl.
+  - The profile goes from the bottom to the top, and is curved between its
+    points without going past them; `"smooth":false` keeps straight segments
+    with sharp edges.
+  - `"segments"` (32) is the count of faces around, `"sweep_angle"` builds a
+    part of a turn, and `"caps":"none"` leaves open the ends that aren't on the
+    axis. A profile that goes up outside and comes back down inside makes a
+    bowl or a shade with a thickness.
+- **Rounded edges.** `"radius"` on a `box` rounds all its edges, and on a
+  `prism` the corners of its outline in the plan.
+- **Laid down.** With `"axis":"x"` or `"y"`, a `cylinder`, a `cone`, a
+  `capsule`, a `torus` or a `lathe` has its `length` along that axis and its
+  `diameter` across it. A `width`, `depth` or `height` across the axis that
+  isn't the diameter is reported and the diameter is kept; give the three sizes
+  without a diameter for an oval one.
 
 Any part takes `color`, or `texture` with `texture_scale` and
 `texture_angle`, `rotation` (degrees around the vertical) and `yaw`, `pitch`,
