@@ -343,6 +343,32 @@ public class AutoRecoveryManager {
   }
 
   /**
+   * Removes the files saved for the recovery of the homes that are open, and waits until it's done.
+   * Called when the application quits with nothing left to save: these files are the copies of homes
+   * that were closed as they should, and the next launch would open them again as homes never saved,
+   * beside the homes themselves.
+   */
+  public void deleteAutoSavedFiles() {
+    try {
+      this.autoSaveForRecoveryExecutor.submit(new Runnable() {
+          public void run() {
+            for (File homeFile : new ArrayList<File>(autoSavedFiles.values())) {
+              try {
+                freeLockedFile(homeFile);
+              } catch (RecorderException ex) {
+                // Deleted if the system lets it
+              }
+              homeFile.delete();
+            }
+            autoSavedFiles.clear();
+          }
+        }).get(5, java.util.concurrent.TimeUnit.SECONDS);
+    } catch (Exception ex) {
+      // The application quits anyway
+    }
+  }
+
+  /**
    * Frees the given <code>file</code> if it's locked.
    * Must be run only from auto save thread.
    */

@@ -481,6 +481,10 @@ public class HomeXMLHandler extends DefaultHandler {
   private final Stack<Map<String, TextStyle>> textStyles = new Stack<Map<String, TextStyle>>();
   private final Map<String, Level>      levels = new HashMap<String, Level>();
   private final Map<String, JoinedWall> joinedWalls  = new HashMap<String, JoinedWall>();
+  // The walls read under each id of the file: more than one for an id that a file gives to several walls
+  private final Map<String, List<JoinedWall>> wallsById = new HashMap<String, List<JoinedWall>>();
+  private final java.util.Set<String>   readIds = new java.util.HashSet<String>();
+  private final List<String>            duplicatedIds = new ArrayList<String>();
 
   private String          homeElementName;
   private String          labelText;
@@ -526,6 +530,9 @@ public class HomeXMLHandler extends DefaultHandler {
     this.groupsFurniture.clear();
     this.levels.clear();
     this.joinedWalls.clear();
+    this.wallsById.clear();
+    this.readIds.clear();
+    this.duplicatedIds.clear();
   }
 
   @Override
@@ -535,6 +542,15 @@ public class HomeXMLHandler extends DefaultHandler {
     Map<String, String> attributesMap = new HashMap<String, String>();
     for (int i = 0; i < attributes.getLength(); i++) {
       attributesMap.put(attributes.getQName(i), attributes.getValue(i));
+    }
+    // An id belongs to one item. A file where two items share one (a wall cut in two by a version that gave
+    // its id to both parts) is read with a new id for the second one: otherwise, what refers to that id
+    // would get the item read last
+    String id = attributesMap.get("id");
+    if (id != null && !"home".equals(name) && !"level".equals(name) && !this.readIds.add(id)) {
+      attributesMap.put(DUPLICATED_ID_ATTRIBUTE, id);
+      attributesMap.remove("id");
+      this.duplicatedIds.add(name + " " + id);
     }
     this.attributes.push(attributesMap);
     if (!"property".equals(name)
@@ -666,8 +682,17 @@ public class HomeXMLHandler extends DefaultHandler {
       }
     } else if ("wall".equals(name)) {
       Wall wall = createWall(name, attributesMap);
-      this.joinedWalls.put(attributesMap.get("id"),
-          new JoinedWall(wall, attributesMap.get("wallAtStart"), attributesMap.get("wallAtEnd")));
+      JoinedWall joinedWall = new JoinedWall(wall, attributesMap.get("wallAtStart"), attributesMap.get("wallAtEnd"));
+      String fileId = attributesMap.get(DUPLICATED_ID_ATTRIBUTE) != null
+          ? attributesMap.get(DUPLICATED_ID_ATTRIBUTE) : attributesMap.get("id");
+      // Kept under its own id for the subclasses, and under the id of the file to bind the walls
+      this.joinedWalls.put(wall.getId(), joinedWall);
+      List<JoinedWall> sameIdWalls = this.wallsById.get(fileId);
+      if (sameIdWalls == null) {
+        sameIdWalls = new ArrayList<JoinedWall>();
+        this.wallsById.put(fileId, sameIdWalls);
+      }
+      sameIdWalls.add(joinedWall);
       setWallAttributes(wall, name, attributesMap);
       this.home.addWall(wall);
       String levelId = attributesMap.get("level");
@@ -878,21 +903,61 @@ public class HomeXMLHandler extends DefaultHandler {
     // Rebind wall starts and ends
     for (JoinedWall joinedWall : this.joinedWalls.values()) {
       Wall wall = joinedWall.getWall();
-      if (joinedWall.getWallAtStartId() != null
-          && !joinedWall.getWallAtStartId().equals(wall.getId())) { // Check wall doesn't point to itself (bug in version 6.4)
-        JoinedWall joinedWallAtStart = this.joinedWalls.get(joinedWall.getWallAtStartId());
-        if (joinedWallAtStart != null) {
-          wall.setWallAtStart(joinedWallAtStart.getWall());
-        }
+      Wall wallAtStart = getJoinedWall(wall, joinedWall.getWallAtStartId(), wall.getXStart(), wall.getYStart());
+      if (wallAtStart != null) {
+        wall.setWallAtStart(wallAtStart);
       }
-      if (joinedWall.getWallAtEndId() != null
-          && !joinedWall.getWallAtEndId().equals(wall.getId())) { // Check wall doesn't point to itself (bug in version 6.4)
-        JoinedWall joinedWallAtEnd = this.joinedWalls.get(joinedWall.getWallAtEndId());
-        if (joinedWallAtEnd != null) {
-          wall.setWallAtEnd(joinedWallAtEnd.getWall());
+      Wall wallAtEnd = getJoinedWall(wall, joinedWall.getWallAtEndId(), wall.getXEnd(), wall.getYEnd());
+      if (wallAtEnd != null) {
+        wall.setWallAtEnd(wallAtEnd);
+      }
+    }
+    // Told to who checks the home: the ids are right in memory, and in the file once the home is saved
+    if (this.home != null) {
+      String note = null;
+      if (!this.duplicatedIds.isEmpty()) {
+        StringBuilder ids = new StringBuilder();
+        for (String duplicatedId : this.duplicatedIds) {
+          ids.append(ids.length() > 0 ? ", " : "").append(duplicatedId);
+        }
+        note = ids.toString();
+      }
+      if (note != null || this.home.getProperty(DUPLICATED_IDS_PROPERTY) != null) {
+        this.home.setProperty(DUPLICATED_IDS_PROPERTY, note);
+      }
+    }
+  }
+
+  /** The property of a home that lists the items of its file that shared an id with another item and got a new one when the file was read. */
+  public static final String DUPLICATED_IDS_PROPERTY = "com.eteks.sweethome3d.duplicatedIds";
+
+  private static final String DUPLICATED_ID_ATTRIBUTE = "com.eteks.sweethome3d.duplicatedId";
+
+  /**
+   * Returns the wall with the given id of the file that <code>wall</code> is joined to at a point, or
+   * <code>null</code>. When a file gives that id to several walls, it's the one with an end the closest
+   * to the point; a wall isn't joined to itself.
+   */
+  private Wall getJoinedWall(Wall wall, String joinedWallId, float x, float y) {
+    List<JoinedWall> candidates = joinedWallId != null ? this.wallsById.get(joinedWallId) : null;
+    if (candidates == null) {
+      return null;
+    }
+    Wall joinedWall = null;
+    double closestDistance = Double.MAX_VALUE;
+    for (JoinedWall candidate : candidates) {
+      Wall other = candidate.getWall();
+      // Check wall doesn't point to itself (bug in version 6.4)
+      if (other != wall) {
+        double distance = Math.min(java.awt.geom.Point2D.distance(x, y, other.getXStart(), other.getYStart()),
+            java.awt.geom.Point2D.distance(x, y, other.getXEnd(), other.getYEnd()));
+        if (distance < closestDistance) {
+          closestDistance = distance;
+          joinedWall = other;
         }
       }
     }
+    return joinedWall;
   }
 
   /**

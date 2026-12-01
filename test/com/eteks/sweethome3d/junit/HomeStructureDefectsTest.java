@@ -388,6 +388,35 @@ public class HomeStructureDefectsTest {
     assertTrue(check, check.contains("Close it with gable walls (modify_roof with \"gable_walls\":true, or fix_home)"));
     run("{\"action\":\"fix_home\",\"types\":[\"roof_end_open\"]}");
     assertFalse(run("{\"action\":\"check_home\"}").contains("[roof_end_open]"));
+
+    // An end that the roof of a catalog covers shows from nowhere outside
+    run("{\"action\":\"add_roof\",\"name\":\"Low roof\",\"points\":[[8000,0],[8400,0],[8400,300],[8000,300]],"
+        + "\"eave_height\":250,\"pitch\":30,\"overhang\":0,\"type\":\"gable\",\"gable_walls\":false}");
+    check = run("{\"action\":\"check_home\"}");
+    assertTrue(check, check.contains("\"Low roof\" has no wall of its own along its edge "));
+    HomePieceOfFurniture cover = new HomePieceOfFurniture(new com.eteks.sweethome3d.model.CatalogPieceOfFurniture(
+        "Main roof", null, null, 800, 600, 300, true, false));
+    cover.setX(8200);
+    cover.setY(150);
+    cover.setElevation(300);
+    cover.setProperty(com.eteks.sweethome3d.viewcontroller.HomeItemTags.TAGS_PROPERTY, "roof");
+    this.home.addPieceOfFurniture(cover);
+    cover.setLevel(this.ground);
+    check = run("{\"action\":\"check_home\"}");
+    assertFalse(check, check.contains("\"Low roof\" has no wall of its own"));
+    this.home.deletePieceOfFurniture(cover);
+
+    // A wall beside the end that the roof doesn't cover: fit_walls_to_roof can't raise it, and fix_home isn't promised
+    Wall beside = addWall(7994, 0, 7994, 300, 250);
+    check = run("{\"action\":\"check_home\"}");
+    String wallId = com.eteks.sweethome3d.viewcontroller.HomeItemIds.getId(beside);
+    assertTrue(check, check.contains("between the top of " + wallId + " and its underside: the inside shows from outside. "
+        + "The roof doesn't pass over the line of that wall, so fit_walls_to_roof can't raise it"));
+    for (String line : check.split("\n")) {
+      if (line.contains("the top of " + wallId + " and its underside")) {
+        assertFalse(line, line.contains("(fixable)"));
+      }
+    }
   }
 
   /**
