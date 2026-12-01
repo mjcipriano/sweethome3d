@@ -667,6 +667,51 @@ public class AssistantRoofClipTest {
     assertTrue(westWall.getHeight() < 300);
   }
 
+  /**
+   * The windows of a dormer stand side by side with the space asked between them.
+   */
+  @Test
+  public void testDormerWindowsSpacing() throws Exception {
+    String summary = run("{\"action\":\"add_roof\",\"points\":[[0,0],[1000,0],[1000,600],[0,600]],\"eave_height\":250,\"pitch\":40,"
+        + "\"dormers\":[{\"side\":\"south\",\"offset\":500,\"width\":300,\"height\":150,\"windows\":["
+        + "{\"name\":\"Zz roof window\",\"width\":64,\"height\":100},{\"name\":\"Zz roof window\",\"width\":64,\"height\":100}]}]}");
+    assertTrue(summary, summary.contains("with 2 dormer windows"));
+    List<HomeDoorOrWindow> windows = new ArrayList<HomeDoorOrWindow>();
+    for (HomePieceOfFurniture piece : this.home.getFurniture()) {
+      if (piece instanceof HomeDoorOrWindow) {
+        windows.add((HomeDoorOrWindow)piece);
+      }
+    }
+    assertEquals(2, windows.size());
+    // Spread along the front: one in each half
+    assertEquals(150, Math.abs(windows.get(0).getX() - windows.get(1).getX()), 0.5f);
+    // Mulled: their frames touch
+    summary = run("{\"action\":\"modify_dormer\",\"roof\":\"" + HomeItemIds.getId(getRoof()) + "\",\"index\":1,\"window_spacing\":0}");
+    assertTrue(summary, summary.contains("Modified the dormer 1"));
+    windows.clear();
+    for (HomePieceOfFurniture piece : this.home.getFurniture()) {
+      if (piece instanceof HomeDoorOrWindow) {
+        windows.add((HomeDoorOrWindow)piece);
+      }
+    }
+    assertEquals(2, windows.size());
+    assertEquals(64, Math.abs(windows.get(0).getX() - windows.get(1).getX()), 0.5f);
+    assertEquals(500, (windows.get(0).getX() + windows.get(1).getX()) / 2, 0.5f);
+    assertEquals(64, windows.get(0).getWidth(), 0.5f);
+    // 18 cm apart
+    run("{\"action\":\"modify_dormer\",\"roof\":\"" + HomeItemIds.getId(getRoof()) + "\",\"index\":1,\"window_spacing\":18}");
+    windows.clear();
+    for (HomePieceOfFurniture piece : this.home.getFurniture()) {
+      if (piece instanceof HomeDoorOrWindow) {
+        windows.add((HomeDoorOrWindow)piece);
+      }
+    }
+    assertEquals(82, Math.abs(windows.get(0).getX() - windows.get(1).getX()), 0.5f);
+    // Windows that wouldn't fit in the front are spread as before
+    summary = run("{\"action\":\"modify_dormer\",\"roof\":\"" + HomeItemIds.getId(getRoof()) + "\",\"index\":1,\"window_spacing\":200}");
+    assertTrue(summary, summary.contains("\"window_spacing\" 200 of the dormer 1 was ignored"));
+  }
+
   private HomePieceOfFurniture addPiece(String name, float x, float y, float width, float depth, float height, float elevation)
       throws Exception {
     Content dummy = new com.eteks.sweethome3d.tools.URLContent(new File("dummy.png").toURI().toURL());

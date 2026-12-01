@@ -1404,7 +1404,7 @@ class AssistantShapeCommands {
       "type", "pitch", "overhang", "gutter", "gutter_spans", "fascia", "clip_of");
   private static final List<String> DORMER_KEYS = java.util.Arrays.asList(
       "side", "edge", "position", "offset", "width", "height", "setback", "type", "pitch", "ridge", "overhang",
-      "window", "windows", "window_width", "window_height");
+      "window", "windows", "window_width", "window_height", "window_spacing", "window_gap");
   private static final List<String> DORMER_WINDOW_KEYS = java.util.Arrays.asList("name", "width", "height", "sill");
   private static final List<String> DOWNSPOUT_KEYS = java.util.Arrays.asList("edge", "at");
   /** The place a dormer had the last time its roof was built, kept in its description. */

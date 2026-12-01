@@ -7458,6 +7458,11 @@ public class HomePane extends JRootPane implements HomeView {
         }
       }
     } else {
+      // The catalog id of a piece, or its name with its rank among the pieces of that name, designates it alone
+      CatalogPieceOfFurniture designated = this.mcpHandler != null ? this.mcpHandler.findCatalogPieceByHandle(name) : null;
+      if (designated != null) {
+        icon = designated.getIcon();
+      }
       for (FurnitureCategory category : this.preferences.getFurnitureCatalog().getCategories()) {
         for (CatalogPieceOfFurniture piece : category.getFurniture()) {
           if (icon == null && name.equalsIgnoreCase(piece.getName())) {

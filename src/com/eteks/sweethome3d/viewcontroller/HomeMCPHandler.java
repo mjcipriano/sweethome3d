@@ -1433,7 +1433,9 @@ public class HomeMCPHandler {
         "true to search doors and windows rather than furniture (default false)"));
     tools.add(tool("search_catalog", "Search furniture catalog",
         "Searches the furniture catalog and returns the best matching exact names with their "
-        + "category and size in centimeters.",
+        + "category and size in centimeters. The words of the query are compared with the words of the names: one or two "
+        + "nouns of what the piece is find more than a long description. Pieces that share a name are listed with a handle "
+        + "between brackets, to give as the name of the one wanted.",
         schema(searchProperties, "query"), true));
     Map<String, Object> textureProperties = new LinkedHashMap<String, Object>();
     textureProperties.put("query", property("string", "Words describing the wanted texture, for example \"oak parquet\""));
@@ -5283,6 +5285,14 @@ public class HomeMCPHandler {
     return content;
   }
 
+  /**
+   * Returns the piece of the catalog that its catalog id, or its name with its rank among the pieces of
+   * that name, designates, or <code>null</code>.
+   */
+  public com.eteks.sweethome3d.model.CatalogPieceOfFurniture findCatalogPieceByHandle(String handle) {
+    return this.commandExecutor.findCatalogPieceByHandle(handle);
+  }
+
   private Map<String, Object> searchCatalog(Map<String, Object> arguments) {
     Object query = arguments.get("query");
     if (!(query instanceof String) || ((String)query).trim().length() == 0) {
@@ -5292,17 +5302,27 @@ public class HomeMCPHandler {
     List<CatalogMatch> matches =
         this.commandExecutor.searchCatalog((String)query, doorsAndWindows, MAX_SEARCH_RESULTS);
     if (matches.isEmpty()) {
-      return toolResult("No catalog item matches \"" + ((String)query).trim() + "\".", false);
+      return toolResult("No catalog piece matches \"" + ((String)query).trim() + "\". The words of the query are compared with "
+          + "the words of the names: try one noun of what it is (list_catalog gives the categories). Otherwise create_furniture "
+          + "builds a piece from parts, and import_furniture or import_model bring a 3D model.", false);
     }
     StringBuilder text = new StringBuilder();
+    boolean handles = false;
     for (CatalogMatch match : matches) {
-      text.append("- \"").append(match.piece.getName()).append("\" (").append(match.categoryName);
+      String handle = this.commandExecutor.getCatalogHandle(match.piece);
+      handles |= handle != null;
+      text.append("- \"").append(match.piece.getName()).append("\"")
+          .append(handle != null ? " [\"" + handle + "\"]" : "").append(" (").append(match.categoryName);
       if (match.piece.isDoorOrWindow()) {
         text.append(", door/window");
       }
       text.append(", ").append(Math.round(match.piece.getWidth())).append(" x ")
           .append(Math.round(match.piece.getDepth())).append(" x ")
           .append(Math.round(match.piece.getHeight())).append(" cm)\n");
+    }
+    if (handles) {
+      text.append("Several pieces have the same name: the text between brackets designates one of them. Give it as the name "
+          + "to add_furniture, get_catalog_image and preview_model to get that one.\n");
     }
     return toolResult(text.toString(), false);
   }

@@ -200,6 +200,61 @@ public class AssistantWallSplitTest {
         this.north.getProperty("com.eteks.sweethome3d.rightSideFinishBands"));
   }
 
+  /**
+   * The end of a wall is moved by one command: the wall keeps its id, its finishes and its joins, and the
+   * wall joined at that end follows it.
+   */
+  @Test
+  public void testEndOfWallIsMoved() {
+    String northId = id(this.north);
+    String eastId = id(this.east);
+    String objectId = this.north.getId();
+    // Longer by its length
+    String answer = run("{\"action\":\"modify_wall\",\"id\":\"" + northId + "\",\"end\":\"end\",\"length\":500}");
+    assertTrue(answer, answer.contains("Modified " + northId + ": (0, 0) to (500, 0)"));
+    assertTrue(answer, answer.contains("The end of " + eastId + ", joined to the end that moved, followed it"));
+    assertEquals(500f, this.north.getXEnd(), 0.001f);
+    assertEquals(0f, this.north.getXStart(), 0.001f);
+    assertEquals(500f, this.east.getXStart(), 0.001f);
+    assertEquals(0f, this.east.getYStart(), 0.001f);
+    assertEquals(400f, this.east.getXEnd(), 0.001f);
+    assertEquals(northId, id(this.north));
+    assertEquals(objectId, this.north.getId());
+    assertEquals(Integer.valueOf(0xFF112233), this.north.getLeftSideColor());
+    assertEquals("brick", this.north.getProperty("leftFinish"));
+    assertSame(this.east, this.north.getWallAtEnd());
+    assertSame(this.north, this.east.getWallAtStart());
+    assertSame(this.west, this.north.getWallAtStart());
+    assertTrue(answer, !answer.contains("isn't joined"));
+    this.homeController.undo();
+    assertEquals(400f, this.north.getXEnd(), 0.001f);
+    assertEquals(400f, this.east.getXStart(), 0.001f);
+
+    // To a point, by its start or by its end
+    answer = run("{\"action\":\"modify_wall\",\"id\":\"" + northId + "\",\"end\":\"start\",\"to\":[-50,0]}");
+    assertEquals(-50f, this.north.getXStart(), 0.001f);
+    assertEquals(-50f, this.west.getXEnd(), 0.001f);
+    assertSame(this.north, this.west.getWallAtEnd());
+    run("{\"action\":\"modify_wall\",\"id\":\"" + northId + "\",\"start\":[0,0],\"end\":[450,0]}");
+    assertEquals(0f, this.north.getXStart(), 0.001f);
+    assertEquals(450f, this.north.getXEnd(), 0.001f);
+    assertEquals(0f, this.west.getXEnd(), 0.001f);
+    assertEquals(450f, this.east.getXStart(), 0.001f);
+
+    // Without the walls joined to it
+    answer = run("{\"action\":\"modify_wall\",\"id\":\"" + northId + "\",\"end\":\"end\",\"length\":300,\"follow\":false}");
+    assertEquals(300f, this.north.getXEnd(), 0.001f);
+    assertEquals(450f, this.east.getXStart(), 0.001f);
+    assertTrue(answer, !answer.contains("followed it"));
+    assertNull(this.north.getWallAtEnd());
+
+    // What can't be read changes nothing
+    assertTrue(run("{\"action\":\"modify_wall\",\"id\":\"" + northId + "\",\"end\":\"middle\",\"length\":300}").contains("Ignored modify_wall"));
+    assertTrue(run("{\"action\":\"modify_wall\",\"id\":\"" + northId + "\",\"end\":\"end\",\"length\":300,\"to\":[1,2]}").contains("Ignored modify_wall"));
+    assertTrue(run("{\"action\":\"modify_wall\",\"id\":\"" + northId + "\",\"start\":7}").contains("Ignored modify_wall"));
+    assertEquals(300f, this.north.getXEnd(), 0.001f);
+  }
+
   @Test
   public void testSeveralCutsOfSlopedAndRoundWalls() {
     // A top that goes up from 200 to 300 cm over 400 cm
@@ -336,9 +391,9 @@ public class AssistantWallSplitTest {
 
   @Test
   public void testJoinWallsAndStaleJoins() {
-    // The end of a wall moved away isn't joined anymore to the wall it left
+    // The end of a wall moved away without the wall joined to it isn't joined anymore to the wall it left
     String northId = id(this.north);
-    String answer = run("{\"action\":\"modify_wall\",\"id\":\"" + northId + "\",\"x2\":350}");
+    String answer = run("{\"action\":\"modify_wall\",\"id\":\"" + northId + "\",\"x2\":350,\"follow\":false}");
     assertTrue(answer, answer.contains(northId + " isn't joined anymore at its end to " + id(this.east)));
     assertNull(this.north.getWallAtEnd());
     assertNull(this.east.getWallAtStart());
