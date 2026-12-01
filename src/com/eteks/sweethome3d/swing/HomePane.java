@@ -6238,6 +6238,11 @@ public class HomePane extends JRootPane implements HomeView {
           }
 
           @Override
+          public String getNavigationLog(int count) {
+            return NavigationLog.describe(count);
+          }
+
+          @Override
           public String setView(final Map<String, Object> options) {
             if (EventQueue.isDispatchThread()) {
               return setView3DOptions(options);

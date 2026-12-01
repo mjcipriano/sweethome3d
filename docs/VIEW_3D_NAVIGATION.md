@@ -103,8 +103,16 @@ second forward, 110 degrees per second to turn), instead of one step each time t
 repeats the key. `A` and `D` step sideways as in games; they turned the visitor before 7.33,
 and `Q` and `E` stepped sideways.
 
-Mouse look captures the pointer: after each of its moves, the pointer is brought back to the
-middle of the view, so the visitor turns without end and the pointer never leaves the view.
+Mouse look captures the pointer: once the pointer is a quarter of the view away from its
+middle, it is brought back there, so the visitor turns without end and the pointer never leaves
+the view. The jump of the pointer back to the middle isn't a move of the hand: it is taken out
+of what the pointer moved by, also when the system tells it a moment late (up to 200 ms) or
+tells once more the place the pointer left.
+
+The last 3000 moves of the pointer that turned the camera are kept in a navigation log, with
+the angles of the camera before and after each one. `get_3d_info` with
+`"navigation_log":true` returns it with the jumps it finds: a move over 30 pixels against the
+moves around it, or a camera that changed by more than a degree between two moves.
 Since 7.33.1 the pointer is read 120 times per second rather than at each mouse event. In
 7.33.0 it was brought back only when it came close to the border of the view, and a pointer
 that left the view stopped turning the visitor until it came back in.
