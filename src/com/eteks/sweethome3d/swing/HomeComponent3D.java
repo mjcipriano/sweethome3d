@@ -2864,13 +2864,13 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
             } else if (ev.isPopupTrigger()) {
               // The right button moves the view sideways: its menu waits to know if the mouse moves
               this.popupAtRelease = true;
-              this.xLastMouseMove = ev.getX();
-              this.yLastMouseMove = ev.getY();
+              this.xLastMouseMove = ev.getXOnScreen();
+              this.yLastMouseMove = ev.getYOnScreen();
             } else if (isEnabled()) {
               // Brings the keys back to this view, even after a dialog left the keyboard to no one
               SwingTools.requestFocusAtMousePress(HomeComponent3D.this);
-              this.xLastMouseMove = ev.getX();
-              this.yLastMouseMove = ev.getY();
+              this.xLastMouseMove = ev.getXOnScreen();
+              this.yLastMouseMove = ev.getYOnScreen();
 
               if (SwingUtilities.isLeftMouseButton(ev)) {
                 boolean alignmentActivated = OperatingSystem.isWindows() || OperatingSystem.isMacOSX()
@@ -2930,7 +2930,18 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
 
         @Override
         public void mouseDragged(MouseEvent ev) {
-          if (!retargetMouseEventToNavigationPanelChildren(ev)) {
+          if (smoothNavigator != null && smoothNavigator.lookWithMouse(ev)) {
+            // The pointer brought back to the center of the view during the mouse look isn't a drag
+            return;
+          }
+          // Counted on the screen: the place of an event in its component depends on the component that sends it
+          int xMouse = ev.getXOnScreen();
+          int yMouse = ev.getYOnScreen();
+          if (retargetMouseEventToNavigationPanelChildren(ev)) {
+            // A drag that passes over the navigation panel goes on from where it leaves it
+            this.xLastMouseMove = xMouse;
+            this.yLastMouseMove = yMouse;
+          } else {
             if (isEnabled()
                 && !ev.isPopupTrigger()) {
               if (controller.isEditingState()) {
@@ -2938,8 +2949,8 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
               } else if (SwingUtilities.isMiddleMouseButton(ev)
                            && !Boolean.getBoolean("com.eteks.sweethome3d.interpretMiddleButtonAsLeftButtonWithAltKey")
                          || SwingUtilities.isRightMouseButton(ev)) {
-                int dx = ev.getX() - this.xLastMouseMove;
-                int dy = ev.getY() - this.yLastMouseMove;
+                int dx = xMouse - this.xLastMouseMove;
+                int dy = yMouse - this.yLastMouseMove;
                 if (this.panned || Math.abs(dx) + Math.abs(dy) > 3) {
                   this.panned = true;
                   directNavigation = true;
@@ -2957,9 +2968,9 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
                   || (SwingUtilities.isMiddleMouseButton(ev)
                       && Boolean.getBoolean("com.eteks.sweethome3d.interpretMiddleButtonAsLeftButtonWithAltKey"))) {
                 // Mouse move along Y axis while alt is down changes camera location
-                float delta = 1.25f * (this.yLastMouseMove - ev.getY());
+                float delta = 1.25f * (this.yLastMouseMove - yMouse);
                 // Mouse move along X axis moves the camera sideways: the home follows the mouse
-                float sidewaysDelta = 0.5f * (this.xLastMouseMove - ev.getX());
+                float sidewaysDelta = 0.5f * (this.xLastMouseMove - xMouse);
                 // Multiply delta by 5 if shift is down
                 if (ev.isShiftDown()) {
                   delta *= 5;
@@ -2974,8 +2985,10 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
               } else {
                 final float ANGLE_FACTOR = 0.005f;
                 directNavigation = true;
+                float yawBefore = home.getCamera().getYaw();
+                float pitchBefore = home.getCamera().getPitch();
                 // Mouse move along X axis changes camera yaw
-                float yawDelta = ANGLE_FACTOR * (ev.getX() - this.xLastMouseMove);
+                float yawDelta = ANGLE_FACTOR * (xMouse - this.xLastMouseMove);
                 // Multiply yaw delta by 5 if shift is down
                 if (ev.isShiftDown()) {
                   yawDelta *= 5;
@@ -2983,12 +2996,14 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
                 controller.rotateCameraYaw(yawDelta);
 
                 // Mouse move along Y axis changes camera pitch
-                float pitchDelta = ANGLE_FACTOR * (ev.getY() - this.yLastMouseMove);
+                float pitchDelta = ANGLE_FACTOR * (yMouse - this.yLastMouseMove);
                 controller.rotateCameraPitch(pitchDelta);
+                NavigationLog.record("drag", xMouse - this.xLastMouseMove, yMouse - this.yLastMouseMove,
+                    yawBefore, pitchBefore, home.getCamera().getYaw(), home.getCamera().getPitch());
               }
 
-              this.xLastMouseMove = ev.getX();
-              this.yLastMouseMove = ev.getY();
+              this.xLastMouseMove = xMouse;
+              this.yLastMouseMove = yMouse;
             }
           }
         }
@@ -3515,12 +3530,15 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
                   stopMouseLook();
                 } else {
                   final float ANGLE_FACTOR = 0.0028f;
+                  float yawBefore = home.getCamera().getYaw();
+                  float pitchBefore = home.getCamera().getPitch();
                   if (dx != 0) {
                     controller.rotateCameraYaw(dx * ANGLE_FACTOR);
                   }
                   if (dy != 0) {
                     controller.rotateCameraPitch(dy * ANGLE_FACTOR);
                   }
+                  NavigationLog.record("look", dx, dy, yawBefore, pitchBefore, home.getCamera().getYaw(), home.getCamera().getPitch());
                 }
               }
 

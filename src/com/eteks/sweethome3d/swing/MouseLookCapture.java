@@ -91,9 +91,15 @@ public class MouseLookCapture {
   private Point           lastLocation;
   private Cursor          previousCursor;
   private int             failedMoves;
-  // Where the pointer was sent, while the system didn't tell yet that it's there
+  // The jump of the pointer to where it was sent, while the system didn't tell yet that it made it
   private Point           pendingMove;
   private int             pendingTicks;
+  // How long the jump of the pointer is waited for: 200 ms. A move of the hand as long as that jump and
+  // against it isn't made in that time
+  private static final int PENDING_TICKS = 25;
+  // The jump back to the place the pointer left, that a system may tell right after it was brought to the center
+  private Point           echoMove;
+  private int             echoTicks;
 
   /**
    * Creates the capture of the pointer in the given <code>view</code>.
@@ -140,6 +146,7 @@ public class MouseLookCapture {
       this.started = true;
       this.failedMoves = 0;
       this.pendingMove = null;
+      this.echoMove = null;
       this.previousCursor = this.view.isCursorSet() ? this.view.getCursor() : null;
       try {
         this.view.setCursor(Toolkit.getDefaultToolkit().createCustomCursor(
@@ -203,21 +210,41 @@ public class MouseLookCapture {
     if (location == null) {
       return;
     }
+    int dx = this.lastLocation != null ? location.x - this.lastLocation.x : 0;
+    int dy = this.lastLocation != null ? location.y - this.lastLocation.y : 0;
     if (this.pendingMove != null) {
-      // A system may move the pointer a moment after it was asked to: the jump of the pointer
-      // to the place it was sent to isn't a move of the user, and would turn the view back
-      if (location.distance(this.pendingMove) <= 3) {
+      // A system may move the pointer a moment after it was asked to. The jump of the pointer to the place
+      // it was sent to isn't a move of the user, and would turn the view back: it's taken out of what
+      // the pointer moved by, and what remains is the move of the hand
+      int restX = dx - this.pendingMove.x;
+      int restY = dy - this.pendingMove.y;
+      if (Math.hypot(restX, restY) < Math.hypot(dx, dy) - 0.5 * Math.hypot(this.pendingMove.x, this.pendingMove.y)) {
+        NavigationLog.record("recenter", this.pendingMove.x, this.pendingMove.y, 0, 0, 0, 0);
+        dx = restX;
+        dy = restY;
         this.pendingMove = null;
-        this.lastLocation = location;
         this.failedMoves = 0;
-        return;
-      } else if (++this.pendingTicks >= 3) {
+      } else if (++this.pendingTicks >= PENDING_TICKS) {
         this.pendingMove = null;
       }
     }
-    if (this.lastLocation != null
-        && (location.x != this.lastLocation.x || location.y != this.lastLocation.y)) {
-      this.listener.pointerMoved(location.x - this.lastLocation.x, location.y - this.lastLocation.y);
+    if (this.echoMove != null) {
+      // The pointer told back where it was before it was brought to the center: the pointer will come back
+      int restX = dx - this.echoMove.x;
+      int restY = dy - this.echoMove.y;
+      if (Math.hypot(restX, restY) < Math.hypot(dx, dy) - 0.5 * Math.hypot(this.echoMove.x, this.echoMove.y)) {
+        NavigationLog.record("ignored", this.echoMove.x, this.echoMove.y, 0, 0, 0, 0);
+        dx = restX;
+        dy = restY;
+        this.pendingMove = new Point(-this.echoMove.x, -this.echoMove.y);
+        this.pendingTicks = 0;
+        this.echoMove = null;
+      } else if (++this.echoTicks >= 4) {
+        this.echoMove = null;
+      }
+    }
+    if (dx != 0 || dy != 0) {
+      this.listener.pointerMoved(dx, dy);
       if (!this.started) {
         return;
       }
@@ -233,12 +260,17 @@ public class MouseLookCapture {
       if (moved != null) {
         this.lastLocation = moved;
         if (moved.distance(center) <= 3) {
+          NavigationLog.record("recenter", moved.x - location.x, moved.y - location.y, 0, 0, 0, 0);
           this.failedMoves = 0;
+          // A system may still tell the place the pointer left at the next read, then the one it was sent to:
+          // both jumps are watched for
+          this.echoMove = new Point(location.x - moved.x, location.y - moved.y);
+          this.echoTicks = 0;
         } else {
           // Moved later, or a system that doesn't let programs move the pointer: after some tries,
           // the mouse is followed as far as the pointer can go
           this.failedMoves++;
-          this.pendingMove = center;
+          this.pendingMove = new Point(center.x - moved.x, center.y - moved.y);
           this.pendingTicks = 0;
         }
       }

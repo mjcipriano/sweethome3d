@@ -124,6 +124,15 @@ public class HomeMCPHandler {
     }
 
     /**
+     * Returns the last moves of the pointer that turned the camera of the 3D view of the user, with the
+     * jumps found among them, or <code>null</code> if this provider records none.
+     * @param count the largest count of moves listed
+     */
+    default String getNavigationLog(int count) {
+      return null;
+    }
+
+    /**
      * Returns what pictures of the home seen from several places, with every level, would show at
      * the pixels given for each place, in the same order. The scene is built once for all the places
      * and only its first picture is drawn, so hundreds of views of a large home take seconds.
@@ -1663,10 +1672,16 @@ public class HomeMCPHandler {
         + "from the outside views: for a room or a piece indoors use inside, or top with \"levels\":\"selected\". "
         + "The answer says which renderer drew the picture and from where.",
         schema(image3DProperties), true));
+    Map<String, Object> info3DProperties = new LinkedHashMap<String, Object>();
+    info3DProperties.put("navigation_log", property("boolean", "true to get the log of the moves of the pointer in the 3D view"));
+    info3DProperties.put("count", property("number", "With navigation_log: the count of moves listed, 120 by default and 600 at most"));
     tools.add(tool("get_3d_info", "3D view and renderers",
         "Returns the camera of the home (place, direction, field of view), the points of view stored in the home, "
-        + "the levels, the views get_3d_image accepts, and the renderers available for its pictures with their options.",
-        schema(null), true));
+        + "the levels, the views get_3d_image accepts, and the renderers available for its pictures with their options. "
+        + "With \"navigation_log\":true, returns instead the last moves of the pointer that turned the camera in the 3D view "
+        + "of the user (a drag, or the mouse look), with the angles of the camera before and after each one and the jumps "
+        + "found among them: ask the user to reproduce a jump of the view, then read it.",
+        schema(info3DProperties), true));
     Map<String, Object> setViewProperties = new LinkedHashMap<String, Object>();
     setViewProperties.put("fullscreen", property("boolean", "true to show the 3D view on the whole screen, without the frame of a "
         + "window (the user leaves it with Escape or F11), false to bring it back"));
@@ -2114,6 +2129,11 @@ public class HomeMCPHandler {
       return toolResult((this.serverVersion.length() > 0 ? "MCP server version " + this.serverVersion + ". " : "")
           + AssistantHelp.getCapabilities(), false);
     } else if ("get_3d_info".equals(name)) {
+      if (bool(arguments, "navigation_log", false)) {
+        String log = this.imageProvider != null
+            ? this.imageProvider.getNavigationLog((int)Math.max(1, Math.min(600, number(arguments, "count", 120)))) : null;
+        return toolResult(log != null ? log : "No navigation log here.", log == null);
+      }
       return toolResult(get3DInfo(), false);
     } else if ("set_view".equals(name)) {
       Object minimap = arguments.get("minimap");

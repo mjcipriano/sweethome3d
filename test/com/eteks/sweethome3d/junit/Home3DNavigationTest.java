@@ -256,7 +256,7 @@ public class Home3DNavigationTest extends TestCase {
                 assertTrue("The pointer stays in the view", bounds.contains(pointer.location));
                 capture.update();
                 assertTrue("Never farther than a quarter of the view from its center, plus a move",
-                    pointer.location.distance(center) <= 100 + stepLength);
+                    pointer.location.distance(center) <= Math.max(20, Math.min(view.getWidth(), view.getHeight()) / 4.) + stepLength);
               }
               assertTrue("Brought back now and then, not at each move: " + pointer.moves, pointer.moves > 50 && pointer.moves < steps);
               assertEquals(steps * stepLength, moved [0]);
@@ -276,6 +276,32 @@ public class Home3DNavigationTest extends TestCase {
               capture.update();
               assertEquals("Counted from where the pointer really is", 1, moved [0]);
 
+              // A system that tells for a moment the place the pointer left, after it told its center
+              pointer.location.setLocation(center);
+              capture.update();
+              capture.update();
+              capture.update();
+              capture.update();
+              capture.update();
+              moved [0] = 0;
+              pointer.location.translate(250, 0);
+              capture.update();
+              assertEquals(250, moved [0]);
+              assertEquals("Brought back", center, pointer.location);
+              pointer.location.setLocation(center.x + 254, center.y);
+              capture.update();
+              assertEquals("The place it left isn't a move forth, the 4 pixels of the hand are", 254, moved [0]);
+              pointer.location.setLocation(center.x + 7, center.y);
+              capture.update();
+              assertEquals("And its center again isn't a move back", 257, moved [0]);
+              pointer.location.translate(5, 0);
+              capture.update();
+              assertEquals(262, moved [0]);
+              pointer.location.setLocation(center);
+              for (int i = 0; i < 30; i++) {
+                capture.update();
+              }
+
               // A system that moves the pointer a moment after it was asked to: the jump to the center
               // isn't a move of the user
               pointer.location.setLocation(center);
@@ -285,10 +311,11 @@ public class Home3DNavigationTest extends TestCase {
               pointer.location.translate(150, 0);
               capture.update();
               assertEquals(150, moved [0]);
-              // It lands now
-              pointer.location.setLocation(center);
+              // It lands now, while the hand went on by 6 pixels: only these are a move
+              pointer.location.setLocation(center.x + 6, center.y);
               capture.update();
-              assertEquals("No move back", 150, moved [0]);
+              assertEquals("No move back, and nothing of the hand lost", 156, moved [0]);
+              moved [0] = 150;
               pointer.location.translate(7, 0);
               capture.update();
               assertEquals(157, moved [0]);
