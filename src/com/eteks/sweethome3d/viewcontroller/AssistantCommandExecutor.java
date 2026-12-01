@@ -575,6 +575,13 @@ public class AssistantCommandExecutor {
   /**
    * Sets the object that keeps the tokens of the libraries of 3D models which ask for an account.
    */
+  /**
+   * Returns the libraries of 3D models of the web, with the tokens that the user gave for them.
+   */
+  public AssistantOnlineModels getOnlineModels() {
+    return this.onlineModels;
+  }
+
   public void setModelTokenStore(AssistantOnlineModels.TokenStore tokenStore) {
     this.onlineModels.setTokenStore(tokenStore);
   }

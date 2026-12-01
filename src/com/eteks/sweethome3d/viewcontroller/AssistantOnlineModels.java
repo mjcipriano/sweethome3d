@@ -162,6 +162,87 @@ public final class AssistantOnlineModels {
      * Downloads the files of the model <code>id</code> in <code>folder</code> and returns the one to import.
      */
     Download download(String id, File folder, String token, String resolution, Fetcher fetcher) throws IOException;
+
+    /**
+     * Returns the page where the user finds the token of their account, or <code>null</code>.
+     */
+    String getTokenPage();
+
+    /**
+     * Asks the library whose account a token is, and returns the name of that account.
+     * @throws IOException if the library refuses the token or can't be reached
+     */
+    String getAccount(String token, Fetcher fetcher) throws IOException;
+  }
+
+  /** Where the user gives the tokens of the libraries, told to who needs one. */
+  public static final String TOKEN_DIALOG = "Tools > Claude MCP server... > Model libraries";
+  /** The file of the folder of the preferences that keeps the tokens of the libraries. */
+  public static final String TOKEN_FILE = "model-library-tokens.properties";
+
+  /**
+   * Returns the libraries whose models are downloaded with a token of the user, each one as
+   * {its id, the host its token is sent to, the page where the user finds the token}.
+   */
+  public List<String []> getTokenLibraries() {
+    List<String []> tokenLibraries = new ArrayList<String []>();
+    for (Library library : this.libraries.values()) {
+      if (library.isTokenRequired()) {
+        tokenLibraries.add(new String [] {library.getId(), library.getHost(), library.getTokenPage()});
+      }
+    }
+    return tokenLibraries;
+  }
+
+  /**
+   * Returns <code>true</code> if the token of a library is kept. The token itself is never returned.
+   */
+  public boolean isTokenSet(String library) {
+    try {
+      return this.tokenStore.getToken(library) != null;
+    } catch (IOException ex) {
+      return false;
+    }
+  }
+
+  /**
+   * Keeps the token that the user typed for a library, or forgets it if it's <code>null</code> or empty.
+   */
+  public void setLibraryToken(String libraryName, String token) throws IOException {
+    Library library = this.libraries.get(libraryName);
+    if (library == null || !library.isTokenRequired()) {
+      throw new IOException("no library " + libraryName + " needs a token");
+    }
+    this.tokenStore.setToken(library.getId(), token != null && token.trim().length() > 0 ? checkToken(token) : null);
+  }
+
+  /**
+   * Asks a library whose account its token is: the one given, or the one kept if it's <code>null</code>.
+   * @return the name of the account
+   * @throws IOException if no token is kept, or if the library refuses it or can't be reached
+   */
+  public String testToken(String libraryName, String token) throws IOException {
+    Library library = this.libraries.get(libraryName);
+    if (library == null || !library.isTokenRequired()) {
+      throw new IOException("no library " + libraryName + " needs a token");
+    }
+    String tested = token != null && token.trim().length() > 0 ? checkToken(token) : this.tokenStore.getToken(library.getId());
+    if (tested == null) {
+      throw new IOException("no token is kept for " + library.getId());
+    }
+    return library.getAccount(tested, this.fetcher);
+  }
+
+  /**
+   * Returns whether the token of each library that needs one is set, as <code>sketchfab_token: set</code>.
+   */
+  public String describeTokens() {
+    StringBuilder text = new StringBuilder();
+    for (String [] library : getTokenLibraries()) {
+      text.append(text.length() > 0 ? ", " : "").append(library [0]).append("_token: ")
+          .append(isTokenSet(library [0]) ? "set" : "not set");
+    }
+    return text.toString();
   }
 
   private final Home                     home;
@@ -203,13 +284,16 @@ public final class AssistantOnlineModels {
         + "  {\"action\":\"import_model\",\"source\":\"sketchfab:<uid>|polyhaven:<id>|https://...glb\",...the keys of import_furniture except path...}  "
         + "(downloads a model found by find_model, or a .glb, .gltf or .zip file at an https address, and imports it as "
         + "import_furniture does: \"length\", \"front\", \"materials\", \"target_triangles\", x, y... Its page, its author and its "
-        + "license are recorded with the piece. Sketchfab downloads need the API token of the account of the user "
-        + "(sketchfab.com/settings/password): given once as \"token\" or with set_model_token, it's kept in the folder of the "
-        + "preferences of Sweet Home 3D, sent to api.sketchfab.com only, and never repeated in an answer. Poly Haven: "
+        + "license are recorded with the piece. Sketchfab downloads need the API token of the account of the user: the user types it "
+        + "themselves in Sweet Home 3D, under " + TOKEN_DIALOG + " (they find it at sketchfab.com/settings/password). Don't ask "
+        + "for it in the conversation. It's kept in the file " + TOKEN_FILE + " of the folder of the preferences (a line "
+        + "sketchfab=<token>), sent to api.sketchfab.com only, and never given back by a command; get_capabilities tells whether "
+        + "it is set. Poly Haven needs none: "
         + "\"resolution\":\"1k|2k|4k\" chooses the size of the images (1k by default). Files of "
         + (MAX_DOWNLOAD_LENGTH / 1024 / 1024) + " MB at most. Without \"source\", import_model is import_furniture)\n"
-        + "  {\"action\":\"set_model_token\",\"library\":\"sketchfab\",\"token\":\"<token>\"}  (keeps the token of the user for the "
-        + "downloads of a library; \"remove\":true forgets it. The answer never repeats it)\n"
+        + "  {\"action\":\"set_model_token\",\"library\":\"sketchfab\",\"token\":\"<token>\"}  (for scripts: keeps the token of the user for the "
+        + "downloads of a library; \"remove\":true forgets it. The answer never repeats it. A user gives it in the "
+        + "application instead, under " + TOKEN_DIALOG + ")\n"
         + "  {\"action\":\"model_credits\"}  (lists the pieces of the home whose model has an author, a license or a source, "
         + "with what each license requires: attribution, no commercial use, no modified version. export_home writes the same "
         + "list in a CREDITS file beside what it exports)\n";
@@ -474,10 +558,10 @@ public final class AssistantOnlineModels {
           token = this.tokenStore.getToken(library.getId());
         }
         if (token == null) {
-          throw new IOException("the downloads of " + library.getId() + " need the API token of the account of the user, "
-              + "who finds it at https://sketchfab.com/settings/password : give it once as \"token\", or with "
-              + "{\"action\":\"set_model_token\",\"library\":\"" + library.getId() + "\",\"token\":\"...\"}. It's kept in the "
-              + "folder of the preferences of Sweet Home 3D and sent to " + library.getHost() + " only");
+          throw new IOException("the downloads of " + library.getId() + " need the API token of the account of the user, and "
+              + "none is set. The user types it themselves in Sweet Home 3D, under " + TOKEN_DIALOG + ": they find it at "
+              + library.getTokenPage() + " . Don't ask them to paste it in the conversation. It's kept in the file "
+              + TOKEN_FILE + " of the folder of the preferences of Sweet Home 3D and sent to " + library.getHost() + " only");
         }
       }
       checkWebAccess("import_model", "the id of the model" + (token != null ? " and the token of the user" : "")
@@ -854,7 +938,7 @@ public final class AssistantOnlineModels {
    * that its owner only can read.
    */
   private static final class FileTokenStore implements TokenStore {
-    private static final String FILE_NAME = "model-library-tokens.properties";
+    private static final String FILE_NAME = TOKEN_FILE;
 
     private File getFile() throws IOException {
       return new File(OperatingSystem.getDefaultApplicationFolder(), FILE_NAME);
@@ -954,6 +1038,19 @@ public final class AssistantOnlineModels {
 
     public boolean isTokenRequired() {
       return true;
+    }
+
+    public String getTokenPage() {
+      return "https://sketchfab.com/settings/password";
+    }
+
+    public String getAccount(String token, Fetcher fetcher) throws IOException {
+      Map<String, Object> account = map(parse(fetcher.fetch(API + "me", "Token " + token, MAX_ANSWER_LENGTH)));
+      String name = string(account.get("username")) != null ? string(account.get("username")) : string(account.get("displayName"));
+      if (name == null) {
+        throw new IOException("Sketchfab didn't tell whose account this token is");
+      }
+      return name;
     }
 
     public List<Model> search(String query, Set<String> licenses, int maxTriangles, int count, Fetcher fetcher) throws IOException {
@@ -1074,6 +1171,14 @@ public final class AssistantOnlineModels {
 
     public boolean isTokenRequired() {
       return false;
+    }
+
+    public String getTokenPage() {
+      return null;
+    }
+
+    public String getAccount(String token, Fetcher fetcher) throws IOException {
+      throw new IOException("Poly Haven needs no account");
     }
 
     private Map<String, Object> getAssets(Fetcher fetcher) throws IOException {

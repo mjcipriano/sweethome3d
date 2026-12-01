@@ -2128,8 +2128,11 @@ public class HomeMCPHandler {
           arguments.get("search") != null ? arguments.get("search").toString() : null,
           arguments.get("style") != null ? arguments.get("style").toString() : null), false);
     } else if ("get_capabilities".equals(name)) {
+      String tokens = this.commandExecutor.getOnlineModels().describeTokens();
       return toolResult((this.serverVersion.length() > 0 ? "MCP server version " + this.serverVersion + ". " : "")
-          + AssistantHelp.getCapabilities(), false);
+          + AssistantHelp.getCapabilities()
+          + (tokens.length() > 0 ? "\nTokens of the libraries of 3D models (given by the user under "
+              + AssistantOnlineModels.TOKEN_DIALOG + ", never shown): " + tokens : ""), false);
     } else if ("get_3d_info".equals(name)) {
       if (bool(arguments, "navigation_log", false)) {
         String log = this.imageProvider != null
@@ -5289,6 +5292,13 @@ public class HomeMCPHandler {
    * Returns the piece of the catalog that its catalog id, or its name with its rank among the pieces of
    * that name, designates, or <code>null</code>.
    */
+  /**
+   * Returns the libraries of 3D models of the web, for the dialog where the user gives their tokens.
+   */
+  public AssistantOnlineModels getOnlineModels() {
+    return this.commandExecutor.getOnlineModels();
+  }
+
   public com.eteks.sweethome3d.model.CatalogPieceOfFurniture findCatalogPieceByHandle(String handle) {
     return this.commandExecutor.findCatalogPieceByHandle(handle);
   }

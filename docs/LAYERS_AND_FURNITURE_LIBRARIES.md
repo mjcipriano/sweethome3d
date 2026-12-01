@@ -279,22 +279,30 @@ archive 400 MB once extracted. For Poly Haven, `"resolution":"1k|2k|4k"`
 chooses the size of the images (1k by default), and only the data of the model
 and the images of its colors are downloaded.
 
-**The Sketchfab token.** Sketchfab gives its files to signed-in accounts only.
-The user copies the API token of their account from
-<https://sketchfab.com/settings/password> and gives it once, as `"token"` in
-`import_model` or with:
+**The Sketchfab token.** Sketchfab gives its files to signed-in accounts only,
+with the API token of the account. The user types it in the application, not
+in a conversation: an assistant isn't meant to handle the keys of a user.
 
-```json
-{"action":"set_model_token","library":"sketchfab","token":"..."}
-```
+1. **Tools > Claude MCP server... > Model libraries...** opens a dialog with a
+   masked field for the token of each library that asks for an account.
+2. The link under the field opens <https://sketchfab.com/settings/password>,
+   where the token is found.
+3. **Test** asks `https://api.sketchfab.com/v3/me` with the token typed (or
+   with the one kept) and shows the name of the account, or why it is refused.
+4. **Save** keeps it, **Forget** removes it.
 
 - It is kept in `model-library-tokens.properties`, in the folder of the
-  preferences of Sweet Home 3D, readable by its owner only. It isn't in the
-  home, in its versions, nor in any answer.
+  preferences of Sweet Home 3D, readable by its owner only, as one line
+  `sketchfab=<token>`: a user may also write that file by hand. It isn't in
+  the home, in its versions, nor in any answer.
 - It is sent to `api.sketchfab.com` only, with the request for the links of a
   download. The file itself comes from an address signed for that download,
   asked without the token.
-- `{"action":"set_model_token","library":"sketchfab","remove":true}` forgets it.
+- No tool gives it back. `get_capabilities` tells `sketchfab_token: set` or
+  `not set`, and `import_model` without a token says where the user sets it.
+- `set_model_token` (and `"token"` in `import_model`) still keep a token, for
+  scripts; `{"action":"set_model_token","library":"sketchfab","remove":true}`
+  forgets it.
 - A token typed in a conversation stays in that conversation: the user can
   renew it on the same page of Sketchfab afterwards.
 

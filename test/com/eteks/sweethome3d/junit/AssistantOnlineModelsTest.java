@@ -24,6 +24,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import java.awt.Color;
 import java.awt.Graphics2D;
@@ -496,6 +497,69 @@ public class AssistantOnlineModelsTest {
    * A model of Sketchfab is downloaded with the token of the user, which goes to the service
    * of Sketchfab only and appears nowhere else.
    */
+  /**
+   * The user gives the token of a library in the application: it's tested, kept and forgotten there,
+   * and what the assistant reads only tells whether it is set.
+   */
+  @Test
+  public void testTokenGivenByTheUser() throws Exception {
+    AssistantOnlineModels models = this.executor.getOnlineModels();
+    assertEquals(1, models.getTokenLibraries().size());
+    assertEquals("sketchfab", models.getTokenLibraries().get(0) [0]);
+    assertEquals("api.sketchfab.com", models.getTokenLibraries().get(0) [1]);
+    assertEquals("https://sketchfab.com/settings/password", models.getTokenLibraries().get(0) [2]);
+    assertFalse(models.isTokenSet("sketchfab"));
+    assertEquals("sketchfab_token: not set", models.describeTokens());
+    // Nothing to test yet, and nothing asked
+    try {
+      models.testToken("sketchfab", null);
+      fail("No token is kept");
+    } catch (IOException ex) {
+      assertTrue(ex.getMessage(), ex.getMessage().contains("no token is kept"));
+    }
+    assertTrue(this.fetcher.requests.isEmpty());
+    // A token typed is tested before it is kept: the library tells whose account it is
+    this.fetcher.answers.put("https://api.sketchfab.com/v3/me", "{\"username\":\"homeowner\",\"displayName\":\"Home Owner\"}".getBytes("UTF-8"));
+    assertEquals("homeowner", models.testToken("sketchfab", TOKEN));
+    assertEquals("https://api.sketchfab.com/v3/me", this.fetcher.requests.get(0));
+    assertEquals("Token " + TOKEN, this.fetcher.authorizations.get(0));
+    assertFalse(models.isTokenSet("sketchfab"));
+    models.setLibraryToken("sketchfab", " " + TOKEN + " ");
+    assertTrue(models.isTokenSet("sketchfab"));
+    assertEquals(TOKEN, this.tokens.get("sketchfab"));
+    assertEquals("sketchfab_token: set", models.describeTokens());
+    assertEquals("homeowner", models.testToken("sketchfab", null));
+    // A token that the library refuses
+    this.fetcher.answers.remove("https://api.sketchfab.com/v3/me");
+    try {
+      models.testToken("sketchfab", null);
+      fail("Refused");
+    } catch (IOException ex) {
+      assertFalse(ex.getMessage(), ex.getMessage().contains(TOKEN));
+    }
+    // What doesn't look like a token isn't kept, and a library without account takes none
+    try {
+      models.setLibraryToken("sketchfab", "a b");
+      fail("Not a token");
+    } catch (IOException ex) {
+      assertTrue(ex.getMessage(), ex.getMessage().contains("doesn't look like one"));
+    }
+    try {
+      models.setLibraryToken("polyhaven", TOKEN);
+      fail("No account");
+    } catch (IOException ex) {
+      assertTrue(ex.getMessage(), ex.getMessage().contains("needs a token"));
+    }
+    assertEquals(TOKEN, this.tokens.get("sketchfab"));
+    // The commands tell that a token is set, never the token
+    String help = run("{\"action\":\"help\",\"command\":\"import_model\"}");
+    assertTrue(help, help.contains("model-library-tokens.properties"));
+    assertFalse(help, help.contains(TOKEN));
+    models.setLibraryToken("sketchfab", "");
+    assertFalse(models.isTokenSet("sketchfab"));
+    assertTrue(this.tokens.isEmpty());
+  }
+
   @Test
   public void testImportFromSketchfab() throws Exception {
     String api = "https://api.sketchfab.com/v3/models/" + SKETCHFAB_UID;
@@ -517,6 +581,9 @@ public class AssistantOnlineModelsTest {
     // Without a token, nothing is asked and the answer tells where the user finds it
     String summary = run("{\"action\":\"import_model\",\"source\":\"sketchfab:" + SKETCHFAB_UID + "\"}");
     assertTrue(summary, summary.contains("https://sketchfab.com/settings/password"));
+    // The user types it in the application: the assistant doesn't ask for it
+    assertTrue(summary, summary.contains("under Tools > Claude MCP server... > Model libraries"));
+    assertTrue(summary, summary.contains("Don't ask them to paste it in the conversation"));
     assertTrue(this.fetcher.requests.isEmpty());
     assertTrue(run("{\"action\":\"import_model\",\"source\":\"sketchfab:" + SKETCHFAB_UID + "\",\"token\":\"a b\"}")
         .contains("doesn't look like one"));
