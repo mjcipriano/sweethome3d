@@ -1,5 +1,19 @@
 # Changelog
 
+## [7.44.0](https://github.com/mjcipriano/sweethome3d/compare/v7.43.0...v7.44.0) (2026-12-01)
+
+
+### Features
+
+* create_furniture builds smooth curved parts: sweep, lathe, torus, capsule, cushion, rounded edges ([af2438c](https://github.com/mjcipriano/sweethome3d/commit/af2438c3e604cecf3239693bded39901921f329c))
+* create_furniture builds smooth curved parts: sweep, lathe, torus, capsule, cushion, rounded edges ([2098b79](https://github.com/mjcipriano/sweethome3d/commit/2098b79490cfbb80d5d19df32674325839044b6d)), closes [#284](https://github.com/mjcipriano/sweethome3d/issues/284)
+
+
+### Bug Fixes
+
+* blinds close, curtains hang in folds and span windows, unknown keys of treatments are refused ([f3d2b21](https://github.com/mjcipriano/sweethome3d/commit/f3d2b212dd57e59ba60a88e6b88267b32c8851b3))
+* blinds close, curtains hang in folds and span windows, unknown keys of treatments are refused ([4105fa7](https://github.com/mjcipriano/sweethome3d/commit/4105fa76d498341e309ff38d026e619b7a3eab44)), closes [#283](https://github.com/mjcipriano/sweethome3d/issues/283)
+
 ## [7.43.0](https://github.com/mjcipriano/sweethome3d/compare/v7.42.1...v7.43.0) (2026-12-01)
 
 
