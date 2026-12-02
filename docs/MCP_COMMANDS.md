@@ -346,7 +346,7 @@ its end.
 | `pitch` | Slope in degrees |
 | `overhang` | How far it goes beyond the walls |
 | `type` | `hip`, `gable` (gables at the ends of each wing), `shed` (one slope rising from `low_side`) or `flat` |
-| `edges` | Instead of `type`, one item per edge, the first from point 1 to point 2: `{"type":"hip"}` is an eave with a slope rising from it, `{"type":"gable"}` a vertical end, `{"type":"abut"}` an end against the wall of a taller part of the building: no overhang and no gable wall there. An edge may have its own `pitch` and `overhang` |
+| `edges` | Instead of `type`, one item per edge, the first from point 1 to point 2: `{"type":"hip"}` is an eave with a slope rising from it, `{"type":"gable"}` a vertical end, `{"type":"abut"}` an end against the wall of a taller part of the building: no overhang and no gable wall there. An edge may have its own `pitch`, `overhang` and `eave_height` (see "Eaves at different heights") |
 | `texture`, `texture_scale`, `texture_angle`, `color` | The covering |
 | `gable_color`, `fascia`, `fascia_color`, `underside_color`, `soffit`, `ridge_cap` | The finish |
 | `gutters`, `downspouts` | Gutters along the eaves, with their downspouts |
@@ -416,6 +416,33 @@ point 2 - and its `type`, `pitch` or `overhang`. Its dormers and their windows
 are kept. `"rebuild":true` alone builds the roof again as it is, with what
 this version repairs in its model. `"raise_walls":true` moves the top of the walls under the roof by as
 much as its eaves moved.
+
+### Eaves at different heights
+
+```json
+{"action":"modify_roof","roof":"F439","edge":{"index":1,"eave_height":170},"raise_walls":true}
+{"action":"fit_walls_to_roof","roof":"F439"}
+```
+
+An edge takes its own `eave_height`: the height of the top of the wall under
+it, above the floor of the level of the roof, as the `eave_height` of the
+roof. It is for a roof that sits on two-story walls and comes down to a knee
+wall on one side.
+
+- The slope of that edge rises from its own height. Where it meets the other
+  slopes, the hips, the valleys and the ridge move: the ridge goes away from
+  the lower eave and comes down, unless other slopes set the top.
+- `"keep_top":true` makes the slope of that edge steeper (or flatter) instead,
+  so the top of the roof stays where it was. The answer gives the new pitch.
+- Beside a lower eave, the roof comes down along the walls of the next edges:
+  their top isn't level there. `"raise_walls":true` moves the walls under the
+  edge to its new height, and `fit_walls_to_roof` cuts the walls beside it
+  along the slope.
+- `"eave_height":false` in the edge gives it the height of the roof again. A
+  new `eave_height` of the roof moves the edges that have their own by as much.
+- `headroom` and `modify_room` with `"ceiling":"follow_roof"` read the roof as
+  it is: the low part under the slope, then the flat ceiling.
+- `convert_roof` first, for a roof built by `auto_roof`.
 
 ### A roof that stops at a taller wall, and its gutters
 

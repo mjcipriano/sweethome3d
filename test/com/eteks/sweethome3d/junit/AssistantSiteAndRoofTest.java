@@ -306,6 +306,78 @@ public class AssistantSiteAndRoofTest {
     assertTrue(summary, summary.contains("give what changes"));
   }
 
+  @Test
+  public void testEavesAtDifferentHeights() {
+    // A hip roof over walls of two stories, which comes down to a knee wall on its north side
+    run("{\"action\":\"add_rectangular_room\",\"name\":\"Upstairs\",\"x\":0,\"y\":0,\"width\":846,\"depth\":1016,\"thickness\":15,\"height\":262},"
+        + "{\"action\":\"add_roof\",\"points\":[[0,0],[846,0],[846,1016],[0,1016]],\"type\":\"hip\",\"pitch\":26,\"eave_height\":262,"
+        + "\"overhang\":40,\"soffit\":true}");
+    HomePieceOfFurniture roof = getPiece("Roof");
+    String roofId = HomeItemIds.getId(roof);
+    String summary = run("{\"action\":\"modify_roof\",\"roof\":\"" + roofId + "\",\"rebuild\":true}");
+    double top = number(summary, "top at ");
+    float elevation = roof.getElevation();
+    summary = run("{\"action\":\"modify_roof\",\"roof\":\"" + roofId + "\",\"edge\":{\"index\":1,\"eave_height\":170},\"raise_walls\":true}");
+    assertTrue(summary, summary.contains("eaves at 262 cm (the edge 1 at 170 cm)"));
+    assertTrue(summary, summary.contains("1 wall under the eaves that moved was moved by as much"));
+    // The north wall alone came down with its eave
+    int lowered = 0;
+    for (Wall wall : this.home.getWalls()) {
+      if (Math.abs(wall.getYStart()) < 20 && Math.abs(wall.getYEnd()) < 20) {
+        assertEquals(170, wall.getHeight(), 0.01f);
+        lowered++;
+      } else {
+        assertEquals(262, wall.getHeight(), 0.01f);
+      }
+    }
+    assertEquals(1, lowered);
+    // The roof starts 92 cm lower, and its ridge of 170 cm is cut by the slope that rises from the lower eave
+    assertEquals(elevation - 92, roof.getElevation(), 1f);
+    assertTrue(summary, number(summary, "top at ") < top - 2 && number(summary, "top at ") > top - 10);
+    summary = run("{\"action\":\"describe_item\",\"id\":\"" + roofId + "\"}");
+    assertTrue(summary, summary.contains("1 hip 26 deg eave at 170 cm, 2 hip 26 deg,"));
+    // Under the slope, the ceiling comes down to the knee wall
+    summary = run("{\"action\":\"headroom\",\"room\":\"" + HomeItemIds.getId(this.home.getRooms().get(0)) + "\"}");
+    assertEquals(summary, 170 + 8 * Math.tan(Math.toRadians(26)), number(summary, "headroom from "), 5);
+    // The walls beside it are cut along the slope near their north end
+    summary = run("{\"action\":\"fit_walls_to_roof\",\"roof\":\"" + roofId + "\"}");
+    assertTrue(summary, summary.contains("2 walls were cut where the slope changes"));
+    summary = run("{\"action\":\"check_home\"}");
+    assertFalse(summary, summary.contains("wall_above_roof"));
+    assertFalse(summary, summary.contains("roof_end_open"));
+
+    // The eave that has its own height moves with the others
+    summary = run("{\"action\":\"modify_roof\",\"roof\":\"" + roofId + "\",\"eave_height\":300}");
+    assertTrue(summary, summary.contains("eaves at 300 cm (the edge 1 at 208 cm)"));
+    // And gets the height of the others again
+    summary = run("{\"action\":\"modify_roof\",\"roof\":\"" + roofId + "\",\"edge\":{\"index\":1,\"eave_height\":false}}");
+    assertTrue(summary, summary.contains("eaves at 300 cm and top at"));
+    assertEquals(top + 38, number(summary, "top at "), 0.5);
+    summary = run("{\"action\":\"modify_roof\",\"roof\":\"" + roofId + "\",\"edge\":{\"index\":1,\"eave_height\":\"low\"}}");
+    assertTrue(summary, summary.contains("is the height in cm of the top of the wall under it"));
+  }
+
+  @Test
+  public void testTopIsKeptOverALowerEave() {
+    HomePieceOfFurniture roof = addHouse();
+    String roofId = HomeItemIds.getId(roof);
+    String summary = run("{\"action\":\"modify_roof\",\"roof\":\"" + roofId + "\",\"rebuild\":true}");
+    double top = number(summary, "top at ");
+    // The north eave 50 cm lower: the ridge moves away from it and comes down by half of that
+    summary = run("{\"action\":\"modify_roof\",\"roof\":\"" + roofId + "\",\"edge\":{\"index\":1,\"eave_height\":70}}");
+    assertEquals(summary, top - 25, number(summary, "top at "), 0.5);
+    assertTrue(summary, summary.contains("the walls under the eaves that moved didn't"));
+    this.homeController.undo();
+    // Or its slope gets steeper and the top stays
+    summary = run("{\"action\":\"modify_roof\",\"roof\":\"" + roofId + "\",\"edge\":{\"index\":1,\"eave_height\":70},\"keep_top\":true}");
+    assertEquals(summary, top, number(summary, "top at "), 0.5);
+    assertTrue(summary, summary.contains("the pitch of the edge 1 became "));
+    double pitch = number(summary, "the pitch of the edge 1 became ");
+    assertTrue(summary, pitch > 40.5 && pitch < 50);
+    summary = run("{\"action\":\"modify_roof\",\"roof\":\"" + roofId + "\",\"pitch\":30,\"keep_top\":true}");
+    assertTrue(summary, summary.contains("\"keep_top\" goes with"));
+  }
+
   private static double number(String text, String before) {
     int start = text.indexOf(before) + before.length();
     int end = start;

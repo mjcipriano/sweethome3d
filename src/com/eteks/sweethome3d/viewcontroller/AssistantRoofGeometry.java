@@ -59,6 +59,8 @@ final class AssistantRoofGeometry {
     private final double []   slopes;
     private final double []   overhangs;
     private final double      base;
+    /** The height of the top of the roof above each side, or <code>null</code> if it's <code>base</code> for all of them. */
+    private double []         bases;
     private final double      thickness;
     private final boolean     dormer;
     private double [][]       footprint;
@@ -76,6 +78,15 @@ final class AssistantRoofGeometry {
      */
     Part(double [][] polygon, int [] types, double [] slopes, double [] overhangs,
          double base, double thickness, boolean dormer) {
+      this(polygon, types, slopes, overhangs, base, null, thickness, dormer);
+    }
+
+    /**
+     * @param bases the height of the top of the roof above each side it rises from, where the eaves
+     *              aren't all at the same height, or <code>null</code>
+     */
+    Part(double [][] polygon, int [] types, double [] slopes, double [] overhangs,
+         double base, double [] bases, double thickness, boolean dormer) {
       if (getSignedArea(polygon) < 0) {
         // Turned so the inside is at the left of each side
         int count = polygon.length;
@@ -83,6 +94,7 @@ final class AssistantRoofGeometry {
         int [] reversedTypes = new int [count];
         double [] reversedSlopes = new double [count];
         double [] reversedOverhangs = new double [count];
+        double [] reversedBases = bases != null ? new double [count] : null;
         for (int i = 0; i < count; i++) {
           reversed [i] = polygon [count - 1 - i];
           // The side starting at the point i was the one ending at it
@@ -90,7 +102,11 @@ final class AssistantRoofGeometry {
           reversedTypes [i] = types [side];
           reversedSlopes [i] = slopes [side];
           reversedOverhangs [i] = overhangs [side];
+          if (bases != null) {
+            reversedBases [i] = bases [side];
+          }
         }
+        bases = reversedBases;
         polygon = reversed;
         types = reversedTypes;
         slopes = reversedSlopes;
@@ -101,6 +117,7 @@ final class AssistantRoofGeometry {
       this.slopes = slopes;
       this.overhangs = overhangs;
       this.base = base;
+      this.bases = bases;
       this.thickness = thickness;
       this.dormer = dormer;
       compute();
@@ -129,7 +146,7 @@ final class AssistantRoofGeometry {
         if (this.types [i] == HIP && this.slopes [i] > 0) {
           double slope = this.slopes [i];
           this.planes [i] = new double [] {
-              this.base - slope * (normals [i][0] * point [0] + normals [i][1] * point [1]),
+              (this.bases != null ? this.bases [i] : this.base) - slope * (normals [i][0] * point [0] + normals [i][1] * point [1]),
               slope * normals [i][0], slope * normals [i][1]};
           sloped = true;
         }
