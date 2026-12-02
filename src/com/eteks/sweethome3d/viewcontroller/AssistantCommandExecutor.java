@@ -2783,13 +2783,18 @@ public class AssistantCommandExecutor {
   /**
    * Returns the piece of the furniture catalog that a handle designates, or <code>null</code>: its
    * catalog id, or the name shared by several pieces followed by the rank of the piece among them
-   * between parentheses, as <code>Bookcase (3)</code>.
+   * between parentheses, as <code>Bookcase (3)</code>. The form a search prints, the name followed by
+   * the handle between brackets as <code>"Bookcase" ["eTeks#bookcase"]</code>, is accepted too.
    */
   public CatalogPieceOfFurniture findCatalogPieceByHandle(String handle) {
     if (handle == null || this.preferences.getFurnitureCatalog() == null) {
       return null;
     }
     String text = handle.trim();
+    java.util.regex.Matcher printed = java.util.regex.Pattern.compile("^.*\\[\\s*\"?([^\\[\\]\"]+)\"?\\s*\\]$").matcher(text);
+    if (printed.matches()) {
+      text = printed.group(1).trim();
+    }
     String rankedName = null;
     int rank = 0;
     java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("^(.+?)\\s*\\((\\d+)\\)$").matcher(text);

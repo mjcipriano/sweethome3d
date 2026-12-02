@@ -151,6 +151,11 @@ public class AssistantCatalogSearchTest {
     assertSame(this.bookcases.get(1), this.executor.findCatalogPiece("test#zzShelves1", false));
     assertSame(this.bookcases.get(0), this.executor.findCatalogPiece("TEST#zzshelves0", false));
     assertSame(this.bookcases.get(2), this.executor.findCatalogPiece(rankedHandle, false));
+    // The whole form the search prints
+    assertSame(this.bookcases.get(1), this.executor.findCatalogPiece("\"Zz shelves\" [\"test#zzShelves1\"]", false));
+    assertSame(this.bookcases.get(0), this.executor.findCatalogPieceByHandle("Zz shelves [test#zzShelves0]"));
+    assertSame(this.bookcases.get(2), this.executor.findCatalogPieceByHandle("Zz shelves [\"" + rankedHandle + "\"]"));
+    assertNull(this.executor.findCatalogPieceByHandle("Zz shelves [\"test#none\"]"));
     assertNull(this.executor.findCatalogPieceByHandle("Zz shelves (7)"));
     assertNull(this.executor.findCatalogPieceByHandle("Zz hamper (1)"));
     // A piece alone with its name needs nothing more
