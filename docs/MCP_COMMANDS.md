@@ -1139,7 +1139,10 @@ Curved shapes:
     with sharp edges.
   - `"segments"` (32) is the count of faces around, `"sweep_angle"` builds a
     part of a turn, and `"caps":"none"` leaves open the ends that aren't on the
-    axis. A profile that goes up outside and comes back down inside makes a
+    axis. An open lathe, as an open sweep, is drawn on both its sides: a bowl
+    seen from above, a shade seen from below and a tube seen from its end show
+    their inside. `"double_sided":true` does the same for any part, and
+    `false` keeps the outside only. A profile that goes up outside and comes back down inside makes a
     bowl or a shade with a thickness.
 - **Rounded edges.** `"radius"` on a `box` rounds all its edges, and on a
   `prism` the corners of its outline in the plan.
@@ -1187,7 +1190,7 @@ it again: `set` (with an `index`, 1 = the first part), `add`, `remove`, or
 
 | Command | What it does |
 | --- | --- |
-| `add_picture` | Furniture showing an `image`: `"mode":"panel"` (a painting, a poster, a screen), `"box"` or `"floor"` (a rug). Missing sizes follow the proportions of the image |
+| `add_picture` | Furniture showing an `image`: `"mode":"panel"` (a painting, a poster, a screen), `"box"` or `"floor"` (a rug). Missing sizes follow the proportions of the image. `"mode":"decal"` is the picture alone, 0.1 cm thick, without a box and seen from both sides: the transparent parts of a PNG show the wall behind it, as for a vinyl decal or lettering (put it 0.2 cm in front of the wall); `"floor_decal"` lies flat. The other modes show the color of their box where the picture is transparent |
 | `import_furniture` | A 3D model file (GLB, glTF, OBJ, DAE, 3DS, KMZ, ZIP) as a new piece: `path`, `name`, `width` or `height`, or `length` (the longest side), `front`, `target_triangles`, `triangle_budget`, `keep_helpers`, `materials` (`{"name":"#RRGGBB"}`), `source`, `author`, `license`. Without `elevation` the piece stands on the floor or the ground under it. See [Importing 3D models](LAYERS_AND_FURNITURE_LIBRARIES.md) |
 | `find_model` | Searches Sketchfab and Poly Haven for models that can be downloaded: `query`, `library` (`sketchfab`, `polyhaven`, `all`), `license` (`cc0`, `by`, `by-sa`... or a list), `max_triangles`, `count`. Each line gives the `source` to import, the author, the license and what it requires, the triangles and the size of the download. Needs web services allowed by the user |
 | `import_model` | Downloads and imports a model: `"source":"sketchfab:<uid>"`, `"polyhaven:<id>"` or the https address of a `.glb`, `.gltf`, `.obj` or `.zip` file, with the options of `import_furniture`. Its page, author and license are kept with the piece. Poly Haven: `resolution` (`1k`, `2k`, `4k`). Files of 150 MB at most |

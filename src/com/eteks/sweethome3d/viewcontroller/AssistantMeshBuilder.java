@@ -406,6 +406,47 @@ final class AssistantMeshBuilder {
     this.faces.add(new Face(indices, material, false));
   }
 
+  /**
+   * Adds again the faces added from <code>firstFace</code>, seen from their other side, on vertices of
+   * their own copied from <code>firstVertex</code>: an open surface is then seen from both its sides,
+   * each one lit from where it is seen.
+   */
+  void addBackFaces(int firstVertex, int firstFace) {
+    int vertexCount = this.vertices.size();
+    int faceCount = this.faces.size();
+    for (int i = firstVertex; i < vertexCount; i++) {
+      this.vertices.add(this.vertices.get(i).clone());
+    }
+    for (int i = firstFace; i < faceCount; i++) {
+      Face face = this.faces.get(i);
+      int count = face.indices.length;
+      int [] indices = new int [count];
+      for (int j = 0; j < count; j++) {
+        int index = face.indices [count - 1 - j];
+        indices [j] = index >= firstVertex ? index + vertexCount - firstVertex : index;
+      }
+      Face back = new Face(indices, face.material, face.smooth);
+      if (face.textureCoordinates != null) {
+        back.textureCoordinates = new float [count][];
+        for (int j = 0; j < count; j++) {
+          back.textureCoordinates [j] = face.textureCoordinates [count - 1 - j];
+        }
+      }
+      if (face.normal != null) {
+        back.normal = new float [] {-face.normal [0], -face.normal [1], -face.normal [2]};
+      }
+      if (face.surface != null) {
+        back.surface = new float [count][];
+        for (int j = 0; j < count; j++) {
+          back.surface [j] = face.surface [count - 1 - j];
+        }
+        back.surfacePeriodX = face.surfacePeriodX;
+        back.surfacePeriodY = face.surfacePeriodY;
+      }
+      this.faces.add(back);
+    }
+  }
+
   static void reverse(int [] indices) {
     for (int i = 0; i < indices.length / 2; i++) {
       int swapped = indices [i];

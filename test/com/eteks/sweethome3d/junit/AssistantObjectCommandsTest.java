@@ -136,6 +136,62 @@ public class AssistantObjectCommandsTest {
     return entries;
   }
 
+  /**
+   * Returns the count of faces in the OBJ file of a model.
+   */
+  private static int getFaceCount(Content content) throws IOException {
+    String url = ((URLContent)content).getURL().toString();
+    InputStream in = new java.net.URL(url.substring("jar:".length(), url.indexOf("!/"))).openStream();
+    ZipInputStream zip = new ZipInputStream(in);
+    int count = 0;
+    for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
+      if (entry.getName().endsWith(".obj")) {
+        java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(zip, "ISO-8859-1"));
+        for (String line; (line = reader.readLine()) != null; ) {
+          if (line.startsWith("f ")) {
+            count++;
+          }
+        }
+        break;
+      }
+    }
+    zip.close();
+    return count;
+  }
+
+  @Test
+  public void testOpenSurfacesAreSeenFromBothSidesAndDecalsHaveNoBox() throws Exception {
+    // A bowl of 5 rings of 12 faces: an open lathe is drawn inside and outside
+    String bowl = "{\"shape\":\"lathe\",\"profile\":[[5,0],[10,2],[15,6],[18,11],[20,16]],\"smooth\":false,\"segments\":12,\"color\":\"#E6DCC6\"";
+    run("{\"action\":\"create_furniture\",\"name\":\"Zz bowl\",\"x\":0,\"y\":0,\"parts\":[" + bowl + ",\"caps\":\"none\"}]}");
+    run("{\"action\":\"create_furniture\",\"name\":\"Zz outside\",\"x\":100,\"y\":0,\"parts\":[" + bowl
+        + ",\"caps\":\"none\",\"double_sided\":false}]}");
+    run("{\"action\":\"create_furniture\",\"name\":\"Zz closed\",\"x\":200,\"y\":0,\"parts\":[" + bowl + "}]}");
+    int outside = getFaceCount(this.home.getFurniture().get(1).getModel());
+    assertEquals(4 * 12, outside);
+    assertEquals(2 * outside, getFaceCount(this.home.getFurniture().get(0).getModel()));
+    // Closed by its caps: its outside only
+    assertEquals(outside + 2 * 12, getFaceCount(this.home.getFurniture().get(2).getModel()));
+    // The same size either way
+    assertEquals(this.home.getFurniture().get(1).getWidth(), this.home.getFurniture().get(0).getWidth(), 0.01f);
+    // Any part on both its sides
+    run("{\"action\":\"create_furniture\",\"name\":\"Zz sheet\",\"x\":300,\"y\":0,\"parts\":[{\"shape\":\"box\",\"width\":40,\"depth\":40,"
+        + "\"height\":1,\"double_sided\":true}]}");
+    assertEquals(12, getFaceCount(this.home.getFurniture().get(3).getModel()));
+
+    // A decal is its picture alone, seen from both sides
+    File picture = createImage("Zz word.png", 300, 100);
+    String summary = run("{\"action\":\"add_picture\",\"image\":" + json(picture) + ",\"mode\":\"decal\",\"x\":0,\"y\":200,\"width\":90}");
+    assertTrue(summary, summary.contains("showing the picture alone, without a box behind it"));
+    assertTrue(summary, summary.contains("90 x 0.1 x 30 cm"));
+    HomePieceOfFurniture decal = this.home.getFurniture().get(4);
+    assertEquals(0.1f, decal.getDepth(), 0.001f);
+    assertEquals(2, getFaceCount(decal.getModel()));
+    // A panel has its box, and its picture in front of it
+    run("{\"action\":\"add_picture\",\"image\":" + json(picture) + ",\"x\":0,\"y\":300,\"width\":90}");
+    assertEquals(7, getFaceCount(this.home.getFurniture().get(5).getModel()));
+  }
+
   @Test
   public void testStairsShapesAndRails() throws Exception {
     run("{\"action\":\"add_level\",\"name\":\"First floor\",\"elevation\":280},{\"action\":\"select_level\",\"index\":1}");
