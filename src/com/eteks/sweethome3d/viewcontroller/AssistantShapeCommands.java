@@ -68,6 +68,8 @@ class AssistantShapeCommands {
   static final String ROOM_CEILING_PROPERTY = "assistantRoomCeiling";
   /** Property of the piece that is the ceiling of a room: the id of the room. */
   static final String ROOM_CEILING_PIECE_PROPERTY = "assistantRoomCeilingOf";
+  /** Property of a room whose ceiling has slopes of its own, without a roof: <code>north:170:26;...</code>. */
+  static final String ROOM_CEILING_SLOPES_PROPERTY = "assistantRoomCeilingSlopes";
   /** Property of the ground storing its points, in JSON. */
   /** The ceiling that follows a roof is this far under it, in cm. */
   private static final float CEILING_GAP = 1;
@@ -3341,7 +3343,7 @@ class AssistantShapeCommands {
     int count = 0;
     for (Room room : this.home.getRooms()) {
       String ceiling = room.getProperty(ROOM_CEILING_PROPERTY);
-      if (ceiling != null) {
+      if (ceiling != null && room.getProperty(ROOM_CEILING_SLOPES_PROPERTY) == null) {
         try {
           setRoomCeiling(room, "follow_roof", HomeRoofs.getFlatCeilingHeight(room));
           count++;
@@ -3380,8 +3382,10 @@ class AssistantShapeCommands {
       if (oldCeiling != null) {
         this.homeController.getPlanController().deleteItems(Collections.singletonList(oldCeiling));
       }
+      boolean slopes = room.getProperty(ROOM_CEILING_SLOPES_PROPERTY) != null;
       room.setProperty(ROOM_CEILING_PROPERTY, null);
-      return "its ceiling no longer follows the roof";
+      room.setProperty(ROOM_CEILING_SLOPES_PROPERTY, null);
+      return slopes ? "its ceiling has no slope any more" : "its ceiling no longer follows the roof";
     } else if (!normalizedMode.equals("follow_roof") && !normalizedMode.equals("roof") && !normalizedMode.equals("sloped")) {
       throw new IOException("\"ceiling\" is follow_roof or flat");
     }
@@ -3512,6 +3516,7 @@ class AssistantShapeCommands {
       add(ceiling);
     }
     room.setProperty(ROOM_CEILING_PROPERTY, Double.isNaN(flatHeight) ? "follow_roof" : "follow_roof:" + format(flatHeight));
+    room.setProperty(ROOM_CEILING_SLOPES_PROPERTY, null);
     double roomSurface = Math.abs(AssistantRoofGeometry.getSignedArea(AssistantRoofGeometry.toDoubles(room.getPoints())));
     return "the piece " + this.executor.getId(ceiling) + " \"" + ceiling.getName() + "\" is its ceiling under the roof: "
         + format(slopedArea / 10000) + " m2 under the slopes"
@@ -3520,6 +3525,111 @@ class AssistantShapeCommands {
             + "walls of the room that stop under it" : "")
         + (roomSurface - slopedArea - flatArea > 100
             ? "; " + format((roomSurface - slopedArea - flatArea) / 10000) + " m2 of the room have no roof above them" : "");
+  }
+
+  /**
+   * Gives a room a ceiling with slopes of its own, for a room under a roof that isn't modeled: each slope
+   * rises from a side of the room, and the ceiling is flat where they are higher than <code>flatHeight</code>.
+   * The flat ceiling the room has at the height of the level must be hidden.
+   * @param slopes the text returned by {@link HomeRoofs#getCeilingSlopesText}
+   * @param flatHeight the height of the flat part, or NaN for the one the ceiling of the room had
+   * @return a description of the ceiling
+   */
+  String setRoomCeilingSlopes(Room room, String slopes, double flatHeight) throws IOException {
+    if (Double.isNaN(flatHeight)) {
+      flatHeight = room.getProperty(ROOM_CEILING_SLOPES_PROPERTY) != null ? HomeRoofs.getFlatCeilingHeight(room) : Double.NaN;
+      if (Double.isNaN(flatHeight)) {
+        flatHeight = AssistantCeilingCommands.getCeilingHeight(room);
+      }
+      if (Double.isNaN(flatHeight)) {
+        flatHeight = HomeDefects.getLevelHeight(this.home, room.getLevel());
+      }
+    } else if (!(flatHeight >= 50 && flatHeight <= 2000)) {
+      throw new IOException("\"flat_ceiling_at\" is the height of the flat part of the ceiling above the floor, from 50 to 2000 cm");
+    }
+    String oldSlopes = room.getProperty(ROOM_CEILING_SLOPES_PROPERTY);
+    room.setProperty(ROOM_CEILING_SLOPES_PROPERTY, slopes);
+    double [][] planes = HomeRoofs.getCeilingSlopes(room);
+    room.setProperty(ROOM_CEILING_SLOPES_PROPERTY, oldSlopes);
+    if (planes == null) {
+      throw new IOException("the slopes can't be built on this room");
+    }
+    for (double [] plane : planes) {
+      if (plane [3] >= flatHeight - 0.5) {
+        throw new IOException("the slope starts at " + format(plane [3]) + " cm, not under the flat part of the ceiling at "
+            + format(flatHeight) + " cm: give a lower \"from\", or the height of the flat part with \"flat_ceiling_at\"");
+      }
+    }
+    Area roomArea = AssistantMeshBuilder.getArea(room.getPoints());
+    AssistantMeshBuilder mesh = new AssistantMeshBuilder();
+    HomeTexture texture = room.getCeilingTexture();
+    int color = room.getCeilingColor() != null ? room.getCeilingColor() : 0xFAFAF7;
+    AssistantMeshBuilder.Material material = texture != null
+        ? mesh.getMaterial(texture, texture.getScale(), texture.getAngle(), texture.getXOffset(), texture.getYOffset(), color)
+        : mesh.getMaterial(color);
+    // The slopes then the flat part: the ceiling is the lowest of them
+    double [][] surfaces = new double [planes.length + 1][];
+    System.arraycopy(planes, 0, surfaces, 0, planes.length);
+    surfaces [planes.length] = new double [] {flatHeight, 0, 0};
+    double [] areas = new double [surfaces.length];
+    for (float [][] trapezoid : AssistantMeshBuilder.getTrapezoids(roomArea)) {
+      double [][] polygon = AssistantRoofGeometry.toDoubles(trapezoid);
+      if (AssistantRoofGeometry.getSignedArea(polygon) < 0) {
+        polygon = AssistantRoofGeometry.reverse(polygon);
+      }
+      for (int i = 0; i < surfaces.length; i++) {
+        double [][] part = polygon;
+        for (int j = 0; j < surfaces.length && part.length >= 3; j++) {
+          if (j != i) {
+            part = AssistantRoofGeometry.clipLower(part, surfaces [i], surfaces [j], i < j);
+          }
+        }
+        if (part.length >= 3) {
+          areas [i] += Math.abs(AssistantRoofGeometry.getSignedArea(part));
+          addCeiling(mesh, part, surfaces [i], material);
+        }
+      }
+    }
+    double slopedArea = 0;
+    for (int i = 0; i < planes.length; i++) {
+      slopedArea += areas [i];
+    }
+    if (slopedArea < 1) {
+      throw new IOException("the slopes cover nothing of this room");
+    }
+    HomePieceOfFurniture oldCeiling = getRoomCeiling(room);
+    HomePieceOfFurniture ceiling;
+    AssistantGeneratedModel model = mesh.store("ceiling");
+    if (oldCeiling != null) {
+      float [] bounds = model.getBounds();
+      Map<String, String> ceilingProperties = new LinkedHashMap<String, String>();
+      ceilingProperties.put(CEILING_BUILD_PROPERTY, ROOF_BUILD);
+      replaceModel(oldCeiling, model, (bounds [0] + bounds [3]) / 2, (bounds [2] + bounds [5]) / 2, bounds [1], ceilingProperties);
+      ceiling = oldCeiling;
+    } else {
+      ceiling = createPiece((room.getName() != null ? room.getName() : "Room") + " ceiling", model, room.getLevel(), false, "ceiling");
+      ceiling.setProperty(ROOM_CEILING_PIECE_PROPERTY, room.getId());
+      ceiling.setProperty(CEILING_BUILD_PROPERTY, ROOF_BUILD);
+      add(ceiling);
+    }
+    room.setProperty(ROOM_CEILING_PROPERTY, "slopes:" + format(flatHeight));
+    room.setProperty(ROOM_CEILING_SLOPES_PROPERTY, slopes);
+    StringBuilder text = new StringBuilder("the piece " + this.executor.getId(ceiling) + " \"" + ceiling.getName()
+        + "\" is its ceiling: ");
+    String [] sides = slopes.split(";");
+    for (int i = 0; i < planes.length; i++) {
+      String side = sides [i].substring(0, sides [i].indexOf(':'));
+      text.append(i > 0 ? ", " : "").append(format(areas [i] / 10000)).append(" m2 under the slope that rises from ")
+          .append(format(planes [i][3])).append(" cm along ")
+          .append(side.startsWith("edge") ? "the side " + side.substring(4) : "the " + side + " side").append(" at ")
+          .append(format(planes [i][4])).append(" degrees and reaches the flat part ")
+          .append(format(Math.round((flatHeight - planes [i][3]) / Math.tan(Math.toRadians(planes [i][4])) * 10) / 10.))
+          .append(" cm from it");
+    }
+    text.append(areas [planes.length] > 1
+        ? ", and " + format(areas [planes.length] / 10000) + " m2 flat at " + format(flatHeight) + " cm"
+        : ", with no flat part left at " + format(flatHeight) + " cm");
+    return text.toString();
   }
 
   /** A wall that stops more than this under a ceiling is a low wall built on purpose. */

@@ -418,6 +418,10 @@ public class HomeViewpoints {
       }
     }
     double roofCeiling = HomeRoofs.getCeilingElevation(roofs, x, y, floorElevation + 1);
+    if (room != null && HomeRoofs.getCeilingSlopes(room) != null) {
+      // A ceiling with slopes of its own
+      roofCeiling = floorElevation + HomeRoofs.getSlopedCeilingHeight(room, x, y);
+    }
     if (!Double.isNaN(roofCeiling) && !(ceiling <= roofCeiling)) {
       ceiling = roofCeiling;
     }

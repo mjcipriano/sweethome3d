@@ -574,6 +574,31 @@ command again after such a wall changes. `"ceiling":"flat"` gives back the flat 
 ceiling is a piece of the home named after the room; it is built again when
 the roof, its dormers or the room change, and isn't drawn in the plan.
 
+### Sloped ceilings without a roof
+
+```json
+{"action":"modify_room","id":"R18","ceiling_slopes":[{"side":"north","from":170,"pitch":26}]}
+{"action":"modify_room","id":"R18","ceiling_slopes":[{"edge":2,"from":120,"pitch":40},{"side":"south","from":120,"pitch":40}],"flat_ceiling_at":240}
+{"action":"modify_room","id":"R18","ceiling_slopes":false}
+```
+
+`"ceiling_slopes"` gives a room a sloped ceiling of its own, for a room
+under a roof or an attic that isn't modeled, as a room with a knee wall. Each
+slope rises from a side of the room: `side` is `north`, `south`, `east` or
+`west` (the side of the box around the room), or `edge` is the number of a
+side of the room, from 1 (the side 1 goes from its first point to its second
+one). `from` is the height in cm of the ceiling above the floor along that
+side, and `pitch` the angle of the slope in degrees. The ceiling is the
+lowest of the slopes and of its flat part, which is at the height of the
+ceiling the room had (its `ceiling_height`, otherwise the height of its
+level) or at `flat_ceiling_at`. The roofs above the room aren't read. The
+answer gives the area under each slope, how far from its side it reaches the
+flat part, and the headroom; `headroom` and the views from inside the room
+read these slopes. `"flat_ceiling_at"` alone moves the flat part,
+`"points"` builds the ceiling again on the new shape, and
+`"ceiling_slopes":false` (or `"ceiling":"flat"`) gives back the flat
+ceiling. `"ceiling_slopes"` and `"ceiling"` can't be given together.
+
 `headroom` reports, for the rooms given by `ids` or for every room, the
 lowest and the highest height of the ceiling and the floor area at least
 213 cm (7 ft) high. `describe_item` on a room gives the same. A room that
