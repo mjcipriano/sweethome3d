@@ -1,5 +1,22 @@
 # Changelog
 
+## [7.46.0](https://github.com/mjcipriano/sweethome3d/compare/v7.45.0...v7.46.0) (2026-12-02)
+
+
+### Features
+
+* baseboards along the walls of rooms, panelled doors, and doors that go to the level of their wall ([dceb4af](https://github.com/mjcipriano/sweethome3d/commit/dceb4af76aade0cad5690ae799ab1148a2e6e541)), closes [#295](https://github.com/mjcipriano/sweethome3d/issues/295)
+* baseboards, panelled, sliding, pocket, barn and bifold doors, and doors that go to the level of their wall ([89934fa](https://github.com/mjcipriano/sweethome3d/commit/89934fab32452b3b0b8c3dbd293c61333cacc4f5))
+* material finishes (mirror, chrome, metals, glass) that the ray tracer reflects the home in ([7341d30](https://github.com/mjcipriano/sweethome3d/commit/7341d3089fedefa83e248726144af6d93437dcd3))
+* materials take a finish - mirror, chrome, polished or brushed metal, glass - that the ray tracer reflects the home in ([ed96ecc](https://github.com/mjcipriano/sweethome3d/commit/ed96ecc6cd2cd3f8a613c9d4ce0135c9339092a6)), closes [#298](https://github.com/mjcipriano/sweethome3d/issues/298)
+* sliding, pocket, barn and bifold doors, built at the size of their opening and fitted to their wall ([7c23034](https://github.com/mjcipriano/sweethome3d/commit/7c230343c6693732eeab1b8a3e1bef94420bc8da)), closes [#295](https://github.com/mjcipriano/sweethome3d/issues/295)
+
+
+### Bug Fixes
+
+* an open lathe or sweep is drawn on both its sides, and a picture can be a decal without a box ([41a5e6a](https://github.com/mjcipriano/sweethome3d/commit/41a5e6ae389317d92a0c656f1980ae6bdb067a5a)), closes [#297](https://github.com/mjcipriano/sweethome3d/issues/297)
+* open lathes and sweeps are drawn on both sides; add_picture gets a decal mode ([222b518](https://github.com/mjcipriano/sweethome3d/commit/222b518c8761daa603b57516920aa294f60eb91f))
+
 ## [7.45.0](https://github.com/mjcipriano/sweethome3d/compare/v7.44.0...v7.45.0) (2026-12-02)
 
 
