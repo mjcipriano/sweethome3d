@@ -473,10 +473,34 @@ class AssistantBuildingCommands {
         return;
       }
     }
+    // The slopes of a ceiling without a roof; false or an empty list removes them
+    Object slopesValue = command.getParameters().get("ceiling_slopes");
+    final boolean removedSlopes = command.has("ceiling_slopes") && (slopesValue == null || Boolean.FALSE.equals(slopesValue)
+        || slopesValue instanceof List && ((List<?>)slopesValue).isEmpty());
+    final List<String> ceilingSlopes = new ArrayList<String>();
+    if (command.has("ceiling_slopes")) {
+      if (command.has("ceiling")) {
+        notes.add("Ignored modify_room: \"ceiling_slopes\" gives the room a ceiling with slopes of its own and \"ceiling\" "
+            + "an other one; give one of them. Nothing was changed");
+        return;
+      }
+      try {
+        for (Selectable room : rooms) {
+          if (!removedSlopes) {
+            ceilingSlopes.add(HomeRoofs.getCeilingSlopesText(slopesValue, (Room)room));
+          }
+        }
+      } catch (IOException ex) {
+        notes.add("Ignored modify_room: " + ex.getMessage() + ". Nothing was changed");
+        return;
+      }
+    }
     final Boolean ceilingShown = command.has("ceiling_visible")
         ? Boolean.valueOf(command.getBoolean("ceiling_visible", true)) : shownCeiling;
-    final boolean ceiling = command.has("ceiling") && shownCeiling == null || command.has("flat_ceiling_at");
-    final String ceilingMode = command.getString("ceiling") != null && shownCeiling == null ? command.getString("ceiling") : "follow_roof";
+    final boolean ceiling = command.has("ceiling") && shownCeiling == null || command.has("flat_ceiling_at")
+        || command.has("ceiling_slopes");
+    final String ceilingMode = removedSlopes ? "flat"
+        : command.getString("ceiling") != null && shownCeiling == null ? command.getString("ceiling") : "follow_roof";
     final boolean followRoof = ceiling && !ceilingMode.trim().toLowerCase(Locale.ENGLISH).matches("flat|level|none|default");
     final boolean ceilingHeight = AssistantCeilingCommands.hasCeilingHeight(command);
     // The color of the walls of the rooms, which the wall sides that face them get
@@ -500,7 +524,7 @@ class AssistantBuildingCommands {
     if (!command.has("points") && ceilingShown == null && !command.has("floor_visible")
         && !command.has("area_visible") && name == null && !floorOffset && !ceiling && !ceilingHeight) {
       notes.add("Ignored modify_room: give at least one of \"ceiling_visible\", \"floor_visible\", "
-          + "\"area_visible\", \"name\", \"points\", \"floor_offset\", \"ceiling\", \"flat_ceiling_at\", "
+          + "\"area_visible\", \"name\", \"points\", \"floor_offset\", \"ceiling\", \"ceiling_slopes\", \"flat_ceiling_at\", "
           + "\"ceiling_height\" and \"ceiling_level\"");
       return;
     }
@@ -553,10 +577,39 @@ class AssistantBuildingCommands {
     if (ceiling) {
       for (Selectable item : rooms) {
         try {
-          ceilings.add(this.executor.getShapeCommands().setRoomCeiling((Room)item, ceilingMode,
-              command.getDouble("flat_ceiling_at", Double.NaN)));
+          Room room = (Room)item;
+          String slopes = !ceilingSlopes.isEmpty() ? ceilingSlopes.get(rooms.indexOf(item))
+              : !command.has("ceiling") ? room.getProperty(AssistantShapeCommands.ROOM_CEILING_SLOPES_PROPERTY) : null;
+          if (slopes != null && !removedSlopes) {
+            // "flat_ceiling_at" alone changes the flat part of a ceiling with slopes
+            ceilings.add(this.executor.getShapeCommands().setRoomCeilingSlopes(room, slopes,
+                command.getDouble("flat_ceiling_at", Double.NaN)));
+          } else {
+            ceilings.add(this.executor.getShapeCommands().setRoomCeiling(room, ceilingMode,
+                command.getDouble("flat_ceiling_at", Double.NaN)));
+          }
         } catch (IOException ex) {
-          ceilings.add("its ceiling doesn't follow a roof (" + ex.getMessage() + ")");
+          Room room = (Room)item;
+          if (room.getProperty(AssistantShapeCommands.ROOM_CEILING_PROPERTY) == null && !room.isCeilingVisible()
+              && command.has("ceiling_slopes")) {
+            // The ceiling of the level is back
+            room.setCeilingVisible(true);
+          }
+          ceilings.add(command.has("ceiling_slopes") ? "its ceiling has no slope (" + ex.getMessage() + ")"
+              : "its ceiling doesn't follow a roof (" + ex.getMessage() + ")");
+        }
+      }
+    }
+    if (command.has("points") && !ceiling) {
+      // The slopes of its ceiling follow the new shape of the room
+      for (Selectable item : rooms) {
+        String slopes = ((Room)item).getProperty(AssistantShapeCommands.ROOM_CEILING_SLOPES_PROPERTY);
+        if (slopes != null) {
+          try {
+            ceilings.add(this.executor.getShapeCommands().setRoomCeilingSlopes((Room)item, slopes, Double.NaN));
+          } catch (IOException ex) {
+            ceilings.add("its ceiling with slopes wasn't built again (" + ex.getMessage() + ")");
+          }
         }
       }
     }

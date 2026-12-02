@@ -388,6 +388,64 @@ public class AssistantSiteAndRoofTest {
   }
 
   @Test
+  public void testCeilingSlopesWithoutRoof() {
+    // A room of 600 x 400 cm in a level 250 cm high, with no roof
+    run("{\"action\":\"add_rectangular_room\",\"name\":\"Knee\",\"x\":0,\"y\":0,\"width\":600,\"depth\":400}");
+    Room room = this.home.getRooms().get(this.home.getRooms().size() - 1);
+    String id = HomeItemIds.getId(room);
+    float [][] points = room.getPoints();
+    float minY = Float.MAX_VALUE;
+    float maxY = -Float.MAX_VALUE;
+    for (float [] point : points) {
+      minY = Math.min(minY, point [1]);
+      maxY = Math.max(maxY, point [1]);
+    }
+    double levelHeight = this.home.getWallHeight();
+    String summary = run("{\"action\":\"modify_room\",\"id\":\"" + id
+        + "\",\"ceiling_slopes\":[{\"side\":\"north\",\"from\":170,\"pitch\":26}]}");
+    HomePieceOfFurniture ceiling = getPiece("Knee ceiling");
+    assertNotNull(summary, ceiling);
+    assertFalse(summary, room.isCeilingVisible());
+    assertTrue(summary, summary.contains("m2 under the slope that rises from 170 cm along the north side at 26 degrees"));
+    // From 170 cm at the north side to the height of the level
+    assertEquals(summary, 170, ceiling.getElevation(), 0.5);
+    assertEquals(summary, levelHeight - 170, ceiling.getHeight(), 0.5);
+    double run = (levelHeight - 170) / Math.tan(Math.toRadians(26));
+    assertEquals(summary, run, number(summary, "reaches the flat part "), 0.2);
+    assertEquals(summary, 170, number(summary, "headroom from "), 3);
+    assertEquals(summary, levelHeight, number(summary.substring(summary.indexOf("headroom from")), " to "), 0.5);
+    summary = run("{\"action\":\"check_home\"}");
+    assertFalse(summary, summary.contains("ceiling"));
+
+    // Two slopes that meet under a flat part at 240 cm
+    summary = run("{\"action\":\"modify_room\",\"id\":\"" + id + "\",\"ceiling_slopes\":[{\"side\":\"north\",\"from\":120,\"pitch\":40},"
+        + "{\"side\":\"south\",\"from\":120,\"pitch\":40}],\"flat_ceiling_at\":240}");
+    assertEquals(summary, 1, getPieces("Knee ceiling").size());
+    assertTrue(summary, summary.contains("flat at 240 cm"));
+    assertEquals(summary, 120, getPiece("Knee ceiling").getElevation(), 0.5);
+    assertEquals(summary, 120, getPiece("Knee ceiling").getHeight(), 0.5);
+    assertEquals(summary, 120, number(summary, "headroom from "), 4);
+    assertEquals(summary, 240, number(summary.substring(summary.indexOf("headroom from")), " to "), 0.5);
+    // The flat part alone
+    summary = run("{\"action\":\"modify_room\",\"id\":\"" + id + "\",\"flat_ceiling_at\":200}");
+    assertTrue(summary, summary.contains("flat at 200 cm"));
+    assertEquals(summary, 80, getPiece("Knee ceiling").getHeight(), 0.5);
+
+    // What can't be built changes nothing
+    summary = run("{\"action\":\"modify_room\",\"id\":\"" + id + "\",\"ceiling_slopes\":[{\"side\":\"up\",\"from\":120,\"pitch\":40}]}");
+    assertTrue(summary, summary.contains("Ignored modify_room: a slope of \"ceiling_slopes\" starts from a \"side\""));
+    summary = run("{\"action\":\"modify_room\",\"id\":\"" + id + "\",\"ceiling\":\"follow_roof\",\"ceiling_slopes\":[{\"side\":\"north\",\"from\":120,\"pitch\":40}]}");
+    assertTrue(summary, summary.contains("give one of them"));
+    assertEquals(80, getPiece("Knee ceiling").getHeight(), 0.5);
+
+    // Back to the flat ceiling
+    summary = run("{\"action\":\"modify_room\",\"id\":\"" + id + "\",\"ceiling_slopes\":false}");
+    assertTrue(summary, summary.contains("its ceiling has no slope any more"));
+    assertTrue(room.isCeilingVisible());
+    assertTrue(getPieces("Knee ceiling").isEmpty());
+  }
+
+  @Test
   public void testCeilingFollowsRoofAndHeadroom() {
     HomePieceOfFurniture roof = addHouse();
     Room attic = this.home.getRooms().get(0);

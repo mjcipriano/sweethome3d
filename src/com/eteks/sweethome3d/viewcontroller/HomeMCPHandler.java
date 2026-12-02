@@ -2681,7 +2681,8 @@ public class HomeMCPHandler {
         int color;
         if (Double.isNaN(elevation)) {
           // No ceiling of its own: the roof, a ceiling that follows it, or the sky
-          label = room.getProperty(AssistantShapeCommands.ROOM_CEILING_PROPERTY) != null ? "roof" : "open";
+          label = room.getProperty(AssistantShapeCommands.ROOM_CEILING_SLOPES_PROPERTY) != null ? "sloped"
+              : room.getProperty(AssistantShapeCommands.ROOM_CEILING_PROPERTY) != null ? "roof" : "open";
           color = 0x909090;
           open++;
         } else {

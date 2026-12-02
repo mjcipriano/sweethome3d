@@ -310,10 +310,163 @@ final class HomeRoofs {
   }
 
   /**
+   * Returns the text kept with a room for the slopes its ceiling gets with <code>ceiling_slopes</code>:
+   * <code>side:from:pitch</code> for each slope, separated by semicolons.
+   * @param value the list of the slopes, each one with <code>side</code> (north, south, east, west) or
+   *        <code>edge</code> (the number of a side of the room, from 1), <code>from</code> (the height in cm
+   *        of the ceiling above the floor along that side) and <code>pitch</code> (in degrees)
+   * @throws IOException if a slope can't be used
+   */
+  static String getCeilingSlopesText(Object value, Room room) throws IOException {
+    if (value instanceof Map) {
+      value = java.util.Collections.singletonList(value);
+    }
+    if (!(value instanceof List) || ((List<?>)value).isEmpty()) {
+      throw new IOException("\"ceiling_slopes\" is a list of slopes as {\"side\":\"north\",\"from\":170,\"pitch\":26}");
+    }
+    StringBuilder text = new StringBuilder();
+    List<String> sides = new ArrayList<String>();
+    for (Object item : (List<?>)value) {
+      if (!(item instanceof Map)) {
+        throw new IOException("a slope of \"ceiling_slopes\" is as {\"side\":\"north\",\"from\":170,\"pitch\":26}");
+      }
+      Map<?, ?> slope = (Map<?, ?>)item;
+      for (Object key : slope.keySet()) {
+        if (!java.util.Arrays.asList("side", "edge", "from", "pitch").contains(key)) {
+          throw new IOException("a slope of \"ceiling_slopes\" has no \"" + key + "\": its keys are side or edge, from and pitch");
+        }
+      }
+      String side;
+      if (slope.get("edge") instanceof Number) {
+        double edge = ((Number)slope.get("edge")).doubleValue();
+        if (edge != Math.rint(edge) || edge < 1 || edge > room.getPointCount()) {
+          throw new IOException("\"edge\" is the number of a side of the room, from 1 to " + room.getPointCount()
+              + " (the side 1 goes from its first point to its second one)");
+        }
+        side = "edge" + (int)edge;
+      } else if (slope.get("side") instanceof String
+                 && ((String)slope.get("side")).trim().toLowerCase(java.util.Locale.ENGLISH).matches("north|south|east|west")) {
+        side = ((String)slope.get("side")).trim().toLowerCase(java.util.Locale.ENGLISH);
+      } else {
+        throw new IOException("a slope of \"ceiling_slopes\" starts from a \"side\" (north, south, east or west) or from "
+            + "an \"edge\" (the number of a side of the room, from 1)");
+      }
+      if (sides.contains(side)) {
+        throw new IOException("\"ceiling_slopes\" has two slopes from the side " + side);
+      }
+      sides.add(side);
+      double from = slope.get("from") instanceof Number ? ((Number)slope.get("from")).doubleValue() : Double.NaN;
+      double pitch = slope.get("pitch") instanceof Number ? ((Number)slope.get("pitch")).doubleValue() : Double.NaN;
+      if (!(from >= 0 && from <= 2000)) {
+        throw new IOException("\"from\" is the height in cm of the ceiling above the floor along the side, from 0 to 2000");
+      } else if (!(pitch >= 1 && pitch <= 85)) {
+        throw new IOException("\"pitch\" is the angle of the slope in degrees, from 1 to 85");
+      }
+      text.append(text.length() > 0 ? ";" : "").append(side).append(':').append(from).append(':').append(pitch);
+    }
+    return text.toString();
+  }
+
+  /**
+   * Returns the slopes the ceiling of a room got with <code>ceiling_slopes</code>: for each one,
+   * {height above the floor at the origin, rise along x, rise along y, height along its side, pitch
+   * in degrees}, or <code>null</code> if the room has none. The ceiling is the lowest of them and of
+   * its flat part.
+   */
+  static double [][] getCeilingSlopes(Room room) {
+    String text = room.getProperty(AssistantShapeCommands.ROOM_CEILING_SLOPES_PROPERTY);
+    float [][] points = room.getPoints();
+    if (text == null || points.length < 3) {
+      return null;
+    }
+    float minX = Float.MAX_VALUE;
+    float minY = Float.MAX_VALUE;
+    float maxX = -Float.MAX_VALUE;
+    float maxY = -Float.MAX_VALUE;
+    for (float [] point : points) {
+      minX = Math.min(minX, point [0]);
+      minY = Math.min(minY, point [1]);
+      maxX = Math.max(maxX, point [0]);
+      maxY = Math.max(maxY, point [1]);
+    }
+    List<double []> planes = new ArrayList<double []>();
+    for (String slope : text.split(";")) {
+      String [] values = slope.split(":");
+      try {
+        double from = Double.parseDouble(values [1]);
+        double pitch = Double.parseDouble(values [2]);
+        double rise = Math.tan(Math.toRadians(pitch));
+        // A point of the side and the direction toward the inside of the room
+        double x;
+        double y;
+        double nx = 0;
+        double ny = 0;
+        if (values [0].startsWith("edge")) {
+          int edge = Integer.parseInt(values [0].substring(4)) - 1;
+          if (edge < 0 || edge >= points.length) {
+            continue;
+          }
+          float [] point = points [edge];
+          float [] next = points [(edge + 1) % points.length];
+          double length = Math.hypot(next [0] - point [0], next [1] - point [1]);
+          if (length < 1E-3) {
+            continue;
+          }
+          x = point [0];
+          y = point [1];
+          nx = -(next [1] - point [1]) / length * (room.isClockwise() ? 1 : -1);
+          ny = (next [0] - point [0]) / length * (room.isClockwise() ? 1 : -1);
+        } else if ("north".equals(values [0])) {
+          x = minX;
+          y = minY;
+          ny = 1;
+        } else if ("south".equals(values [0])) {
+          x = minX;
+          y = maxY;
+          ny = -1;
+        } else if ("west".equals(values [0])) {
+          x = minX;
+          y = minY;
+          nx = 1;
+        } else if ("east".equals(values [0])) {
+          x = maxX;
+          y = minY;
+          nx = -1;
+        } else {
+          continue;
+        }
+        planes.add(new double [] {from - rise * (x * nx + y * ny), rise * nx, rise * ny, from, pitch});
+      } catch (RuntimeException ex) {
+        // Not a slope
+      }
+    }
+    return planes.isEmpty() ? null : planes.toArray(new double [planes.size()][]);
+  }
+
+  /**
+   * Returns the height above its floor of the ceiling a room got with <code>ceiling_slopes</code>
+   * at a point: the lowest of its slopes and of its flat part, or NaN if the room has no such ceiling.
+   */
+  static double getSlopedCeilingHeight(Room room, double x, double y) {
+    double [][] slopes = getCeilingSlopes(room);
+    if (slopes == null) {
+      return Double.NaN;
+    }
+    double height = getFlatCeilingHeight(room);
+    for (double [] slope : slopes) {
+      double slopeHeight = slope [0] + slope [1] * x + slope [2] * y;
+      if (!(height <= slopeHeight)) {
+        height = slopeHeight;
+      }
+    }
+    return height;
+  }
+
+  /**
    * Returns the headroom of a room: {lowest height of its ceiling above its floor, highest one,
    * area in cm2 where it is at least {@link #STANDING_HEIGHT} high, area measured, area of the room
-   * with no ceiling above it}. The ceiling is the underside of the roofs above the room, the flat part
-   * the room got with <code>flat_ceiling_at</code>, and the ceiling of the level when the room shows it.
+   * with no ceiling above it}. The ceiling is the underside of the roofs above the room or the slopes
+   * the room got with <code>ceiling_slopes</code>, the flat part the room got with <code>flat_ceiling_at</code>, and the ceiling of the level when the room shows it.
    * @return the headroom, or <code>null</code> if the room has no area
    */
   static double [] getHeadroom(Home home, List<Roof> roofs, Room room) {
@@ -340,6 +493,7 @@ final class HomeRoofs {
       levelCeiling = AssistantCeilingCommands.getCeilingHeight(room);
     }
     double flat = getFlatCeilingHeight(room);
+    double [][] slopes = getCeilingSlopes(room);
     // About 80 samples along the longest side
     double step = Math.max(5, Math.max(maxX - minX, maxY - minY) / 80);
     double lowest = Double.POSITIVE_INFINITY;
@@ -352,7 +506,9 @@ final class HomeRoofs {
         if (!room.containsPoint((float)x, (float)y, 0)) {
           continue;
         }
-        double ceiling = getCeilingElevation(roofs, x, y, floor + 1) - floor;
+        // A ceiling with slopes of its own is under whatever is above the room
+        double ceiling = slopes != null ? getSlopedCeilingHeight(room, x, y)
+            : getCeilingElevation(roofs, x, y, floor + 1) - floor;
         if (!Double.isNaN(flat) && !(ceiling <= flat)) {
           ceiling = flat;
         }
