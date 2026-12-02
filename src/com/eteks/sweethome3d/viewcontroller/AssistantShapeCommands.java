@@ -220,6 +220,83 @@ class AssistantShapeCommands {
   }
 
   /**
+   * Gives a door the model of a style, at its size and its place.
+   * @return a description of the door
+   */
+  String setDoorStyle(HomePieceOfFurniture piece, Map<String, Object> style) throws IOException {
+    final com.eteks.sweethome3d.model.HomeDoorOrWindow door = (com.eteks.sweethome3d.model.HomeDoorOrWindow)piece;
+    List<String> buildNotes = new ArrayList<String>();
+    AssistantDoorStyles.Fit fit = AssistantDoorStyles.getFit(this.home, door, style);
+    AssistantGeneratedModel model = AssistantFurnitureBuilder.build(fit.parts, buildNotes);
+    Map<String, String> properties = new LinkedHashMap<String, String>();
+    properties.put(AssistantDoorStyles.STYLE_PROPERTY, toJson(style));
+    // The colors of the style replace the ones the piece had
+    piece.setColor(null);
+    piece.setTexture(null);
+    piece.setModelMaterials(null);
+    piece.setModelTransformations(null);
+    piece.setModelRotation(new float [][] {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}});
+    boolean moved = Math.abs(fit.width - piece.getWidth()) > 0.05 || Math.abs(fit.depth - piece.getDepth()) > 0.05
+        || Math.abs(fit.height - piece.getHeight()) > 0.05;
+    final Object [] before = getDoorState(door);
+    door.setSashes(fit.sashes);
+    door.setWallDistance(fit.wallDistance);
+    door.setWallThickness(fit.wallThickness);
+    door.setWallLeft(fit.wallPart [0]);
+    door.setWallWidth(fit.wallPart [1]);
+    door.setWallTop(fit.wallPart [2]);
+    door.setWallHeight(fit.wallPart [3]);
+    door.setCutOutShape("M" + fit.wallPart [0] + "," + fit.wallPart [2] + " v" + fit.wallPart [3] + " h" + fit.wallPart [1]
+        + " v-" + fit.wallPart [3] + " z");
+    if (moved && piece.isModelMirrored()) {
+      // The side it slides or folds to is the one of its style
+      piece.setModelMirrored(false);
+    }
+    final Object [] after = getDoorState(door);
+    replaceModel(piece, model, fit.x, fit.y, piece.getElevation(), fit.width, fit.depth, fit.height, null, properties);
+    this.homeController.getUndoableEditSupport().postEdit(new AbstractUndoableEdit() {
+        @Override
+        public void undo() {
+          super.undo();
+          setDoorState(door, before);
+        }
+
+        @Override
+        public void redo() {
+          super.redo();
+          setDoorState(door, after);
+        }
+
+        @Override
+        public String getPresentationName() {
+          return "AI assistant edit";
+        }
+      });
+    return "is " + AssistantDoorStyles.describe(style) + (moved
+        ? ", " + format(fit.width) + " x " + format(fit.depth) + " x " + format(fit.height) + " cm, fitted to the wall it stands in"
+            + (fit.wallPart [1] < 1 ? ": its opening is " + format(fit.width * fit.wallPart [1]) + " cm wide and "
+                + format(fit.height * fit.wallPart [3]) + " cm high, the rest is its leaf beside the opening and its rail" : "")
+        : ": it keeps its size, its place, its swing and the opening it cuts in its wall");
+  }
+
+  private static Object [] getDoorState(com.eteks.sweethome3d.model.HomeDoorOrWindow door) {
+    return new Object [] {door.getSashes(), door.getWallDistance(), door.getWallThickness(), door.getWallLeft(), door.getWallWidth(),
+                          door.getWallTop(), door.getWallHeight(), door.getCutOutShape(), door.isModelMirrored()};
+  }
+
+  private static void setDoorState(com.eteks.sweethome3d.model.HomeDoorOrWindow door, Object [] state) {
+    door.setSashes((com.eteks.sweethome3d.model.Sash [])state [0]);
+    door.setWallDistance((Float)state [1]);
+    door.setWallThickness((Float)state [2]);
+    door.setWallLeft((Float)state [3]);
+    door.setWallWidth((Float)state [4]);
+    door.setWallTop((Float)state [5]);
+    door.setWallHeight((Float)state [6]);
+    door.setCutOutShape((String)state [7]);
+    door.setModelMirrored((Boolean)state [8]);
+  }
+
+  /**
    * Replaces the model, the size and the place of a piece, in an undoable way.
    */
   void replaceModel(final HomePieceOfFurniture piece, AssistantGeneratedModel model,

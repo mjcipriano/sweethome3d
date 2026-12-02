@@ -72,6 +72,9 @@ public class AssistantTrimCommandsTest {
         1, 0, new Sash [0], null, null, true, null, null));
     preferences.getFurnitureCatalog().add(category, new CatalogDoorOrWindow(null, "Zz window", null, dummy, dummy, 100, 12, 120, 90, true,
         1, 0, new Sash [0], null, null, true, null, null));
+    preferences.getFurnitureCatalog().add(category, new CatalogDoorOrWindow(null, "Zz swing door", null, dummy, dummy, 91.5f, 14.5f, 208.5f,
+        0, true, 7.5f / 14.5f, 1 / 14.5f, new Sash [] {new Sash(5 / 91.5f, 8.5f / 14.5f, 81.5f / 91.5f, 0, -(float)Math.PI / 2)},
+        null, null, true, null, null));
     this.home = new Home(250);
     this.homeController = new HomeController(this.home, preferences, new SwingViewFactory());
     this.homeController.getView();
@@ -158,7 +161,7 @@ public class AssistantTrimCommandsTest {
     assertNull(getPiece("Crown molding - Dining"));
     run("{\"action\":\"remove_trim\",\"room\":\"R1\"}");
     assertEquals(count - 3, this.home.getFurniture().size());
-    assertTrue(run("{\"action\":\"add_trim\",\"room\":\"R1\"}").contains("give \"chair_rail\", \"crown\" or \"wainscot\""));
+    assertTrue(run("{\"action\":\"add_trim\",\"room\":\"R1\"}").contains("give \"chair_rail\", \"crown\", \"wainscot\" or \"baseboard\""));
     assertTrue(run("{\"action\":\"add_trim\",\"room\":\"R1\",\"crown\":{\"height\":90}}").contains("2 to 40 cm high"));
   }
 
@@ -306,6 +309,178 @@ public class AssistantTrimCommandsTest {
     answer = run("{\"action\":\"move_to_level\",\"id\":\"F2\",\"level\":\"Upper\",\"keep\":\"height\"}");
     assertTrue(answer, answer.contains("\"keep\" is \"absolute\""));
     assertSame(ground, window.getLevel());
+  }
+
+  @Test
+  public void testBaseboardsStopAtTheDoors() {
+    String answer = run("{\"action\":\"add_trim\",\"room\":\"R1\",\"baseboard\":true}");
+    assertTrue(answer, answer.contains("Added the baseboard "));
+    HomePieceOfFurniture baseboard = getPiece("Baseboard - Dining");
+    assertNotNull(answer, baseboard);
+    // At the foot of the four walls, 10 cm high
+    assertEquals(0, baseboard.getElevation(), 0.01f);
+    assertEquals(10, baseboard.getHeight(), 0.1f);
+    assertEquals(500, baseboard.getWidth(), 0.5f);
+    assertEquals(400, baseboard.getDepth(), 0.5f);
+    // Cut at the door and not at the window above it: 5 runs, each with the 3 steps of a colonial profile
+    String parts = baseboard.getProperty("assistantParts");
+    assertEquals(15, parts.split("\\{\"shape\"").length - 1);
+    // It stops at the door 90 cm wide at x 250, and is 1.5 cm deep
+    assertTrue(parts, parts.contains("[204,0]") && parts.contains("[204,1.5]") && parts.contains("[296,0]"));
+    // A square one is one bar a run
+    answer = run("{\"action\":\"modify_room\",\"id\":\"R1\",\"baseboard\":{\"height\":12,\"depth\":2,\"profile\":\"square\",\"color\":\"#FFFFFF\"}}");
+    assertTrue(answer, answer.contains("Built again the baseboard "));
+    assertSame(baseboard, getPiece("Baseboard - Dining"));
+    assertEquals(12, baseboard.getHeight(), 0.1f);
+    assertEquals(5, baseboard.getProperty("assistantParts").split("\\{\"shape\"").length - 1);
+    answer = run("{\"action\":\"add_trim\",\"room\":\"R1\",\"baseboard\":{\"profile\":\"wavy\"}}");
+    assertTrue(answer, answer.contains("the \"profile\" of a baseboard is one of [colonial, square, ogee]"));
+    run("{\"action\":\"remove_trim\",\"room\":\"R1\"}");
+    assertNull(getPiece("Baseboard - Dining"));
+
+    // Every indoor room at once
+    run("{\"action\":\"add_rectangular_room\",\"name\":\"Hall\",\"x\":510,\"y\":0,\"width\":200,\"depth\":400,\"thickness\":10,\"height\":250}");
+    answer = run("{\"action\":\"add_trim\",\"room\":\"all\",\"baseboard\":true}");
+    assertTrue(answer, answer.contains("Moldings of 2 rooms [baseboard]: R1, R2"));
+    assertNotNull(getPiece("Baseboard - Dining"));
+    assertNotNull(getPiece("Baseboard - Hall"));
+    answer = run("{\"action\":\"add_trim\",\"room\":\"all\",\"level\":\"Nowhere\",\"baseboard\":true}");
+    assertTrue(answer, answer.contains("there is no level \"Nowhere\""));
+  }
+
+  @Test
+  public void testDoorsGetPanelsAndGoToTheLevelOfTheirWall() {
+    run("{\"action\":\"add_level\",\"name\":\"Upper\"}");
+    Level ground = this.home.getLevels().get(0);
+    Level upper = this.home.getLevels().get(1);
+    this.home.setSelectedLevel(upper);
+    // In a wall of the level under the selected one: it goes to the level of that wall
+    String answer = run("{\"action\":\"add_door_or_window\",\"name\":\"Zz swing door\",\"x\":505,\"y\":200,\"angle\":90}");
+    HomePieceOfFurniture door = getPiece("Zz swing door");
+    assertSame(answer, ground, door.getLevel());
+    assertTrue(answer, answer.contains("in the wall at that place on the level \"" + ground.getName() + "\" (not the selected one)"));
+    assertSame(upper, this.home.getSelectedLevel());
+    // No wall there
+    answer = run("{\"action\":\"add_door_or_window\",\"name\":\"Zz door\",\"x\":3000,\"y\":3000,\"display_name\":\"Zz lost\"}");
+    assertTrue(answer, answer.contains("no wall is at 3000, 3000 on any level: it cuts no opening"));
+    assertSame(upper, getPiece("Zz lost").getLevel());
+    // A level named wins
+    run("{\"action\":\"add_door_or_window\",\"name\":\"Zz door\",\"x\":505,\"y\":100,\"level\":\"Upper\",\"display_name\":\"Zz up\"}");
+    assertSame(upper, getPiece("Zz up").getLevel());
+
+    // Six panels and a knob: the door keeps its size, its sash and what it is
+    Content model = door.getModel();
+    answer = run("{\"action\":\"modify_furniture\",\"ids\":[\"" + HomeItemIds.getId(door) + "\"],\"panels\":\"six\","
+        + "\"hardware\":\"knob\",\"hardware_color\":\"#C9A24A\"}");
+    assertTrue(answer, answer.contains("door style"));
+    assertTrue(answer, answer.contains("is a six-panel door #F4F2EC with a knob #C9A24A and its casing"));
+    assertTrue(door.isDoorOrWindow());
+    assertTrue(door.getModel() != model);
+    assertEquals(91.5f, door.getWidth(), 0.01f);
+    assertEquals(14.5f, door.getDepth(), 0.01f);
+    assertEquals(208.5f, door.getHeight(), 0.01f);
+    assertEquals(1, ((com.eteks.sweethome3d.model.HomeDoorOrWindow)door).getSashes().length);
+    assertSame(ground, door.getLevel());
+    String style = door.getProperty("assistantDoorStyle");
+    assertTrue(style, style.contains("\"panels\":\"six\"") && style.contains("#C9A24A"));
+    // Its color is the one of its leaf, and the rest of its style stays
+    Content styled = door.getModel();
+    answer = run("{\"action\":\"modify_furniture\",\"ids\":[\"" + HomeItemIds.getId(door) + "\"],\"color\":\"#335577\"}");
+    assertTrue(answer, answer.contains("a six-panel door #335577 with a knob #C9A24A"));
+    assertNull(door.getColor());
+    assertTrue(door.getModel() != styled);
+    // A door without a leaf that swings, and a value that isn't a style
+    answer = run("{\"action\":\"modify_furniture\",\"ids\":[\"" + HomeItemIds.getId(getPiece("Zz up")) + "\"],\"panels\":\"six\"}");
+    assertTrue(answer, answer.contains("isn't a door with a leaf that swings"));
+    answer = run("{\"action\":\"modify_furniture\",\"ids\":[\"" + HomeItemIds.getId(door) + "\"],\"panels\":\"nine\"}");
+    assertTrue(answer, answer.contains("\"panels\" is one of [six, four, two, shaker, flush]"));
+    assertTrue(door.getProperty("assistantDoorStyle").contains("\"panels\":\"six\""));
+    // Added with its style
+    answer = run("{\"action\":\"add_door_or_window\",\"name\":\"Zz swing door\",\"x\":250,\"y\":-5,\"level\":\"" + ground.getName()
+        + "\",\"panels\":\"shaker\",\"hardware\":\"lever\",\"casing\":false,\"display_name\":\"Zz shaker\"}");
+    assertTrue(answer, answer.contains("is a shaker door #F4F2EC with a lever #C9A24A, without casing"));
+    assertNotNull(getPiece("Zz shaker").getProperty("assistantDoorStyle"));
+  }
+
+  @Test
+  public void testSlidingPocketBarnAndBifoldDoors() {
+    // The door of the north wall, 10 cm thick on the line y = -5: 90 x 12 x 205 cm, without a leaf that swings
+    HomePieceOfFurniture door = getPiece("Zz door");
+    com.eteks.sweethome3d.model.HomeDoorOrWindow opening = (com.eteks.sweethome3d.model.HomeDoorOrWindow)door;
+    String id = HomeItemIds.getId(door);
+    String answer = run("{\"action\":\"modify_furniture\",\"ids\":[\"" + id + "\"],\"panels\":\"six\"}");
+    assertTrue(answer, answer.contains("give it a \"type\" (sliding, pocket, barn, bifold)"));
+    // Sliding: fitted to its wall, with the boards of its casing at both faces
+    answer = run("{\"action\":\"modify_furniture\",\"ids\":[\"" + id + "\"],\"type\":\"sliding\",\"open\":0.5}");
+    assertTrue(answer, answer.contains("is a flush sliding door #F4F2EC, 50 % open with a pull #C9A24A and its casing, 90 x 13 x 205 cm"));
+    assertEquals(13, door.getDepth(), 0.01f);
+    assertEquals(250, door.getX(), 0.01f);
+    assertEquals(-5, door.getY(), 0.01f);
+    assertEquals(10 / 13f, opening.getWallThickness(), 0.001f);
+    assertEquals(1.5f / 13, opening.getWallDistance(), 0.001f);
+    assertEquals(0, opening.getSashes().length);
+    assertTrue(door.isDoorOrWindow());
+    // Glazed, with 3 leaves
+    answer = run("{\"action\":\"modify_furniture\",\"ids\":[\"" + id + "\"],\"glass\":true,\"leaves\":3}");
+    assertTrue(answer, answer.contains("a glazed sliding door #F4F2EC of 3 leaves"));
+    assertTrue(door.getProperty("assistantDoorStyle").contains("\"glass\":true"));
+    run("{\"action\":\"modify_furniture\",\"ids\":[\"" + id + "\"],\"glass\":false}");
+
+    // A barn door is as wide as its opening and its leaf beside it, with its rail above: its opening stays where it was
+    answer = run("{\"action\":\"modify_furniture\",\"ids\":[\"" + id + "\"],\"type\":\"barn\",\"panels\":\"two\",\"open\":0}");
+    assertTrue(answer, answer.contains("is a two-panel barn door #F4F2EC with a pull #2B2B2B, 186 x 18.2 x 217 cm"));
+    assertTrue(answer, answer.contains("its opening is 90 cm wide and 205 cm high"));
+    assertEquals(186, door.getWidth(), 0.01f);
+    assertEquals(217, door.getHeight(), 0.01f);
+    assertEquals(250 - 45, door.getX(), 0.01f);
+    assertEquals(90 / 186f, opening.getWallWidth(), 0.001f);
+    assertEquals(93 / 186f, opening.getWallLeft(), 0.001f);
+    assertEquals(12 / 217f, opening.getWallTop(), 0.001f);
+    assertEquals(205 / 217f, opening.getWallHeight(), 0.001f);
+    // Its leaf is at the front of the wall: 0.2 cm behind it, 8 cm in front
+    assertEquals(-5 + 3.9f, door.getY(), 0.01f);
+    // A baseboard stops at its opening, not at its leaf
+    run("{\"action\":\"add_trim\",\"room\":\"R1\",\"baseboard\":{\"profile\":\"square\"}}");
+    String baseboard = getPiece("Baseboard - Dining").getProperty("assistantParts");
+    assertTrue(baseboard, baseboard.contains("[204,0]") && baseboard.contains("[296,0]"));
+    // To the other side
+    run("{\"action\":\"modify_furniture\",\"ids\":[\"" + id + "\"],\"side\":\"right\"}");
+    assertEquals(250 + 45, door.getX(), 0.01f);
+    assertEquals(3 / 186f, opening.getWallLeft(), 0.001f);
+
+    // A pocket door has the size of its opening again
+    answer = run("{\"action\":\"modify_furniture\",\"ids\":[\"" + id + "\"],\"type\":\"pocket\",\"open\":0.5}");
+    assertTrue(answer, answer.contains("a two-panel pocket door"));
+    assertEquals(90, door.getWidth(), 0.01f);
+    assertEquals(205, door.getHeight(), 0.01f);
+    assertEquals(250, door.getX(), 0.01f);
+    assertEquals(-5, door.getY(), 0.01f);
+    assertEquals(1, opening.getWallWidth(), 0.001f);
+
+    // The leaves of a bifold door come out of the wall as they fold
+    answer = run("{\"action\":\"modify_furniture\",\"ids\":[\"" + id + "\"],\"type\":\"bifold\",\"open\":1}");
+    assertTrue(answer, answer.contains("bifold door"));
+    assertTrue(String.valueOf(door.getDepth()), door.getDepth() > 40);
+    run("{\"action\":\"modify_furniture\",\"ids\":[\"" + id + "\"],\"open\":0}");
+    assertEquals(13, door.getDepth(), 0.01f);
+    assertEquals(-5, door.getY(), 0.01f);
+
+    // A door that swings again, with a leaf
+    answer = run("{\"action\":\"modify_furniture\",\"ids\":[\"" + id + "\"],\"type\":\"swing\",\"panels\":\"six\"}");
+    assertTrue(answer, answer.contains("a six-panel door"));
+    assertEquals(1, opening.getSashes().length);
+    assertEquals(90, door.getWidth(), 0.01f);
+    // What a type doesn't take
+    answer = run("{\"action\":\"modify_furniture\",\"ids\":[\"" + id + "\"],\"open\":0.5}");
+    assertTrue(answer, answer.contains("\"open\" shows a sliding, pocket, barn or bifold door open"));
+    answer = run("{\"action\":\"modify_furniture\",\"ids\":[\"" + id + "\"],\"type\":\"revolving\"}");
+    assertTrue(answer, answer.contains("the \"type\" of a door is one of [swing, sliding, pocket, barn, bifold]"));
+    answer = run("{\"action\":\"modify_furniture\",\"ids\":[\"" + id + "\"],\"type\":\"bifold\",\"leaves\":3}");
+    assertTrue(answer, answer.contains("\"leaves\" is 2, 3 or 4 for a sliding door and 2 or 4 for a bifold door"));
+    // Added with its type
+    answer = run("{\"action\":\"add_door_or_window\",\"name\":\"Zz door\",\"x\":100,\"y\":-5,\"type\":\"pocket\",\"display_name\":\"Zz pocket\"}");
+    assertTrue(answer, answer.contains("is a flush pocket door"));
+    assertEquals(13, getPiece("Zz pocket").getDepth(), 0.01f);
   }
 
   @Test

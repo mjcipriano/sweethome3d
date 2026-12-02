@@ -57,11 +57,13 @@ public class AssistantCommandExecutor {
   /** The property of a home that is <code>false</code> when pieces added outdoors aren't put on the terrain. */
   public static final String OUTDOOR_ON_TERRAIN_PROPERTY = "assistantOutdoorOnTerrain";
   private static final List<String> ADD_FURNITURE_KEYS = java.util.Arrays.asList("action", "name", "x", "y", "angle", "width",
-      "depth", "height", "elevation", "on_terrain", "offset", "color", "tags", "level", "name_override", "display_name", "mirrored");
+      "depth", "height", "elevation", "on_terrain", "offset", "color", "tags", "level", "name_override", "display_name", "mirrored",
+      "panels", "hardware", "hardware_color", "casing", "type", "open", "leaves", "glass", "side");
   private static final List<String> MODIFY_FURNITURE_KEYS = java.util.Arrays.asList("action", "id", "ids", "target", "names", "where",
       "x", "y", "dx", "dy", "angle", "by", "pitch", "roll", "width", "depth", "height", "elevation", "on_terrain", "offset",
       "align_to_slope", "max_tilt",
-      "color", "texture", "visible", "name", "tags", "add_tags", "remove_tags", "level");
+      "color", "texture", "visible", "name", "tags", "add_tags", "remove_tags", "level",
+      "panels", "hardware", "hardware_color", "casing", "type", "open", "leaves", "glass", "side");
   /** The most commands a file of commands may hold. */
   public static final int MAX_COMMANDS_PER_FILE = 2000;
   private static final int MAX_CREATED_IDS = 60;
@@ -2161,6 +2163,11 @@ public class AssistantCommandExecutor {
   private void addFurniture(AssistantCommand command, boolean doorOrWindow,
                             int [] tally, List<String> notFound, List<String> notes) {
     String name = command.getString("name");
+    boolean doorStyle = doorOrWindow && AssistantDoorStyles.hasStyle(command);
+    if ((name == null || name.trim().length() == 0) && doorStyle) {
+      // The door that gets the style
+      name = findCatalogPieceByHandle("eTeks#door") != null ? "eTeks#door" : "Door";
+    }
     if (name == null || name.trim().length() == 0) {
       return;
     }
@@ -2204,6 +2211,7 @@ public class AssistantCommandExecutor {
       piece.setHeight((float)height);
     }
     Level level = this.home.getSelectedLevel();
+    String placeNote = null;
     if (command.getString("level") != null) {
       List<Level> levels = HomeItemIds.findLevels(this.home, command.getString("level"));
       if (levels.isEmpty()) {
@@ -2211,10 +2219,52 @@ public class AssistantCommandExecutor {
         return;
       }
       level = levels.get(0);
+    } else if ((doorOrWindow || catalogPiece.isDoorOrWindow()) && !Double.isNaN(x) && !Double.isNaN(y)) {
+      // A door or a window goes to the level of the wall it stands in
+      List<Level> wallLevels = new ArrayList<Level>();
+      boolean walls = false;
+      for (Wall wall : this.home.getWalls()) {
+        Level wallLevel = wall.getLevel();
+        if (wallLevel == null || wallLevel.isViewable()) {
+          walls = true;
+          if (!wallLevels.contains(wallLevel) && wall.containsPoint((float)x, (float)y, piece.getDepth() / 2 + 2)) {
+            wallLevels.add(wallLevel);
+          }
+        }
+      }
+      if (wallLevels.isEmpty()) {
+        if (walls) {
+          placeNote = "no wall is at " + AssistantStructureCommands.format((float)x) + ", " + AssistantStructureCommands.format((float)y)
+              + " on any level: it cuts no opening" + getLevelNote(level);
+        }
+      } else if (!wallLevels.contains(level)) {
+        // The level closest to the selected one
+        Level closest = wallLevels.get(0);
+        for (Level wallLevel : wallLevels) {
+          if (level != null && wallLevel != null && closest != null
+              && Math.abs(wallLevel.getElevation() - level.getElevation()) < Math.abs(closest.getElevation() - level.getElevation())) {
+            closest = wallLevel;
+          }
+        }
+        level = closest;
+        placeNote = "in the wall at that place" + getLevelNote(level)
+            + (wallLevels.size() > 1 ? "; walls of " + wallLevels.size() + " levels are there, \"level\" chooses an other one" : "");
+      }
+    }
+    Map<String, Object> style = null;
+    if (doorStyle) {
+      try {
+        style = AssistantDoorStyles.getStyle(piece, command, "\"" + catalogPiece.getName() + "\"");
+      } catch (java.io.IOException ex) {
+        notes.add("Ignored add_door_or_window \"" + name + "\": " + ex.getMessage());
+        return;
+      }
     }
     piece.setLevel(level);
-    Integer color = parseColor(command.getString("color"));
-    if (command.getString("color") != null && (color == null || !piece.isTexturable())) {
+    Integer color = style != null ? null : parseColor(command.getString("color"));
+    if (style != null) {
+      // Its color is the one of its leaf and its frame
+    } else if (command.getString("color") != null && (color == null || !piece.isTexturable())) {
       warn(color == null ? "add_furniture \"" + name + "\": \"color\" must be written #RRGGBB"
           : "add_furniture \"" + name + "\": this piece can't be colored");
     } else if (color != null) {
@@ -2273,6 +2323,16 @@ public class AssistantCommandExecutor {
     } else {
       tally [0]++;
     }
+    if (style != null) {
+      try {
+        placeNote = (placeNote != null ? placeNote + "; " : "") + this.shapeCommands.setDoorStyle(piece, style);
+      } catch (java.io.IOException ex) {
+        placeNote = (placeNote != null ? placeNote + "; " : "") + "it kept the model of the catalog (" + ex.getMessage() + ")";
+      }
+    }
+    if (placeNote != null) {
+      notes.add("Added " + getId(piece) + " \"" + piece.getName() + "\" " + placeNote);
+    }
   }
 
   /**
@@ -2325,6 +2385,22 @@ public class AssistantCommandExecutor {
       notes.add("Couldn't run modify_furniture (no piece of furniture matches: give \"id\", \"ids\" or \"where\")");
       return;
     }
+    // The style of doors: their color is then the one of their leaf and their frame
+    boolean allStyled = true;
+    for (Selectable item : targets) {
+      allStyled &= AssistantDoorStyles.isStyled((HomePieceOfFurniture)item);
+    }
+    final Map<HomePieceOfFurniture, Map<String, Object>> styles = new java.util.LinkedHashMap<HomePieceOfFurniture, Map<String, Object>>();
+    if (AssistantDoorStyles.hasStyle(command) || allStyled && command.has("color")) {
+      try {
+        for (Selectable item : targets) {
+          styles.put((HomePieceOfFurniture)item, AssistantDoorStyles.getStyle((HomePieceOfFurniture)item, command, getId(item)));
+        }
+      } catch (java.io.IOException ex) {
+        notes.add("Couldn't run modify_furniture (" + ex.getMessage() + "). Nothing was changed");
+        return;
+      }
+    }
     // Each kind of change is the command that already makes it
     String [][] changes = {
         {"move_to_level", "level"}, {"resize", "width", "depth", "height"}, {"move", "x", "y"}, {"move", "dx", "dy"},
@@ -2345,7 +2421,8 @@ public class AssistantCommandExecutor {
           parameters.put(change [i].endsWith("_tags") ? "tags" : change [i], command.getParameters().get(change [i]));
         }
       }
-      if (parameters.isEmpty() || parameters.size() == 1 && parameters.containsKey("offset")) {
+      if (parameters.isEmpty() || parameters.size() == 1 && parameters.containsKey("offset")
+          || !styles.isEmpty() && "set_color".equals(change [0])) {
         continue;
       }
       parameters.put("ids", ids);
@@ -2364,6 +2441,18 @@ public class AssistantCommandExecutor {
         warn("modify_furniture: " + keys + " changed nothing (a piece that can't be resized or colored, or a value out of range)");
       }
     }
+    // After the size of the doors changed
+    String styleNote = null;
+    for (Map.Entry<HomePieceOfFurniture, Map<String, Object>> entry : styles.entrySet()) {
+      try {
+        styleNote = this.shapeCommands.setDoorStyle(entry.getKey(), entry.getValue());
+        if (!done.contains("door style")) {
+          done.add("door style");
+        }
+      } catch (java.io.IOException ex) {
+        warn("modify_furniture: " + getId(entry.getKey()) + " kept its model (" + ex.getMessage() + ")");
+      }
+    }
     if (done.isEmpty()) {
       if (command.getParameters().size() <= 2) {
         notes.add("Couldn't run modify_furniture (give what changes: x, y, dx, dy, angle, width, depth, height, elevation, "
@@ -2380,7 +2469,7 @@ public class AssistantCommandExecutor {
     if (ids.size() > 12) {
       text.append(" and ").append(ids.size() - 12).append(" more");
     }
-    notes.add(text.append(": ").append(join(done)).toString());
+    notes.add(text.append(": ").append(join(done)).append(styleNote != null ? ". Each one " + styleNote : "").toString());
   }
 
   /**
