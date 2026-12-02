@@ -217,10 +217,10 @@ before the stairs; the answer gives the floor size the stairs take.
 | --- | --- |
 | `add_furniture` | A catalog piece by its **exact** name: `name`, `x`, `y`, `angle`, `width`, `depth`, `height`, `elevation`. Also `color`, `tags`, `level`, `name_override` (the name it shows instead of the catalog name), `"mirrored":true`, and `"on_terrain":true` with `offset`. Without `elevation`, a piece put outdoors where a terrain is stands on it. A key that isn't one of these is reported |
 | `modify_furniture` | Changes furniture in one command: place, angle, size, elevation, color, name, tags, level, visibility. See [below](#one-command-to-change-furniture) |
-| `add_door_or_window` | A catalog door or window: `name`, `x`, `y`, `angle`. Give a point of the center line of the wall and the direction of the wall as the angle |
+| `add_door_or_window` | A catalog door or window: `name`, `x`, `y`, `angle`. Give a point of the center line of the wall and the direction of the wall as the angle. It goes to the level of the wall at that point when the selected level has no wall there (the closest level, if walls of several are there), or to `level`; the answer names that level, and says when no wall is at the point. `panels` (`six`, `four`, `two`, `shaker`, `flush`) gives a door whose leaf swings a model built at its size: frame, casing and a leaf with these panels on both faces, with `hardware` (`knob`, `lever`, `none`), `hardware_color` (`#C9A24A`), `casing` (`false` leaves the frame only) and `color` (`#F4F2EC`); without `name`, the door of the catalog gets it. `modify_furniture` takes the same keys on a door that exists: it keeps its place, its size, its swing, its hinge side and the opening it cuts, and `color` then repaints its leaf and its frame, not its hardware |
 | `replace_furniture` | Swaps pieces for another catalog piece at the same place, angle, level and tags: `name`, `"keep_size":true` |
 | `duplicate` | Copies of furniture, each shifted by `dx`,`dy`: `count`; `level` puts the copies on another level |
-| `add_trim`, `remove_trim` | The moldings of the walls of a room: chair rail, crown, wainscot ([below](#moldings-and-window-treatments)) |
+| `add_trim`, `remove_trim` | The moldings of the walls of a room: chair rail, crown, wainscot, baseboard ([below](#moldings-and-window-treatments)) |
 | `add_window_treatment`, `remove_window_treatment` | Blinds, curtains, sheers or a valance at a window, which follow it |
 | `search_catalog` | The best catalog matches for `query`, reported in the answer |
 
@@ -994,6 +994,8 @@ room are pieces built along the faces of the walls that face it.
 {"action":"modify_room","id":"R30","chair_rail":{"height":86,"profile_height":6,"depth":2,"color":"#F4F2EC"},
  "crown":{"height":10,"depth":8,"color":"#F4F2EC"},"wainscot":{"height":92,"color":"#F2F0EA","panels":true}}
 {"action":"add_trim","room":"R30","crown":true,"walls":["W20","W21"]}
+{"action":"add_trim","room":"R3","baseboard":{"height":10,"depth":1.5,"profile":"colonial","color":"#F4F2EC"}}
+{"action":"add_trim","room":"all","level":"Level 0","baseboard":true}
 {"action":"remove_trim","room":"R30","kinds":["wainscot"]}
 ```
 
@@ -1002,9 +1004,12 @@ room are pieces built along the faces of the walls that face it.
 | `chair_rail` | A rail whose middle is `height` cm above the floor (86), `profile_height` high (6) and `depth` deep (2) |
 | `crown` | A molding `height` high (10) and `depth` deep (8) at the top of the walls, or under the ceiling of the room where it is lower |
 | `wainscot` | A panel `depth` thick (1.2) from the floor up to `height` (92); `"panels":true` adds raised panels of about 60 cm between the openings |
+| `baseboard` | A baseboard `height` high (10) and `depth` deep (1.5) at the foot of the walls; `profile` is `colonial` (a cap in two steps), `ogee` (three steps) or `square`. It stops at the doors, at the width of their model, so at their casing |
 
 - `true` in place of an object gives these sizes; `color` is `#F4F2EC` by
   default. `add_trim` takes the same keys as `modify_room`, with `room`.
+  `"room":"all"` builds them for every indoor room that straight walls face,
+  of one level with `level`, each room with its own piece.
 - Only the straight walls of the level of the room are followed, where the
   room is in front of them; `walls` limits the molding to some of them.
 - A molding is cut at the doors and the windows it would cross: a rail stops

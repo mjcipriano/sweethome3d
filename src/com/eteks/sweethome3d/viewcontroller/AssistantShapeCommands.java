@@ -220,6 +220,28 @@ class AssistantShapeCommands {
   }
 
   /**
+   * Gives a door the model of a style, at its size and its place.
+   * @return a description of the door
+   */
+  String setDoorStyle(HomePieceOfFurniture piece, Map<String, Object> style) throws IOException {
+    List<String> buildNotes = new ArrayList<String>();
+    AssistantGeneratedModel model = AssistantFurnitureBuilder.build(
+        AssistantDoorStyles.getParts((com.eteks.sweethome3d.model.HomeDoorOrWindow)piece, style), buildNotes);
+    Map<String, String> properties = new LinkedHashMap<String, String>();
+    properties.put(AssistantDoorStyles.STYLE_PROPERTY, toJson(style));
+    // The colors of the style replace the ones the piece had
+    piece.setColor(null);
+    piece.setTexture(null);
+    piece.setModelMaterials(null);
+    piece.setModelTransformations(null);
+    piece.setModelRotation(new float [][] {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}});
+    Content planIcon = piece.getPlanIcon();
+    replaceModel(piece, model, piece.getX(), piece.getY(), piece.getElevation(), piece.getWidth(), piece.getDepth(), piece.getHeight(),
+        null, properties);
+    return "is " + AssistantDoorStyles.describe(style) + ": it keeps its size, its place, its swing and the opening it cuts in its wall";
+  }
+
+  /**
    * Replaces the model, the size and the place of a piece, in an undoable way.
    */
   void replaceModel(final HomePieceOfFurniture piece, AssistantGeneratedModel model,

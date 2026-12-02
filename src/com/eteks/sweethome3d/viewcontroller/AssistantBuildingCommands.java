@@ -95,7 +95,7 @@ class AssistantBuildingCommands {
           java.util.Map<String, Object> trimParameters = new java.util.LinkedHashMap<String, Object>();
           trimParameters.put("action", "add_trim");
           trimParameters.put("room", this.executor.getId(room));
-          for (String key : new String [] {"chair_rail", "crown", "wainscot", "walls"}) {
+          for (String key : new String [] {"chair_rail", "crown", "wainscot", "baseboard", "walls"}) {
             if (command.getParameters().get(key) != null) {
               trimParameters.put(key, command.getParameters().get(key));
             }
@@ -105,7 +105,7 @@ class AssistantBuildingCommands {
         if (AssistantTrimCommands.hasOnlyTrim(command)) {
           return true;
         }
-        for (String key : new String [] {"chair_rail", "crown", "wainscot", "walls"}) {
+        for (String key : new String [] {"chair_rail", "crown", "wainscot", "baseboard", "walls"}) {
           otherParameters.remove(key);
         }
         command = new AssistantCommand(action, otherParameters);
