@@ -256,6 +256,59 @@ public class AssistantTrimCommandsTest {
   }
 
   @Test
+  public void testWindowKeptInTheLevelUnderItsOwn() {
+    HomePieceOfFurniture window = (HomePieceOfFurniture)HomeItemIds.find(this.home, "F2");
+    Level ground = this.home.getLevels().isEmpty() ? null : this.home.getLevels().get(0);
+    window.setElevation(350);
+    // Above the ceiling with no level there: nothing is built, and the answer tells why
+    String answer = run("{\"action\":\"add_window_treatment\",\"window\":\"F2\",\"type\":\"curtain\"}");
+    assertTrue(answer, answer.contains("above its ceiling at 250 cm"));
+    assertNull(getPiece("Curtain - Zz window"));
+
+    run("{\"action\":\"add_level\",\"name\":\"Upper\"}");
+    ground = this.home.getLevels().get(0);
+    Level upper = this.home.getLevels().get(1);
+    assertSame(ground, window.getLevel());
+    this.home.setSelectedLevel(upper);
+    run("{\"action\":\"add_rectangular_room\",\"name\":\"Bedroom\",\"x\":0,\"y\":0,\"width\":500,\"depth\":400,\"thickness\":10,\"height\":250}");
+    float aboveUpperFloor = ground.getElevation() + 350 - upper.getElevation();
+    assertTrue("The window is in the upper level: " + aboveUpperFloor, aboveUpperFloor > 20 && aboveUpperFloor < 120);
+
+    // The check tells it, with the command that moves it
+    answer = run("{\"action\":\"check_home\"}");
+    assertTrue(answer, answer.contains("belongs to the level \"Upper\""));
+    assertTrue(answer, answer.contains("\"action\":\"move_to_level\",\"id\":\"F2\",\"level\":\"Upper\""));
+
+    // The curtain hangs where the window is seen, down to the floor of the upper level
+    answer = run("{\"action\":\"add_window_treatment\",\"window\":\"F2\",\"type\":\"curtain\"}");
+    HomePieceOfFurniture curtain = getPiece("Curtain - Zz window");
+    assertNotNull(answer, curtain);
+    float curtainBottom = curtain.getLevel().getElevation() + curtain.getElevation();
+    assertEquals(upper.getElevation() + 1, curtainBottom, 1.5f);
+    assertTrue("Above the window: " + curtain.getHeight(), curtainBottom + curtain.getHeight() > ground.getElevation() + 350 + 120);
+    assertTrue("y = " + curtain.getY(), curtain.getY() < 400 && curtain.getY() > 380);
+
+    // Moved to the level it is seen in, the window stays at its height above the ground
+    answer = run("{\"action\":\"move_to_level\",\"id\":\"F2\",\"level\":\"Upper\"}");
+    assertSame(upper, window.getLevel());
+    assertEquals(aboveUpperFloor, window.getElevation(), 0.01f);
+    assertTrue(answer, answer.contains("same height above the ground"));
+    this.homeController.undo();
+    assertSame(ground, window.getLevel());
+    assertEquals(350, window.getElevation(), 0.01f);
+    // Or keeps its elevation when asked
+    answer = run("{\"action\":\"move_to_level\",\"id\":\"F2\",\"level\":\"Upper\",\"keep\":\"relative\"}");
+    assertSame(upper, window.getLevel());
+    assertEquals(350, window.getElevation(), 0.01f);
+    assertTrue(answer, answer.contains("same elevation above its floor"));
+    answer = run("{\"action\":\"move_to_level\",\"id\":\"F2\",\"level\":\"" + ground.getName() + "\",\"keep\":\"absolute\"}");
+    assertEquals(upper.getElevation() + 350 - ground.getElevation(), window.getElevation(), 0.01f);
+    answer = run("{\"action\":\"move_to_level\",\"id\":\"F2\",\"level\":\"Upper\",\"keep\":\"height\"}");
+    assertTrue(answer, answer.contains("\"keep\" is \"absolute\""));
+    assertSame(ground, window.getLevel());
+  }
+
+  @Test
   public void testPiecesGoToTheLevelAsked() {
     run("{\"action\":\"add_level\",\"name\":\"Upper\"}");
     Level ground = this.home.getLevels().get(0);

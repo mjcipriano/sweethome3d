@@ -106,12 +106,44 @@ final class AssistantSmoothShapes {
   }
 
   /**
+   * Adds a face of a curved surface seen from the side that <code>normal</code> points to,
+   * with the place of its vertices on that surface laid flat.
+   */
+  private static void addFace(AssistantMeshBuilder mesh, int [] indices, double [][] surface, double periodX, double periodY,
+                              AssistantMeshBuilder.Material material, boolean smooth, double [] normal) {
+    float [] faceNormal = mesh.getNormal(indices);
+    if (faceNormal == null) {
+      return;
+    }
+    float [][] places = new float [surface.length][];
+    boolean reversed = faceNormal [0] * normal [0] + faceNormal [1] * normal [2] + faceNormal [2] * normal [1] < 0;
+    for (int i = 0; i < places.length; i++) {
+      double [] place = surface [reversed ? places.length - 1 - i : i];
+      places [i] = new float [] {(float)place [0], (float)place [1]};
+    }
+    if (reversed) {
+      AssistantMeshBuilder.reverse(indices);
+    }
+    mesh.addSurfaceFace(indices, material, smooth, places, (float)periodX, (float)periodY);
+  }
+
+  /**
    * Adds a face seen from the side opposite to <code>inside</code>.
    */
   private static void addFaceAround(AssistantMeshBuilder mesh, int [] indices, AssistantMeshBuilder.Material material,
                                     boolean smooth, double [] inside) {
     float [] center = mesh.getCenter(indices);
     addFace(mesh, indices, material, smooth, new double [] {center [0] - inside [0], center [2] - inside [1], center [1] - inside [2]});
+  }
+
+  /**
+   * Adds a face of a curved surface seen from the side opposite to <code>inside</code>.
+   */
+  private static void addFaceAround(AssistantMeshBuilder mesh, int [] indices, double [][] surface, double periodY,
+                                    AssistantMeshBuilder.Material material, boolean smooth, double [] inside) {
+    float [] center = mesh.getCenter(indices);
+    addFace(mesh, indices, surface, 0, periodY, material, smooth,
+        new double [] {center [0] - inside [0], center [2] - inside [1], center [1] - inside [2]});
   }
 
   // ---- Curves ----
@@ -320,14 +352,23 @@ final class AssistantSmoothShapes {
         rings [i][end] = ring;
       }
     }
-    // The sides
+    // The sides, a texture running along the path and around the section
+    double [] around = new double [sides + 1];
+    double meanScale = (taper [0] + taper [1]) / 2;
+    for (int side = 0; side < sides; side++) {
+      double [] corner = section [side];
+      double [] next = section [(side + 1) % sides];
+      around [side + 1] = around [side] + Math.hypot(next [0] - corner [0], next [1] - corner [1]) * meanScale;
+    }
     for (int i = 0; i < spans; i++) {
       double [] middle = mix(points.get(i), points.get((i + 1) % count), 0, 1, 0.5);
       for (int side = 0; side < sides; side++) {
         int first = round ? side : 2 * side;
         int second = round ? (side + 1) % sides : 2 * side + 1;
         addFaceAround(mesh, new int [] {rings [i][0][first], rings [i][0][second], rings [i][1][second], rings [i][1][first]},
-            material, curved || round, middle);
+            new double [][] {{distances [i], around [side]}, {distances [i], around [side + 1]},
+                             {distances [i + 1], around [side + 1]}, {distances [i + 1], around [side]}},
+            round ? around [sides] : 0, material, curved || round, middle);
       }
     }
     // The ends
@@ -464,7 +505,19 @@ final class AssistantSmoothShapes {
     boolean whole = angle >= 359.99;
     int columns = whole ? segments : segments + 1;
     double turn = Math.toRadians(Math.max(1, Math.min(360, angle)));
+    // A texture runs around the axis at the mean radius of the profile, and along the profile
+    double radius = 0;
+    double profileLength = 0;
+    for (int i = 0; i + 1 < points.size(); i++) {
+      double length = Math.hypot(points.get(i + 1) [0] - points.get(i) [0], points.get(i + 1) [1] - points.get(i) [1]);
+      radius += (points.get(i + 1) [0] + points.get(i) [0]) / 2 * length;
+      profileLength += length;
+    }
+    radius = profileLength > 0 ? radius / profileLength : 0;
+    double along = 0;
     for (List<double []> strip : strips) {
+      boolean cap = strip.size() == 2 && Math.abs(strip.get(0) [1] - strip.get(1) [1]) < 1E-6
+          && (strip.get(0) [0] < 1E-4 || strip.get(1) [0] < 1E-4);
       int [][] stripRings = new int [strip.size()][];
       for (int i = 0; i < strip.size(); i++) {
         double [] point = strip.get(i);
@@ -485,6 +538,7 @@ final class AssistantSmoothShapes {
         // Seen from the right of the profile as it is drawn
         double outward = end [1] - start [1];
         double upward = -(end [0] - start [0]);
+        double length = Math.hypot(outward, upward);
         for (int column = 0; column < segments; column++) {
           int next = (column + 1) % columns;
           double around = turn * (column + 0.5) / segments;
@@ -501,11 +555,34 @@ final class AssistantSmoothShapes {
           } else {
             face = new int [] {lower [column], lower [next], upper [next], upper [column]};
           }
-          addFace(mesh, face, material, true, normal);
+          if (cap || !(radius > 0)) {
+            addFace(mesh, face, material, true, normal);
+          } else {
+            addFace(mesh, face, getPlaces(face.length, lower.length == 1, -radius * turn * column / segments,
+                -radius * turn * (column + 1) / segments, along, along + length), whole ? 2 * Math.PI * radius : 0, 0,
+                material, true, normal);
+          }
+        }
+        if (!cap) {
+          along += length;
         }
       }
     }
     return true;
+  }
+
+  /**
+   * Returns the places on a surface of the vertices of a face between two rings and two columns:
+   * a quadrilateral, or a triangle whose lower or upper ring is one point.
+   */
+  private static double [][] getPlaces(int count, boolean lowerPoint, double left, double right, double bottom, double top) {
+    if (count == 4) {
+      return new double [][] {{left, bottom}, {right, bottom}, {right, top}, {left, top}};
+    } else if (lowerPoint) {
+      return new double [][] {{(left + right) / 2, bottom}, {left, top}, {right, top}};
+    } else {
+      return new double [][] {{left, bottom}, {right, bottom}, {(left + right) / 2, top}};
+    }
   }
 
   /**
@@ -533,7 +610,7 @@ final class AssistantSmoothShapes {
       profile.add(new double [] {diameter / 2 + Math.cos(angle) * tube / 2, Math.sin(angle) * tube / 2});
     }
     List<double []> strip = new ArrayList<double []>(profile);
-    return addStrip(mesh, material, strip, true, diameter > 40 ? 48 : 32, axis);
+    return addStrip(mesh, material, strip, true, diameter > 40 ? 48 : 32, axis, diameter / 2);
   }
 
   /**
@@ -551,14 +628,14 @@ final class AssistantSmoothShapes {
       double angle = Math.PI / 2 * i / 6;
       profile.add(new double [] {i == 6 ? 0 : radius * Math.cos(angle), straight + radius * Math.sin(angle)});
     }
-    return addStrip(mesh, material, profile, false, diameter > 12 ? 24 : 16, axis);
+    return addStrip(mesh, material, profile, false, diameter > 12 ? 24 : 16, axis, radius);
   }
 
   /**
    * Adds a profile turned around the axis, whose points share their rings.
    */
   private static boolean addStrip(AssistantMeshBuilder mesh, AssistantMeshBuilder.Material material, List<double []> strip,
-                                  boolean ring, int segments, String axis) {
+                                  boolean ring, int segments, String axis, double radius) {
     int [][] rings = new int [strip.size()][];
     for (int i = 0; i < strip.size(); i++) {
       double [] point = strip.get(i);
@@ -574,9 +651,11 @@ final class AssistantSmoothShapes {
         }
       }
     }
+    double along = 0;
     for (int i = 0; i + 1 < strip.size(); i++) {
       double outward = strip.get(i + 1) [1] - strip.get(i) [1];
       double upward = -(strip.get(i + 1) [0] - strip.get(i) [0]);
+      double length = Math.hypot(outward, upward);
       for (int column = 0; column < segments; column++) {
         int next = (column + 1) % segments;
         double around = 2 * Math.PI * (column + 0.5) / segments;
@@ -586,10 +665,15 @@ final class AssistantSmoothShapes {
         if (lower.length == 1 && upper.length == 1) {
           continue;
         }
-        addFace(mesh, lower.length == 1 ? new int [] {lower [0], upper [column], upper [next]}
+        int [] face = lower.length == 1 ? new int [] {lower [0], upper [column], upper [next]}
             : upper.length == 1 ? new int [] {lower [column], lower [next], upper [0]}
-            : new int [] {lower [column], lower [next], upper [next], upper [column]}, material, true, normal);
+            : new int [] {lower [column], lower [next], upper [next], upper [column]};
+        // A texture runs around the axis and along the profile
+        addFace(mesh, face, getPlaces(face.length, lower.length == 1, -2 * Math.PI * radius * column / segments,
+            -2 * Math.PI * radius * (column + 1) / segments, along, along + length), 2 * Math.PI * radius, 0,
+            material, true, normal);
       }
+      along += length;
     }
     return true;
   }
@@ -668,11 +752,19 @@ final class AssistantSmoothShapes {
         for (int i = 0; i + 1 < samples [a].length; i++) {
           for (int j = 0; j + 1 < samples [b].length; j++) {
             int [] face = {grid [i][j], grid [i + 1][j], grid [i + 1][j + 1], grid [i][j + 1]};
+            int [][] corners = {{i, j}, {i + 1, j}, {i + 1, j + 1}, {i, j + 1}};
             // Without the corners that the edges of the box bring together
             List<Integer> distinct = new ArrayList<Integer>();
-            for (int index : face) {
-              if (!distinct.contains(Integer.valueOf(index))) {
-                distinct.add(Integer.valueOf(index));
+            List<double []> places = new ArrayList<double []>();
+            for (int k = 0; k < face.length; k++) {
+              if (!distinct.contains(Integer.valueOf(face [k]))) {
+                distinct.add(Integer.valueOf(face [k]));
+                // Each side laid flat with half of the round edges around it, the texture upright
+                double alongA = getUnfolded(samples [a][corners [k][0]], half [a] - radius, radius);
+                double alongB = getUnfolded(samples [b][corners [k][1]], half [b] - radius, radius);
+                places.add(fixed == 2 ? new double [] {alongA, -sign * alongB}
+                    : fixed == 0 ? new double [] {-sign * alongA, alongB}
+                    : new double [] {sign * alongB, alongA});
               }
             }
             if (distinct.size() < 3) {
@@ -684,11 +776,19 @@ final class AssistantSmoothShapes {
             }
             double [] normal = unit(add(add(normals [i][j], normals [i + 1][j], 1), add(normals [i + 1][j + 1], normals [i][j + 1], 1), 1));
             boolean flatFace = flat [i][j] && flat [i + 1][j] && flat [i + 1][j + 1] && flat [i][j + 1];
-            addFace(mesh, indices, material, soft || !flatFace, normal);
+            addFace(mesh, indices, places.toArray(new double [places.size()][]), 0, 0, material, soft || !flatFace, normal);
           }
         }
       }
     }
     return true;
+  }
+
+  /**
+   * Returns how far from the middle of a side of a rounded box a sample is, once its round edge is laid flat.
+   */
+  private static double getUnfolded(double sample, double flat, double radius) {
+    double beyond = Math.abs(sample) - flat;
+    return beyond <= 0 ? sample : Math.signum(sample) * (flat + radius * Math.atan(beyond / radius));
   }
 }

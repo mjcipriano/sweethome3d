@@ -116,6 +116,30 @@ final class HomeDefects {
   }
 
   /**
+   * Returns the level a piece is seen in when it isn't its own: the highest level whose floor is at the
+   * bottom of the piece or under it if the piece starts above the floor of a level above its own, or if
+   * the piece is wholly under the floor of its level. Returns <code>null</code> if the piece is seen in
+   * its own level.
+   */
+  static Level getLevelAtHeight(Home home, HomePieceOfFurniture piece) {
+    Level level = piece.getLevel();
+    if (level == null) {
+      return null;
+    }
+    float bottom = level.getElevation() + piece.getElevation();
+    boolean under = piece.getElevation() + piece.getHeight() <= 0.5f;
+    Level best = null;
+    for (Level other : home.getLevels()) {
+      if (other != level && bottom >= other.getElevation() - 1
+          && (under ? other.getElevation() < level.getElevation() - 1 : other.getElevation() > level.getElevation() + 1)
+          && (best == null || other.getElevation() > best.getElevation())) {
+        best = other;
+      }
+    }
+    return best;
+  }
+
+  /**
    * Returns the height of a wall at a place of its length between 0 and 1.
    */
   static float getWallHeight(Home home, Wall wall, float t) {

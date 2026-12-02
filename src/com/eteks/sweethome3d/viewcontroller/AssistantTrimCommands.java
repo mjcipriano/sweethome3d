@@ -731,11 +731,16 @@ final class AssistantTrimCommands {
     double ny = Math.cos(window.getAngle());
     double [] chosen = null;
     int sides = 0;
+    // The level the window is seen in, when it is kept in a level under it
+    Level level = HomeDefects.getLevelAtHeight(this.home, window);
+    if (level == null) {
+      level = window.getLevel();
+    }
     for (int sign = -1; sign <= 1; sign += 2) {
       double x = window.getX() + sign * nx * (window.getDepth() / 2 + 25);
       double y = window.getY() + sign * ny * (window.getDepth() / 2 + 25);
       for (Room room : this.home.getRooms()) {
-        if (room.getLevel() == window.getLevel() && room.getPointCount() >= 3 && room.containsPoint((float)x, (float)y, 0)
+        if (room.getLevel() == level && room.getPointCount() >= 3 && room.containsPoint((float)x, (float)y, 0)
             && (wantedRoom != null ? room == wantedRoom : !HomeDefects.isOutdoorRoom(this.home, room) && !HomeDefects.isVoidRoom(room))) {
           chosen = new double [] {sign * nx, sign * ny};
           sides++;
@@ -888,7 +893,16 @@ final class AssistantTrimCommands {
     double width = Math.hypot(frame.x2 - frame.x1, frame.y2 - frame.y1);
     double bottom = heights [0];
     // Under the ceiling of the level, where a window drawn taller than its wall goes on above it
-    double ceiling = HomeDefects.getLevelHeight(this.home, windows.get(0).getLevel());
+    // A window kept in a level under the one it is seen in gets its treatment where it is seen
+    Level seenLevel = HomeDefects.getLevelAtHeight(this.home, windows.get(0));
+    double floor = seenLevel != null ? seenLevel.getElevation() - windows.get(0).getLevel().getElevation() : 0;
+    double ceiling = floor + HomeDefects.getLevelHeight(this.home, seenLevel != null ? seenLevel : windows.get(0).getLevel());
+    if (heights [0] >= ceiling - 12) {
+      throw new IOException("the window " + this.executor.getId(windows.get(0)) + " is at " + Math.round(heights [0])
+          + " cm in the level \"" + (windows.get(0).getLevel() != null ? windows.get(0).getLevel().getName() : "") + "\", "
+          + "above its ceiling at " + Math.round(ceiling) + " cm, and no level is at that height: nothing was built. "
+          + "Move the window to the level it is seen in with move_to_level, or correct its elevation");
+    }
     double top = Math.min(heights [1], ceiling - 2);
     double windowHeight = Math.max(10, top - bottom);
     List<Object> parts = new ArrayList<Object>();
@@ -956,14 +970,14 @@ final class AssistantTrimCommands {
       }
       double rod = Math.min(top + 8, ceiling - 4);
       if (spec.get("rod_height") != null) {
-        rod = number(spec, "rod_height", Double.NaN);
+        rod = floor + number(spec, "rod_height", Double.NaN);
         if (!(rod >= bottom + 20 && rod <= ceiling - 2.5)) {
-          throw new IOException("\"rod_height\" is the height of the rod above the floor, from " + Math.round(bottom + 20)
-              + " to " + Math.round(ceiling - 2.5) + " cm here");
+          throw new IOException("\"rod_height\" is the height of the rod above the floor, from " + Math.round(bottom - floor + 20)
+              + " to " + Math.round(ceiling - floor - 2.5) + " cm here");
         }
       }
       // Down to the floor, or to under the sill of a window with "length":"sill"
-      double hem = "sill".equals(spec.get("length")) && bottom > 20 ? bottom - 10 : 1;
+      double hem = "sill".equals(spec.get("length")) && bottom - floor > 20 ? bottom - 10 : floor + 1;
       addBar(parts, frame, -15, width + 15, 7, 9.5, rod, 2.5, rodColor, 1);
       if (open < 0.02) {
         addFolds(parts, frame, -10, width + 10, 8.25, fullness, hem, rod - hem, color, opacity);
