@@ -92,7 +92,12 @@ class AssistantSceneCommands {
         + "  {\"action\":\"list_materials\",\"id\":\"F1\"}  (the names of the materials of the 3D model of a piece, with the ones changed)\n"
         + "  {\"action\":\"set_material\",\"ids\":[\"F1\"],\"material\":\"<name>\",\"color\":\"#RRGGBB\"}  (or several materials at once, on \"ids\" or "
         + "\"where\", with \"materials\":{\"Frame\":\"#A3A7AB\",\"default\":\"#8E9398\"}, \"default\" being every other material and a value "
-        + "being a color or {\"color\",\"texture\",\"shininess\",\"opacity\"}. \"opacity\" from 0.05 to 1 with a color makes a material "
+        + "being a color or {\"color\",\"texture\",\"shininess\",\"opacity\",\"finish\"}. "
+        + "\"finish\":\"mirror|chrome|polished_metal|brushed_metal|satin_metal|glass|frosted_glass|gloss_paint|ceramic|matte|fabric\" "
+        + "says what the material does with light: a mirror and chrome reflect the home in a ray-traced picture, brushed and satin "
+        + "metal reflect it blurred; \"tint\":\"#C9A24A\" colors a metal (brass, copper, bronze) or a glass, \"reflectivity\" and "
+        + "\"roughness\" from 0 to 1 set it by hand; without \"material\", the finish goes to every material of the piece, as for a "
+        + "mirror made of one box. The parts of create_furniture take \"finish\" and \"tint\" too. \"opacity\" from 0.05 to 1 with a color makes a material "
         + "translucent, as sheer curtains or a glass shade. With \"material\", recolors ONE material of the model "
         + "of a piece and leaves the others: the fabric of a sofa without its legs. \"texture\":\"<texture name>\" instead of color, "
         + "\"shininess\":0-100, \"reset\":true to give back the look of the model; material may be a part of the name)\n";
@@ -771,7 +776,9 @@ class AssistantSceneCommands {
     }
     boolean reset = command.getBoolean("reset", false);
     String materialName = command.getString("material");
-    if (materialName == null && !reset) {
+    boolean everyMaterial = materialName == null && !reset
+        && (command.has("finish") || command.has("reflectivity") || command.has("roughness"));
+    if (materialName == null && !reset && !everyMaterial) {
       throw new IOException("give the name of the \"material\" (list_materials gives the names), or \"reset\":true");
     }
     Integer color = null;
@@ -791,8 +798,39 @@ class AssistantSceneCommands {
       }
       alpha = Integer.valueOf((int)Math.round(opacity * 255));
     }
+    // A finish: what a mirror, a metal or a glass does with light
+    String finish = null;
+    double reflectivity = 0;
+    double roughness = 1;
+    if (!reset && (command.has("finish") || command.has("reflectivity") || command.has("roughness"))) {
+      finish = command.has("finish") ? AssistantFinishes.getName(command.getParameters().get("finish")) : "custom";
+      if (finish == null) {
+        throw new IOException("the \"finish\" of a material is one of " + AssistantFinishes.NAMES
+            + "; \"reflectivity\" and \"roughness\" from 0 to 1 set it by hand");
+      }
+      double [] preset = AssistantFinishes.getPreset(finish);
+      reflectivity = command.getDouble("reflectivity", preset [0]);
+      roughness = command.getDouble("roughness", preset [1]);
+      if (!(reflectivity >= 0 && reflectivity <= 1) || !(roughness >= 0 && roughness <= 1)) {
+        throw new IOException("\"reflectivity\" and \"roughness\" go from 0 to 1");
+      }
+      if (command.getString("tint") != null) {
+        // The color of a metal or of a tinted glass
+        color = Integer.valueOf(parse(command.getString("tint"), "tint") | 0xFF000000);
+      }
+      if (color == null && texture == null && AssistantFinishes.getColor(finish) != null) {
+        color = Integer.valueOf(AssistantFinishes.getColor(finish).intValue() | 0xFF000000);
+      }
+      if (shininess == null) {
+        shininess = Float.valueOf(command.has("finish") && !command.has("reflectivity") && !command.has("roughness")
+            ? (float)preset [2] : (float)Math.max(0, Math.min(1, (reflectivity + 0.2) * (1 - roughness))));
+      }
+      if (alpha == null && preset [3] < 1 && texture == null) {
+        alpha = Integer.valueOf((int)Math.round(preset [3] * 255));
+      }
+    }
     if (!reset && color == null && texture == null && shininess == null && alpha == null) {
-      throw new IOException("give a \"color\", a \"texture\", a \"shininess\" or an \"opacity\" for the material");
+      throw new IOException("give a \"color\", a \"texture\", a \"shininess\", an \"opacity\" or a \"finish\" for the material");
     }
     final List<HomePieceOfFurniture> changed = new ArrayList<HomePieceOfFurniture>();
     final List<Object []> newStates = new ArrayList<Object []>();
@@ -801,14 +839,17 @@ class AssistantSceneCommands {
       HomeMaterial [] oldMaterials = piece.getModelMaterials();
       if (reset && materialName == null) {
         changed.add(piece);
-        newStates.add(new Object [] {null, piece.getColor(), piece.getTexture()});
+        newStates.add(new Object [] {null, piece.getColor(), piece.getTexture(), null});
         done.add(describe(piece));
         continue;
       }
       List<String> names = getMaterialNames(piece);
       List<Integer> matches = new ArrayList<Integer>();
       for (int i = 0; i < names.size(); i++) {
-        if (names.get(i).equalsIgnoreCase(materialName.trim())) {
+        if (everyMaterial) {
+          // A finish given without a material is the one of the whole piece
+          matches.add(Integer.valueOf(i));
+        } else if (names.get(i).equalsIgnoreCase(materialName.trim())) {
           matches.clear();
           matches.add(Integer.valueOf(i));
           break;
@@ -825,6 +866,14 @@ class AssistantSceneCommands {
         materials [i] = find(oldMaterials, names.get(i));
       }
       int refused = 0;
+      Map<String, String> finishes = AssistantFinishes.parse(piece.getProperty(AssistantFinishes.PROPERTY));
+      for (Integer match : matches) {
+        if (reset) {
+          finishes.remove(names.get(match.intValue()));
+        } else if (finish != null) {
+          finishes.put(names.get(match.intValue()), AssistantFinishes.format(finish, reflectivity, roughness));
+        }
+      }
       for (Integer match : matches) {
         HomeMaterial old = materials [match.intValue()];
         Integer newColor = texture != null ? null : color != null ? color : old != null ? old.getColor() : null;
@@ -853,7 +902,7 @@ class AssistantSceneCommands {
       }
       changed.add(piece);
       // The materials of a model show only without a color or a texture for the whole piece
-      newStates.add(new Object [] {any ? materials : null, null, null});
+      newStates.add(new Object [] {any ? materials : null, null, null, AssistantFinishes.format(finishes)});
       StringBuilder matched = new StringBuilder();
       for (Integer match : matches) {
         matched.append(matched.length() > 0 ? ", " : "").append('"').append(names.get(match.intValue())).append('"');
@@ -865,7 +914,8 @@ class AssistantSceneCommands {
     }
     final List<Object []> oldStates = new ArrayList<Object []>();
     for (HomePieceOfFurniture piece : changed) {
-      oldStates.add(new Object [] {piece.getModelMaterials(), piece.getColor(), piece.getTexture()});
+      oldStates.add(new Object [] {piece.getModelMaterials(), piece.getColor(), piece.getTexture(),
+                                   piece.getProperty(AssistantFinishes.PROPERTY)});
     }
     Runnable redo = new Runnable() {
         public void run() {
@@ -883,6 +933,13 @@ class AssistantSceneCommands {
     for (int i = 0; i < done.size(); i++) {
       text.append(i > 0 ? ", " : "").append(done.get(i));
     }
+    if (finish != null) {
+      text.append(": ").append("custom".equals(finish) ? "a finish" : finish.replace('_', ' ')).append(" (reflectivity ")
+          .append(AssistantStructureCommands.format((float)reflectivity)).append(", roughness ")
+          .append(AssistantStructureCommands.format((float)roughness)).append("), which ")
+          .append(AssistantFinishes.describe(finish, reflectivity, roughness))
+          .append(" (get_3d_image with \"renderer\":\"raytrace\"); the everyday 3D view shows it as a color that shines, without reflection");
+    }
     notes.add(text.toString());
   }
 
@@ -892,6 +949,7 @@ class AssistantSceneCommands {
       pieces.get(i).setColor((Integer)state [1]);
       pieces.get(i).setTexture((HomeTexture)state [2]);
       pieces.get(i).setModelMaterials((HomeMaterial [])state [0]);
+      pieces.get(i).setProperty(AssistantFinishes.PROPERTY, (String)state [3]);
     }
   }
 }

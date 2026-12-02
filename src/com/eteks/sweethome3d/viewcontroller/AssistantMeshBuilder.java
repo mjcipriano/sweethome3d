@@ -75,6 +75,16 @@ final class AssistantMeshBuilder {
     private int           pixelsSize;
     /** <code>true</code> if its image lets see through parts of it. */
     private boolean       cutOut;
+    /** How much it shines in the 3D view, from 0 to 1. */
+    private float         shininess;
+
+    String getName() {
+      return this.name;
+    }
+
+    void setShininess(float shininess) {
+      this.shininess = shininess;
+    }
 
     private Material(String name, int color, byte [] image, String imageName,
                      float textureWidth, float textureHeight, float angle, float xOffset, float yOffset) {
@@ -322,6 +332,7 @@ final class AssistantMeshBuilder {
           material.textureWidth, material.textureHeight, material.angle, material.xOffset, material.yOffset);
       named.opacity = material.opacity;
       named.glow = material.glow;
+      named.shininess = material.shininess;
       this.materials.put(key, named);
     }
     return named;
@@ -732,6 +743,10 @@ final class AssistantMeshBuilder {
           material.imageName);
       if (material.opacity < 1) {
         description = description.replace("\nd 1\n", String.format(Locale.US, "\nd %.2f\n", material.opacity));
+      }
+      if (material.shininess > 0) {
+        description = description.replace("\nKs 0 0 0\n", String.format(Locale.US, "\nKs %.2f %.2f %.2f\nNs %.1f\n",
+            material.shininess, material.shininess, material.shininess, material.shininess * 128)).replace("illum 1", "illum 2");
       }
       if (material.glow > 0) {
         description += String.format(Locale.US, "Ke %.4f %.4f %.4f\n", material.glow * ((material.color >> 16) & 0xFF) / 255f,

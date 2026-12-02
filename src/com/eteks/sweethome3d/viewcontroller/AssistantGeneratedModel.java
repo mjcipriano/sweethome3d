@@ -58,6 +58,18 @@ public class AssistantGeneratedModel {
   private static final float RAIL_THICKNESS = 4;
 
   private Content planIcon;
+  private String  finishes;
+
+  /**
+   * Returns the finishes of the materials of the model, as a piece keeps them, or <code>null</code>.
+   */
+  String getFinishes() {
+    return this.finishes;
+  }
+
+  void setFinishes(String finishes) {
+    this.finishes = finishes;
+  }
 
   /**
    * Returns the picture of the model seen from the top, or <code>null</code>.
