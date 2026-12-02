@@ -1,5 +1,23 @@
 # Changelog
 
+## [7.45.0](https://github.com/mjcipriano/sweethome3d/compare/v7.44.0...v7.45.0) (2026-12-02)
+
+
+### Features
+
+* a room takes a sloped ceiling of its own (ceiling_slopes) ([dbdae43](https://github.com/mjcipriano/sweethome3d/commit/dbdae43b6896821c044be1441c827fd9f529ccc8))
+* a room takes a sloped ceiling of its own, for a knee wall under a roof that isn't modeled ([181af8a](https://github.com/mjcipriano/sweethome3d/commit/181af8a4daa117b877e2887907022cd40ab21ea5)), closes [#289](https://github.com/mjcipriano/sweethome3d/issues/289)
+* an edge of a roof takes its own eave height (knee wall on one side) ([41b3cf5](https://github.com/mjcipriano/sweethome3d/commit/41b3cf50fb57741fd0f5c868a9e2050f5f2708b1))
+* an edge of a roof takes its own eave height, for a roof that comes down to a knee wall on one side ([73af2c9](https://github.com/mjcipriano/sweethome3d/commit/73af2c94dd87807f3fb7aa325dda1f2a1a584b4c)), closes [#289](https://github.com/mjcipriano/sweethome3d/issues/289)
+
+
+### Bug Fixes
+
+* a catalog piece is found by the whole form a search prints ([e483d78](https://github.com/mjcipriano/sweethome3d/commit/e483d78895d0240a6418d34c3a2553583c47a021))
+* a catalog piece is found by the whole form a search prints, name and handle between brackets ([208109f](https://github.com/mjcipriano/sweethome3d/commit/208109fb6e29e619829c11c79524b9872afbd811))
+* textures wrap around curved parts, treatments are built at windows kept in the level under theirs ([818633c](https://github.com/mjcipriano/sweethome3d/commit/818633c7376583d9e24ee8025dbf3a31867c89ee)), closes [#288](https://github.com/mjcipriano/sweethome3d/issues/288)
+* textures wrap around curved parts; treatments, move_to_level and check_home handle a window kept in the wrong level ([afaf272](https://github.com/mjcipriano/sweethome3d/commit/afaf2721ea10f97a5bba6d7c28865294ccf74be7))
+
 ## [7.44.0](https://github.com/mjcipriano/sweethome3d/compare/v7.43.0...v7.44.0) (2026-12-01)
 
 
