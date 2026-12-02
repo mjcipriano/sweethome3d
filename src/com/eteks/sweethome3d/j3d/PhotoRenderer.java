@@ -139,6 +139,7 @@ public class PhotoRenderer extends AbstractPhotoRenderer {
   private String  sunSkyLightName;
   private String  sunLightName;
   private final Map<Selectable, String []>         homeItemsNames     = new HashMap<Selectable, String []>();
+  private Map<String, float []>                    exportedFinishes;
   private final Map<TransparentTextureKey, String> textureImagesCache = new HashMap<TransparentTextureKey, String>();
   private Thread renderingThread;
 
@@ -698,7 +699,12 @@ public class PhotoRenderer extends AbstractPhotoRenderer {
   private String [] exportNode(Node node, boolean ignoreTransparency, boolean silk,
                                 float lightPower, String [] lightSourceMaterialNames) throws IOException {
     List<String> nodeNames = new ArrayList<String>();
-    exportNode(node, ignoreTransparency, silk, lightPower, lightSourceMaterialNames, nodeNames, new Transform3D());
+    this.exportedFinishes = getFinishes(node.getUserData());
+    try {
+      exportNode(node, ignoreTransparency, silk, lightPower, lightSourceMaterialNames, nodeNames, new Transform3D());
+    } finally {
+      this.exportedFinishes = null;
+    }
     return nodeNames.toArray(new String [nodeNames.size()]);
   }
 
@@ -797,7 +803,21 @@ public class PhotoRenderer extends AbstractPhotoRenderer {
             appearanceName = "shader" + uuid;
             boolean mirror = shapeName != null
                 && shapeName.startsWith(ModelManager.MIRROR_SHAPE_PREFIX);
-            exportAppearance(appearance, appearanceName, mirror, ignoreTransparency, silk);
+            // The finish that the piece keeps for this material
+            float [] finish = null;
+            if (this.exportedFinishes != null) {
+              try {
+                finish = this.exportedFinishes.get(appearance.getName());
+              } catch (NoSuchMethodError ex) {
+                // getName not supported with Java 3D < 1.4
+              }
+            }
+            if (finish != null && !exportFinish(appearance, appearanceName, finish)) {
+              finish = null;
+            }
+            if (finish == null) {
+              exportAppearance(appearance, appearanceName, mirror, ignoreTransparency, silk);
+            }
             nodeNames.add(appearanceName);
           }
         }
@@ -1257,6 +1277,62 @@ public class PhotoRenderer extends AbstractPhotoRenderer {
       }
     }
     return null;
+  }
+
+  /**
+   * Returns the finishes that a piece of furniture keeps for the materials of its model in its property
+   * <code>assistantFinishes</code>: for the name of each material, {reflectivity, roughness}.
+   */
+  private static Map<String, float []> getFinishes(Object item) {
+    String property = item instanceof HomePieceOfFurniture
+        ? ((HomePieceOfFurniture)item).getProperty("assistantFinishes") : null;
+    if (property == null) {
+      return null;
+    }
+    Map<String, float []> finishes = new HashMap<String, float []>();
+    for (String finish : property.split(";")) {
+      int equal = finish.lastIndexOf('=');
+      String [] values = equal > 0 ? finish.substring(equal + 1).split(",") : new String [0];
+      if (values.length >= 3) {
+        try {
+          finishes.put(finish.substring(0, equal), new float [] {Float.parseFloat(values [1]), Float.parseFloat(values [2])});
+        } catch (NumberFormatException ex) {
+          // Not a finish
+        }
+      }
+    }
+    return finishes.isEmpty() ? null : finishes;
+  }
+
+  /**
+   * Exports an appearance with a finish as a SunFlow shader: a mirror for what reflects sharply,
+   * a glossy shader for what reflects blurred.
+   * @return <code>false</code> if the finish needs no shader of its own
+   */
+  private boolean exportFinish(Appearance appearance, String appearanceName, float [] finish) throws IOException {
+    float reflectivity = finish [0];
+    float roughness = finish [1];
+    TransparencyAttributes transparencyAttributes = appearance.getTransparencyAttributes();
+    Material material = appearance.getMaterial();
+    if (reflectivity < 0.3f || material == null
+        || transparencyAttributes != null && transparencyAttributes.getTransparency() > 0) {
+      // As its shininess and its transparency tell
+      return false;
+    }
+    Color3f color = new Color3f();
+    material.getDiffuseColor(color);
+    if (roughness <= 0.06f && reflectivity >= 0.75f) {
+      this.sunflow.parameter("color", null, new float [] {color.x * reflectivity, color.y * reflectivity, color.z * reflectivity});
+      this.sunflow.shader(appearanceName, "mirror");
+    } else {
+      float diffuse = (1 - reflectivity) * 0.6f;
+      this.sunflow.parameter("diffuse", null, new float [] {color.x * diffuse, color.y * diffuse, color.z * diffuse});
+      this.sunflow.parameter("specular", null, new float [] {color.x * reflectivity, color.y * reflectivity, color.z * reflectivity});
+      this.sunflow.parameter("glossyness", Math.max(0.005f, roughness * roughness * 0.6f));
+      this.sunflow.parameter("samples", roughness > 0.06f ? 6 : 1);
+      this.sunflow.shader(appearanceName, "uber");
+    }
+    return true;
   }
 
   /**

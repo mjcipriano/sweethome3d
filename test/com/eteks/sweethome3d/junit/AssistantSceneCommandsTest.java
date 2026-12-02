@@ -153,6 +153,29 @@ public class AssistantSceneCommandsTest {
   }
 
   @Test
+  public void testPartsWithAFinish() {
+    String summary = run("{\"action\":\"create_furniture\",\"name\":\"Zz faucet\",\"x\":50,\"y\":50,\"parts\":["
+        + "{\"shape\":\"sphere\",\"x\":0,\"y\":0,\"z\":0,\"diameter\":10,\"finish\":\"chrome\"},"
+        + "{\"shape\":\"box\",\"x\":20,\"y\":0,\"z\":0,\"width\":10,\"depth\":10,\"height\":10,\"finish\":\"polished_metal\",\"tint\":\"#C9A24A\"},"
+        + "{\"shape\":\"box\",\"x\":40,\"y\":0,\"z\":0,\"width\":10,\"depth\":10,\"height\":10,\"finish\":\"polished_metal\",\"tint\":\"#C9A24A\"},"
+        + "{\"shape\":\"box\",\"x\":60,\"y\":0,\"z\":0,\"width\":10,\"depth\":10,\"height\":10,\"color\":\"#C9A24A\"},"
+        + "{\"shape\":\"box\",\"x\":80,\"y\":0,\"z\":0,\"width\":10,\"depth\":10,\"height\":10,\"finish\":\"velvet\"}]}");
+    assertTrue(summary, summary.contains("the \"finish\" of a part is one of [mirror, chrome"));
+    HomePieceOfFurniture faucet = null;
+    for (HomePieceOfFurniture piece : this.home.getFurniture()) {
+      if ("Zz faucet".equals(piece.getName())) {
+        faucet = piece;
+      }
+    }
+    assertNotNull(summary, faucet);
+    // Each finish is a material of the model, and the two brass parts share theirs
+    assertEquals("chrome_D8DCE0=chrome,0.85,0.02;polished_metal_C9A24A=polished_metal,0.8,0.04", faucet.getProperty("assistantFinishes"));
+    // The parts built again keep their finishes
+    run("{\"action\":\"modify_furniture_parts\",\"id\":\"" + com.eteks.sweethome3d.viewcontroller.HomeItemIds.getId(faucet) + "\",\"remove\":[1]}");
+    assertEquals("polished_metal_C9A24A=polished_metal,0.8,0.04", faucet.getProperty("assistantFinishes"));
+  }
+
+  @Test
   public void testLightsDoorsAndMaterials() {
     HomeLight lamp = (HomeLight)addPiece("Lamp", true);
     HomePieceOfFurniture door = addPiece("Door", false);
@@ -218,6 +241,44 @@ public class AssistantSceneCommandsTest {
     assertEquals(0xFF336699, door.getModelMaterials() [1].getColor().intValue());
     this.homeController.undo();
     this.homeController.undo();
+    // A finish: kept with the piece for the ray tracer, and shown as a shininess in the 3D view
+    summary = run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"material\":\"wood\",\"finish\":\"polished_metal\",\"tint\":\"#C9A24A\"}");
+    assertTrue(summary, summary.contains("polished metal (reflectivity 0.8, roughness 0.04), which reflects the home as a mirror"));
+    assertEquals("wood=polished_metal,0.8,0.04", door.getProperty("assistantFinishes"));
+    assertEquals(0xC9A24A, door.getModelMaterials() [0].getColor() & 0xFFFFFF);
+    assertEquals(0.95f, door.getModelMaterials() [0].getShininess(), 0.001f);
+    summary = run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"material\":\"fabric_seat\",\"finish\":\"stainless\"}");
+    assertTrue(summary, summary.contains("brushed metal (reflectivity 0.6, roughness 0.3), which reflects the home, blurred"));
+    assertEquals("wood=polished_metal,0.8,0.04;fabric_seat=brushed_metal,0.6,0.3", door.getProperty("assistantFinishes"));
+    this.homeController.undo();
+    assertEquals("wood=polished_metal,0.8,0.04", door.getProperty("assistantFinishes"));
+    // Without a material, the finish of the whole piece: a mirror has its own color
+    summary = run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"finish\":\"mirror\"}");
+    assertEquals("wood=mirror,0.95,0.0;fabric_seat=mirror,0.95,0.0;fabric_back=mirror,0.95,0.0", door.getProperty("assistantFinishes"));
+    assertEquals(0xE8ECEE, door.getModelMaterials() [2].getColor() & 0xFFFFFF);
+    assertEquals(1f, door.getModelMaterials() [2].getShininess(), 0.001f);
+    // Glass is translucent, and a finish by hand
+    run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"material\":\"fabric_back\",\"finish\":\"glass\"}");
+    assertEquals(0x33DDEBEF, door.getModelMaterials() [2].getColor().intValue());
+    summary = run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"material\":\"wood\",\"reflectivity\":0.5,\"roughness\":0.2}");
+    assertTrue(door.getProperty("assistantFinishes"), door.getProperty("assistantFinishes").startsWith("wood=custom,0.5,0.2;"));
+    summary = run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"material\":\"wood\",\"finish\":\"sparkly\"}");
+    assertTrue(summary, summary.contains("the \"finish\" of a material is one of [mirror, chrome, polished_metal"));
+    summary = run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"material\":\"wood\",\"reflectivity\":3}");
+    assertTrue(summary, summary.contains("\"reflectivity\" and \"roughness\" go from 0 to 1"));
+    // Given back with the look of the model
+    run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"material\":\"wood\",\"reset\":true}");
+    assertTrue(door.getProperty("assistantFinishes"), !door.getProperty("assistantFinishes").contains("wood="));
+    summary = run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"reset\":true}");
+    assertNull(door.getModelMaterials());
+    assertNull(door.getProperty("assistantFinishes"));
+    this.homeController.undo();
+    this.homeController.undo();
+    this.homeController.undo();
+    this.homeController.undo();
+    this.homeController.undo();
+    this.homeController.undo();
+    assertNull(door.getProperty("assistantFinishes"));
     summary = run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"reset\":true}");
     assertNull(door.getModelMaterials());
     this.homeController.undo();

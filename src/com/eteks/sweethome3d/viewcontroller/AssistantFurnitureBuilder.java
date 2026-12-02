@@ -62,6 +62,8 @@ final class AssistantFurnitureBuilder {
   private final List<String>         notes = new ArrayList<String>();
   private final TextureFinder        textureFinder;
   private int                        partCount;
+  private final Map<String, AssistantMeshBuilder.Material> finishedMaterials = new java.util.LinkedHashMap<String, AssistantMeshBuilder.Material>();
+  private final Map<String, String>  finishes = new java.util.LinkedHashMap<String, String>();
 
   private AssistantFurnitureBuilder(TextureFinder textureFinder) {
     this.textureFinder = textureFinder;
@@ -108,7 +110,9 @@ final class AssistantFurnitureBuilder {
       throw new IOException("\"parts\" must list at least one part like "
           + "{\"shape\":\"box\",\"x\":0,\"y\":0,\"z\":0,\"width\":100,\"depth\":50,\"height\":4}");
     }
-    return builder.mesh.store("furniture");
+    AssistantGeneratedModel model = builder.mesh.store("furniture");
+    model.setFinishes(AssistantFinishes.format(builder.finishes));
+    return model;
   }
 
   static float getNumber(Map<?, ?> part, String key, float defaultValue) {
@@ -154,7 +158,47 @@ final class AssistantFurnitureBuilder {
     return points;
   }
 
+  /**
+   * Returns the material of a part, named after its finish if it has one.
+   */
   private AssistantMeshBuilder.Material getMaterial(Map<?, ?> part) {
+    if (part.get("finish") == null && part.get("reflectivity") == null && part.get("roughness") == null) {
+      return getPlainMaterial(part);
+    }
+    String finish = part.get("finish") != null ? AssistantFinishes.getName(part.get("finish")) : "custom";
+    if (finish == null) {
+      this.notes.add("the \"finish\" of a part is one of " + AssistantFinishes.NAMES + ": " + part.get("finish") + " was ignored");
+      return getPlainMaterial(part);
+    }
+    double [] preset = AssistantFinishes.getPreset(finish);
+    double reflectivity = Math.max(0, Math.min(1, getNumber(part, "reflectivity", (float)preset [0])));
+    double roughness = Math.max(0, Math.min(1, getNumber(part, "roughness", (float)preset [1])));
+    Map<Object, Object> finished = new java.util.LinkedHashMap<Object, Object>(part);
+    Object tint = part.get("tint") != null && AssistantCommandExecutor.parseColor(part.get("tint").toString()) != null
+        ? part.get("tint") : part.get("color");
+    if ((tint == null || AssistantCommandExecutor.parseColor(tint.toString()) == null) && AssistantFinishes.getColor(finish) != null) {
+      tint = String.format("#%06X", AssistantFinishes.getColor(finish));
+    }
+    if (tint != null) {
+      finished.put("color", tint);
+    }
+    if (preset [3] < 1 && part.get("opacity") == null) {
+      finished.put("opacity", Double.valueOf(preset [3]));
+    }
+    AssistantMeshBuilder.Material plain = getPlainMaterial(finished);
+    String key = finish + "|" + plain.getName() + "|" + reflectivity + "|" + roughness;
+    AssistantMeshBuilder.Material material = this.finishedMaterials.get(key);
+    if (material == null) {
+      material = this.mesh.getNamedMaterial(finish + "_" + plain.getName().replaceFirst("^(color|glass)_", ""), plain);
+      material.setShininess(part.get("reflectivity") != null || part.get("roughness") != null
+          ? (float)Math.max(0, Math.min(1, reflectivity * (1 - roughness) + 0.2 * (1 - roughness))) : (float)preset [2]);
+      this.finishedMaterials.put(key, material);
+      this.finishes.put(material.getName(), AssistantFinishes.format(finish, reflectivity, roughness));
+    }
+    return material;
+  }
+
+  private AssistantMeshBuilder.Material getPlainMaterial(Map<?, ?> part) {
     Integer parsedColor = part.get("color") != null
         ? AssistantCommandExecutor.parseColor(part.get("color").toString()) : null;
     int color = parsedColor != null ? parsedColor.intValue() & 0xFFFFFF : DEFAULT_COLOR;

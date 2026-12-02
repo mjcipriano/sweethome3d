@@ -4478,6 +4478,7 @@ class AssistantShapeCommands {
     Map<String, String> properties = new LinkedHashMap<String, String>();
     properties.put(PARTS_PROPERTY, toJson(parts));
     properties.put(PARTS_BOUNDS_PROPERTY, formatBounds(bounds));
+    properties.put(AssistantFinishes.PROPERTY, model.getFinishes());
     replaceModel(piece, model, x, y, elevation, properties);
     tally [4]++;
     StringBuilder note = new StringBuilder("Rebuilt " + this.executor.getId(piece) + " \"" + piece.getName() + "\" with "

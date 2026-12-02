@@ -2260,7 +2260,7 @@ Limits to know:
 | `set_environment` | The sky, the flat ground, the light and the transparency of walls in the 3D view |
 | `open_door` | Turns the leaves of doors and windows on their hinges |
 | `list_materials` | The materials of the 3D model of a piece |
-| `set_material` | Recolors one material of a model and leaves the others |
+| `set_material` | Recolors one material of a model and leaves the others, or gives it a finish: mirror, chrome, polished or brushed metal, glass... |
 
 ```json
 {"action":"set_light","all":true,"power":60}
@@ -2311,6 +2311,26 @@ Limits to know:
   for a material that already has one. It is kept in the alpha of the color
   of the material, so it is saved with the home and shows in the 3D view
   and in photos.
+  `"finish"` says what the material does with light: `mirror`, `chrome`,
+  `polished_metal`, `brushed_metal`, `satin_metal`, `glass`, `frosted_glass`,
+  `gloss_paint`, `ceramic`, `matte` or `fabric`.
+  - In a ray-traced picture (`get_3d_image` with `"renderer":"raytrace"`),
+    a mirror, chrome and polished metal reflect the home sharply; brushed
+    and satin metal reflect it blurred. The other finishes set how much the
+    material shines.
+  - `"tint":"#C9A24A"` is the color of a metal (brass, copper, bronze) or
+    of a tinted glass. A mirror, chrome and glass have a color of their own
+    without it.
+  - `"reflectivity"` and `"roughness"` from 0 to 1 set a finish by hand, or
+    adjust the one named.
+  - Without `material`, the finish goes to every material of the piece: a
+    mirror made of one box takes `{"ids":["F12"],"finish":"mirror"}`.
+  - The everyday 3D view has no reflection: it shows a finish as a color
+    that shines more or less. The finish is kept with the piece and saved
+    with the home.
+  - The parts of `create_furniture` take `finish`, `tint`, `reflectivity`
+    and `roughness` too; each finish is a material of the model, named
+    after it (`chrome_D8DCE0`).
   `"reset":true` gives one material, or all of them without `material`,
   the look of the model again. A color given to the whole piece by
   `set_color` hides its materials, so `set_material` removes it.

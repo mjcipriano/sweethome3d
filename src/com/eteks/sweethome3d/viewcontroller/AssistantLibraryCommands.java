@@ -234,6 +234,7 @@ class AssistantLibraryCommands {
       }
       // Kept to change the parts later
       piece.setProperty(AssistantShapeCommands.PARTS_PROPERTY, AssistantShapeCommands.toJson(parts));
+      piece.setProperty(AssistantFinishes.PROPERTY, model.getFinishes());
       if (model.getBounds() != null) {
         piece.setProperty(AssistantShapeCommands.PARTS_BOUNDS_PROPERTY, AssistantShapeCommands.formatBounds(model.getBounds()));
       }
