@@ -48,13 +48,15 @@ final class AssistantTrimCommands {
   /** The property of a piece that holds the window treatment it is: its window and its description. */
   static final String TREATMENT_PROPERTY = "assistantWindowTreatment";
 
-  private static final List<String> KINDS = Arrays.asList("chair_rail", "crown", "wainscot");
-  private static final String [] KIND_NAMES = {"Chair rail", "Crown molding", "Wainscot"};
+  private static final List<String> KINDS = Arrays.asList("chair_rail", "crown", "wainscot", "baseboard");
+  private static final String [] KIND_NAMES = {"Chair rail", "Crown molding", "Wainscot", "Baseboard"};
+  private static final List<String> BASEBOARD_PROFILES = Arrays.asList("colonial", "square", "ogee");
   private static final List<String> TREATMENTS = Arrays.asList("blind", "wood_blind", "cellular", "curtain", "sheer", "valance");
   private static final String DEFAULT_COLOR = "#F4F2EC";
-  private static final List<String> ADD_TRIM_KEYS = Arrays.asList("action", "room", "id", "walls", "chair_rail", "crown", "wainscot");
+  private static final List<String> ADD_TRIM_KEYS = Arrays.asList("action", "room", "id", "walls", "level", "chair_rail", "crown", "wainscot", "baseboard");
   private static final String [][] TRIM_SPEC_KEYS = {
-      {"height", "profile_height", "depth", "color"}, {"height", "depth", "color"}, {"height", "depth", "panels", "color"}};
+      {"height", "profile_height", "depth", "color"}, {"height", "depth", "color"}, {"height", "depth", "panels", "color"},
+      {"height", "depth", "profile", "color"}};
   private static final List<String> TREATMENT_KEYS = Arrays.asList("action", "window", "windows", "id", "room", "type", "color", "drop", "span");
   private static final List<String> BLIND_KEYS = Arrays.asList("slats", "tilt");
   private static final List<String> CURTAIN_KEYS = Arrays.asList("opacity", "fullness", "open", "rod_color", "rod_height", "length");
@@ -75,10 +77,12 @@ final class AssistantTrimCommands {
    */
   static String getReference() {
     return "  {\"action\":\"add_trim\",\"room\":\"R1\",\"chair_rail\":{\"height\":86,\"profile_height\":6,\"depth\":2,\"color\":\"#F4F2EC\"},"
-        + "\"crown\":{\"height\":10,\"depth\":8},\"wainscot\":{\"height\":92,\"panels\":true}}  "
+        + "\"crown\":{\"height\":10,\"depth\":8},\"wainscot\":{\"height\":92,\"panels\":true},"
+        + "\"baseboard\":{\"height\":10,\"depth\":1.5,\"profile\":\"colonial|square|ogee\"}}  "
         + "(moldings along the walls that face a room, each a piece of its own that modify_room takes too with the same keys: "
         + "a chair rail whose middle is at \"height\", a crown molding under the ceiling, a wainscot from the floor up to "
-        + "\"height\" with raised panels if \"panels\":true. true in place of an object gives the usual sizes. They have a depth "
+        + "\"height\" with raised panels if \"panels\":true, a baseboard (skirting board) at the foot of the walls, which stops at "
+        + "the doors and their casings. \"room\":\"all\" builds them for every indoor room, of one level with \"level\". true in place of an object gives the usual sizes. They have a depth "
         + "and cast a shadow line, where a finish band of modify_wall is only paint. They are cut at the doors and the windows "
         + "they would cross, and built again after the commands that move the walls or the openings of the room. Giving a "
         + "kind again replaces it; \"walls\":[\"W3\"] limits them to these walls)\n"
@@ -279,11 +283,21 @@ final class AssistantTrimCommands {
       }
       double along = (piece.getX() - side.x1) * ux + (piece.getY() - side.y1) * uy;
       double half = piece.getWidth() / 2 + 1;
+      double height = piece.getHeight();
+      if (piece instanceof com.eteks.sweethome3d.model.HomeDoorOrWindow
+          && ((com.eteks.sweethome3d.model.HomeDoorOrWindow)piece).getWallWidth() < 1) {
+        // The part of a door that cuts its wall, as the opening of a barn door beside its leaf
+        com.eteks.sweethome3d.model.HomeDoorOrWindow door = (com.eteks.sweethome3d.model.HomeDoorOrWindow)piece;
+        double offset = (door.getWallLeft() + door.getWallWidth() / 2 - 0.5) * piece.getWidth() * (piece.isModelMirrored() ? -1 : 1);
+        along += offset * (Math.cos(piece.getAngle()) * ux + Math.sin(piece.getAngle()) * uy);
+        half = piece.getWidth() * door.getWallWidth() / 2 + 1;
+        height *= door.getWallHeight();
+      }
       if (along + half <= 0 || along - half >= length) {
         continue;
       }
       double bottom = piece.getGroundElevation() - floor;
-      side.openings.add(new double [] {along - half, along + half, bottom, bottom + piece.getHeight()});
+      side.openings.add(new double [] {along - half, along + half, bottom, bottom + height});
     }
   }
 
@@ -406,6 +420,28 @@ final class AssistantTrimCommands {
           // Two steps: deep at the ceiling, shallow under it
           addBar(parts, side, run [0], run [1], 0, depth, top - profile * 0.45, profile * 0.45, color, 1);
           addBar(parts, side, run [0], run [1], 0, depth * 0.5, top - profile, profile * 0.55, color, 1);
+        }
+      }
+    } else if ("baseboard".equals(kind)) {
+      double height = number(spec, "height", 10);
+      double depth = number(spec, "depth", 1.5);
+      String profile = spec.get("profile") != null ? spec.get("profile").toString().trim().toLowerCase(Locale.ENGLISH) : "colonial";
+      if (!(height >= 2 && height <= 40) || !(depth >= 0.3 && depth <= 10)) {
+        throw new IOException("a baseboard is 2 to 40 cm high and 0.3 to 10 cm deep");
+      } else if (!BASEBOARD_PROFILES.contains(profile)) {
+        throw new IOException("the \"profile\" of a baseboard is one of " + BASEBOARD_PROFILES);
+      }
+      // The steps of its profile from the floor up: {share of its height, share of its depth}
+      double [][] steps = "square".equals(profile) ? new double [][] {{1, 1}}
+          : "ogee".equals(profile) ? new double [][] {{0.6, 1}, {0.2, 0.72}, {0.12, 0.45}, {0.08, 0.22}}
+          : new double [][] {{0.68, 1}, {0.2, 0.62}, {0.12, 0.3}};
+      for (Side side : sides) {
+        for (double [] run : getRuns(side, 0, height)) {
+          double bottom = 0;
+          for (double [] step : steps) {
+            addBar(parts, side, run [0], run [1], 0, depth * step [1], bottom, height * step [0], color, 1);
+            bottom += height * step [0];
+          }
         }
       }
     } else {
@@ -569,6 +605,10 @@ final class AssistantTrimCommands {
 
   @SuppressWarnings("unchecked")
   void addTrim(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
+    if ("all".equalsIgnoreCase(command.getString("room")) && "add_trim".equals(command.getAction())) {
+      addTrimToRooms(command, tally, notes);
+      return;
+    }
     Room room = getRoom(command);
     List<Wall> onlyWalls = null;
     if (command.getParameters().get("walls") instanceof List) {
@@ -658,8 +698,76 @@ final class AssistantTrimCommands {
       built++;
     }
     if (built == 0 && !hasTrim(command)) {
-      throw new IOException("give \"chair_rail\", \"crown\" or \"wainscot\": an object with its sizes and its color, or true");
+      throw new IOException("give \"chair_rail\", \"crown\", \"wainscot\" or \"baseboard\": an object with its sizes and its color, or true");
     }
+  }
+
+  /**
+   * Builds moldings for every indoor room of the home, or of the level a command names.
+   */
+  private void addTrimToRooms(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
+    Level level = null;
+    if (command.getString("level") != null) {
+      List<Level> levels = HomeItemIds.findLevels(this.home, command.getString("level"));
+      if (levels.isEmpty()) {
+        throw new IOException("there is no level \"" + command.getString("level") + "\"");
+      }
+      level = levels.get(0);
+    }
+    if (!hasTrim(command)) {
+      throw new IOException("give \"chair_rail\", \"crown\", \"wainscot\" or \"baseboard\": an object with its sizes and its color, or true");
+    }
+    StringBuilder done = new StringBuilder();
+    int count = 0;
+    int skipped = 0;
+    String failure = null;
+    for (Room room : new ArrayList<Room>(this.home.getRooms())) {
+      if (level != null && room.getLevel() != level
+          || room.getLevel() != null && !room.getLevel().isViewable()) {
+        continue;
+      }
+      if (HomeDefects.isOutdoorRoom(this.home, room) || getSides(room, null).isEmpty()) {
+        skipped++;
+        continue;
+      }
+      Map<String, Object> parameters = new LinkedHashMap<String, Object>(command.getParameters());
+      parameters.put("room", this.executor.getId(room));
+      parameters.remove("level");
+      parameters.remove("walls");
+      List<String> roomNotes = new ArrayList<String>();
+      boolean wasSyncing = this.syncing;
+      this.syncing = true;
+      try {
+        addTrim(new AssistantCommand("add_trim", parameters), tally, roomNotes);
+        if (count < 40) {
+          done.append(count > 0 ? ", " : "").append(this.executor.getId(room));
+        }
+        count++;
+      } catch (IOException ex) {
+        if (count == 0) {
+          // What is wrong with the command itself
+          throw ex;
+        }
+        failure = this.executor.getId(room) + " (" + ex.getMessage() + ")";
+      } finally {
+        this.syncing = wasSyncing;
+      }
+    }
+    if (count == 0) {
+      throw new IOException("no indoor room with straight walls" + (level != null ? " on the level \"" + level.getName() + "\"" : ""));
+    }
+    List<String> asked = new ArrayList<String>();
+    for (int i = 0; i < KINDS.size(); i++) {
+      Object value = command.getParameters().get(KINDS.get(i));
+      if (value != null) {
+        asked.add((Boolean.FALSE.equals(value) ? "no " : "") + KIND_NAMES [i].toLowerCase(Locale.ENGLISH));
+      }
+    }
+    notes.add("Moldings of " + count + (count == 1 ? " room" : " rooms") + (level != null ? " of the level \"" + level.getName() + "\"" : "")
+        + " " + asked + ": " + done + (count > 40 ? "..." : "") + ", each one a piece of its room, cut at the doors and the windows it would cross"
+        + (skipped > 0 ? "; " + skipped + (skipped == 1 ? " room" : " rooms") + " outdoors or without a straight wall "
+            + (skipped == 1 ? "was" : "were") + " left out" : "")
+        + (failure != null ? "; not built for " + failure : ""));
   }
 
   private void removeTrim(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
