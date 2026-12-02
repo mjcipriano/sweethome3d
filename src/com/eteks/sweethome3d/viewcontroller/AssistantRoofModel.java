@@ -72,6 +72,7 @@ final class AssistantRoofModel {
   private double []                   edgeSlopes;
   private double []                   edgeOverhangs;
   private double                      eaveHeight;
+  private double []                   edgeEaveHeights;
   private double                      thickness;
   private int                         dormerCount;
 
@@ -178,6 +179,26 @@ final class AssistantRoofModel {
 
   double getEdgeOverhang(int edge) {
     return this.edgeOverhangs [edge];
+  }
+
+  /**
+   * Returns the height of the top of the wall under an edge, which is the one of the eaves
+   * of the roof unless the edge has its own.
+   */
+  double getEdgeEaveHeight(int edge) {
+    return this.edgeEaveHeights [edge];
+  }
+
+  /**
+   * Returns <code>true</code> if the eaves of this roof aren't all at the same height.
+   */
+  boolean hasEaveHeights() {
+    for (double height : this.edgeEaveHeights) {
+      if (Math.abs(height - this.eaveHeight) > 0.01) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -383,6 +404,8 @@ final class AssistantRoofModel {
     this.edgeTypes = getDefaultTypes(text(spec, "type"), text(spec, "ridge"), text(spec, "low_side"));
     this.edgeSlopes = new double [count];
     this.edgeOverhangs = new double [count];
+    this.edgeEaveHeights = new double [count];
+    java.util.Arrays.fill(this.edgeEaveHeights, this.eaveHeight);
     this.edgeAbuts = new boolean [count];
     this.edgeClips = new boolean [count];
     this.edgeGutters = new Boolean [count];
@@ -429,6 +452,16 @@ final class AssistantRoofModel {
           // The roof stops at the plane of the edge
           edgeOverhang = 0;
         }
+        if (edgeSpec.get("eave_height") != null) {
+          // The top of the wall under this edge, where it isn't the one of the other eaves
+          double edgeEaveHeight = number(edgeSpec, "eave_height", Double.NaN);
+          if (edgeEaveHeight >= this.eaveHeight - 2000 && edgeEaveHeight <= this.eaveHeight + 2000) {
+            this.edgeEaveHeights [i] = edgeEaveHeight;
+          } else {
+            this.notes.add("the eave_height " + edgeSpec.get("eave_height") + " of the edge " + (edgeIndices.get(i) + 1)
+                + " isn't a height in cm above the floor: the one of the roof, " + format(this.eaveHeight) + ", was used");
+          }
+        }
         if (edgeSpec.get("gutter") != null) {
           this.edgeGutters [i] = Boolean.valueOf(flag(edgeSpec, "gutter", true));
         }
@@ -470,6 +503,8 @@ final class AssistantRoofModel {
       int [] types = new int [sides];
       double [] slopes = new double [sides];
       double [] overhangs = new double [sides];
+      double [] eaveHeights = new double [sides];
+      java.util.Arrays.fill(eaveHeights, this.eaveHeight);
       boolean partSloped = false;
       for (int side = 0; side < sides; side++) {
         int edge = getEdgeAlong(polygon [side], polygon [(side + 1) % sides]);
@@ -480,11 +515,19 @@ final class AssistantRoofModel {
           types [side] = this.edgeTypes [edge];
           slopes [side] = this.edgeSlopes [edge];
           overhangs [side] = this.edgeOverhangs [edge];
+          eaveHeights [side] = this.edgeEaveHeights [edge];
           partSloped |= types [side] == AssistantRoofGeometry.HIP;
         }
       }
+      double [] bases = null;
+      if (partSloped && hasEaveHeights()) {
+        bases = new double [sides];
+        for (int side = 0; side < sides; side++) {
+          bases [side] = eaveHeights [side] + this.thickness;
+        }
+      }
       this.geometry.addPart(new AssistantRoofGeometry.Part(polygon, types, slopes, overhangs,
-          this.eaveHeight + (partSloped ? this.thickness : flatThickness),
+          this.eaveHeight + (partSloped ? this.thickness : flatThickness), bases,
           partSloped ? this.thickness : flatThickness, false));
     }
     if (this.geometry.getParts().isEmpty()) {
@@ -1211,7 +1254,7 @@ final class AssistantRoofModel {
         double [] normal = getInwardNormal(edge);
         for (double [] piece : AssistantRoofGeometry.getProfile(point [0] + normal [0] * 0.02, point [1] + normal [1] * 0.02,
                  next [0] + normal [0] * 0.02, next [1] + normal [1] * 0.02, cells)) {
-          addWall(mesh, point, next, piece [0], piece [1], this.eaveHeight, this.eaveHeight,
+          addWall(mesh, point, next, piece [0], piece [1], this.edgeEaveHeights [edge], this.edgeEaveHeights [edge],
               piece [2] - piece [4], piece [3] - piece [4], normal, null, gableMaterial);
         }
       }
@@ -1609,11 +1652,27 @@ final class AssistantRoofModel {
    * Adds a level board under the overhang of the eaves.
    */
   private void addSoffit(AssistantMeshBuilder mesh, Area footprint, AssistantMeshBuilder.Material material) {
+    if (hasEaveHeights()) {
+      // A board under each eave, at its own height
+      Area covered = AssistantMeshBuilder.getArea(AssistantRoofGeometry.toFloats(this.points));
+      for (int edge = 0; edge < this.points.length; edge++) {
+        addSoffit(mesh, footprint, material, edge, covered);
+      }
+    } else {
+      addSoffit(mesh, footprint, material, -1, AssistantMeshBuilder.getArea(AssistantRoofGeometry.toFloats(this.points)));
+    }
+  }
+
+  /**
+   * Adds a level board under the overhang of an eave, or of all of them if <code>onlyEdge</code> is -1.
+   * @param covered what needs no board: it gets the boards added
+   */
+  private void addSoffit(AssistantMeshBuilder mesh, Area footprint, AssistantMeshBuilder.Material material, int onlyEdge, Area covered) {
     Area strips = new Area();
     double lowest = Double.POSITIVE_INFINITY;
     for (int edge = 0; edge < this.points.length; edge++) {
       double overhang = this.edgeOverhangs [edge];
-      if (this.edgeTypes [edge] != AssistantRoofGeometry.HIP || overhang < 5) {
+      if (this.edgeTypes [edge] != AssistantRoofGeometry.HIP || overhang < 5 || onlyEdge >= 0 && edge != onlyEdge) {
         continue;
       }
       double [] point = this.points [edge];
@@ -1627,13 +1686,38 @@ final class AssistantRoofModel {
           {(float)(next [0] + ux * overhang), (float)(next [1] + uy * overhang)},
           {(float)(next [0] + ux * overhang - normal [0] * overhang), (float)(next [1] + uy * overhang - normal [1] * overhang)},
           {(float)(point [0] - ux * overhang - normal [0] * overhang), (float)(point [1] - uy * overhang - normal [1] * overhang)}}));
-      lowest = Math.min(lowest, this.eaveHeight - this.edgeSlopes [edge] * overhang);
+      lowest = Math.min(lowest, this.edgeEaveHeights [edge] - this.edgeSlopes [edge] * overhang);
     }
     if (lowest == Double.POSITIVE_INFINITY) {
       return;
     }
     strips.intersect(footprint);
-    strips.subtract(AssistantMeshBuilder.getArea(AssistantRoofGeometry.toFloats(this.points)));
+    strips.subtract(covered);
+    covered.add(strips);
+    if (onlyEdge >= 0) {
+      // Where the roof comes down to a lower eave beside this one, the board stops under it
+      for (AssistantRoofGeometry.Cell cell : this.geometry.getCells(false)) {
+        Area under = AssistantMeshBuilder.getArea(AssistantRoofGeometry.toFloats(cell.polygon));
+        under.intersect(strips);
+        for (float [][] trapezoid : AssistantMeshBuilder.getTrapezoids(under)) {
+          double [][] polygon = AssistantRoofGeometry.toDoubles(trapezoid);
+          double limit = lowest - 0.5 + cell.part.getThickness() - cell.plane [0];
+          if (Math.hypot(cell.plane [1], cell.plane [2]) > 1E-6) {
+            polygon = AssistantRoofGeometry.clip(polygon, cell.plane [1], cell.plane [2], limit - 0.05);
+          } else if (limit > 0.05) {
+            continue;
+          }
+          if (polygon.length >= 3 && Math.abs(AssistantRoofGeometry.getSignedArea(polygon)) > 0.01) {
+            float [][] board = new float [polygon.length][];
+            for (int i = 0; i < polygon.length; i++) {
+              board [i] = new float [] {(float)polygon [i][0], (float)lowest - 0.5f, (float)polygon [i][1]};
+            }
+            mesh.addPolygon(board, material, 0, -1, 0);
+          }
+        }
+      }
+      return;
+    }
     for (float [][] trapezoid : AssistantMeshBuilder.getTrapezoids(strips)) {
       float [][] board = new float [trapezoid.length][];
       for (int i = 0; i < trapezoid.length; i++) {

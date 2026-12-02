@@ -1401,7 +1401,7 @@ class AssistantShapeCommands {
       "downspouts", "gable_walls", "dormers", "clip", "clip_to_walls", "clip_to_rooms", "clip_depth", "holes", "hole_pieces"};
   // The keys of the objects nested in the commands of roofs
   private static final List<String> EDGE_KEYS = java.util.Arrays.asList(
-      "type", "pitch", "overhang", "gutter", "gutter_spans", "fascia", "clip_of");
+      "type", "pitch", "overhang", "eave_height", "gutter", "gutter_spans", "fascia", "clip_of");
   private static final List<String> DORMER_KEYS = java.util.Arrays.asList(
       "side", "edge", "position", "offset", "width", "height", "setback", "type", "pitch", "ridge", "overhang",
       "window", "windows", "window_width", "window_height", "window_spacing", "window_gap");
@@ -2008,6 +2008,11 @@ class AssistantShapeCommands {
       }
       edge.put("pitch", Double.valueOf(current.getEdgePitch(i)));
       edge.put("overhang", Double.valueOf(current.getEdgeOverhang(i)));
+      if (Math.abs(current.getEdgeEaveHeight(i) - current.getEaveHeight()) > 0.01) {
+        edge.put("eave_height", Double.valueOf(current.getEdgeEaveHeight(i)));
+      } else {
+        edge.remove("eave_height");
+      }
       edges.add(edge);
     }
     int changes = 0;
@@ -2051,6 +2056,15 @@ class AssistantShapeCommands {
         }
         if (Boolean.FALSE.equals(change.get("gutter_spans")) || change.containsKey("gutter_spans") && change.get("gutter_spans") == null) {
           edge.remove("gutter_spans");
+        }
+        if (change.containsKey("eave_height") && !(change.get("eave_height") instanceof Number)) {
+          if (change.get("eave_height") != null && !Boolean.FALSE.equals(change.get("eave_height"))) {
+            throw new IOException("the \"eave_height\" of the edge " + (index + 1) + " is the height in cm of the top of the wall under it, "
+                + "above the floor of the level of the roof, as the \"eave_height\" of the roof (" + format(current.getEaveHeight())
+                + " cm); false gives the edge the one of the roof again");
+          }
+          // The eave of the roof again
+          edge.remove("eave_height");
         }
         changes++;
       } else {
@@ -2140,10 +2154,23 @@ class AssistantShapeCommands {
     int parts = roof.getGeometry().getParts().size() - roof.getDormerCount();
     return hips + (hips == 1 ? " eave" : " eaves") + " and " + gables + (gables == 1 ? " gable or vertical end" : " gables or vertical ends")
         + (parts > 1 ? ", in " + parts + " parts that meet" : "") + ", eaves at " + format(roof.getEaveHeight())
-        + " cm and top at " + format(roof.getGeometry().getMaxHeight()) + " cm above the floor"
+        + " cm" + describeEaveHeights(roof) + " and top at " + format(roof.getGeometry().getMaxHeight()) + " cm above the floor"
         + (level != null ? " of the level \"" + level.getName() + "\"" : "") + ", "
         + format(piece.getWidth()) + " x " + format(piece.getDepth()) + " cm with its overhangs"
         + (roof.getDormerCount() > 0 ? ", " + roof.getDormerCount() + (roof.getDormerCount() == 1 ? " dormer" : " dormers") : "");
+  }
+
+  /**
+   * Returns the edges of a roof whose eave isn't at the height of the others, or an empty text.
+   */
+  private static String describeEaveHeights(AssistantRoofModel roof) {
+    StringBuilder text = new StringBuilder();
+    for (int i = 0; i < roof.getEdgeCount(); i++) {
+      if (Math.abs(roof.getEdgeEaveHeight(i) - roof.getEaveHeight()) > 0.01) {
+        text.append(text.length() == 0 ? " (the edge " : ", the edge ").append(i + 1).append(" at ").append(format(roof.getEdgeEaveHeight(i)));
+      }
+    }
+    return text.length() > 0 ? text + " cm)" : "";
   }
 
   /**
@@ -2876,6 +2903,9 @@ class AssistantShapeCommands {
         if (roof.isEdgeSloped(i)) {
           text.append(' ').append(format(roof.getEdgePitch(i))).append(" deg");
         }
+        if (Math.abs(roof.getEdgeEaveHeight(i) - roof.getEaveHeight()) > 0.01) {
+          text.append(" eave at ").append(format(roof.getEdgeEaveHeight(i))).append(" cm");
+        }
       }
       Map<String, Object> roofSpec = getRoofSpec(piece);
       text.append("; ").append(describeGutters(roofSpec, roof));
@@ -3004,7 +3034,7 @@ class AssistantShapeCommands {
   private void modifyRoof(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
     final HomePieceOfFurniture roofPiece = getRoof(command, "modify_roof");
     List<String> commandKeys = new ArrayList<String>(java.util.Arrays.asList(ROOF_PARAMETERS));
-    commandKeys.addAll(java.util.Arrays.asList("action", "roof", "id", "edge", "raise_walls", "rebuild"));
+    commandKeys.addAll(java.util.Arrays.asList("action", "roof", "id", "edge", "raise_walls", "rebuild", "keep_top"));
     this.executor.warnUnknownKeys(command, commandKeys);
     Map<String, Object> oldSpec = getRoofSpec(roofPiece);
     AssistantRoofModel oldRoof = AssistantRoofModel.create(oldSpec);
@@ -3052,8 +3082,40 @@ class AssistantShapeCommands {
     if (numberedEdges) {
       edgeChanges.addAll((List<?>)command.getParameters().get("edges"));
     }
+    // The edges that get their own eave height
+    List<Integer> eaveEdges = new ArrayList<Integer>();
+    for (Object edgeChange : edgeChanges) {
+      if (edgeChange instanceof Map && ((Map<?, ?>)edgeChange).get("index") instanceof Number
+          && ((Map<?, ?>)edgeChange).get("eave_height") instanceof Number) {
+        eaveEdges.add(Integer.valueOf(((Number)((Map<?, ?>)edgeChange).get("index")).intValue() - 1));
+      }
+    }
+    if (command.getParameters().get("eave_height") instanceof Number && oldSpec.get("eave_height") instanceof Number
+        && spec.get("edges") instanceof List && !(command.has("edges") && !numberedEdges)) {
+      // The eaves that have their own height move with the others
+      double move = ((Number)command.getParameters().get("eave_height")).doubleValue() - ((Number)oldSpec.get("eave_height")).doubleValue();
+      List<Object> movedEdges = new ArrayList<Object>();
+      for (Object edge : (List<?>)spec.get("edges")) {
+        if (edge instanceof Map && ((Map<?, ?>)edge).get("eave_height") instanceof Number) {
+          Map<String, Object> movedEdge = new LinkedHashMap<String, Object>((Map<String, Object>)edge);
+          movedEdge.put("eave_height", Double.valueOf(((Number)movedEdge.get("eave_height")).doubleValue() + move));
+          edge = movedEdge;
+        }
+        movedEdges.add(edge);
+      }
+      spec.put("edges", movedEdges);
+    }
     if (!edgeChanges.isEmpty()) {
       changes += changeEdges("modify_roof", spec, edgeChanges, null, notes);
+    }
+    String keptTop = null;
+    if (command.getBoolean("keep_top", false)) {
+      if (eaveEdges.isEmpty()) {
+        notes.add("Roof: \"keep_top\" goes with \"edge\":{\"index\":N,\"eave_height\":H}: it changes the pitch of the edges that "
+            + "get their own eave height, to leave the top of the roof where it is");
+      } else {
+        keptTop = keepTop(spec, eaveEdges, oldRoof.getGeometry().getMaxHeight());
+      }
     }
     if (changes == 0 && !command.getBoolean("rebuild", false)) {
       throw new IOException("give what changes (or \"rebuild\":true to build the roof again as it is): eave_height, pitch, overhang, type, edges, \"edge\":{\"index\":N,\"type\":\"hip|gable|abut|clip\"}, "
@@ -3067,28 +3129,52 @@ class AssistantShapeCommands {
         ? resolveClip(spec, roofPiece.getLevel(), notes) : null;
     AssistantRoofModel roof = rebuildRoof(roofPiece, oldSpec, spec, -1, tally, notes);
     final float raise = (float)(roof.getEaveHeight() - oldRoof.getEaveHeight());
+    // How much the eave of each edge moved, where the edges are the same ones
+    final float [] edgeRaises = new float [roof.getEdgeCount()];
+    boolean edgeMoved = false;
+    for (int i = 0; i < edgeRaises.length; i++) {
+      edgeRaises [i] = roof.getEdgeCount() == oldRoof.getEdgeCount()
+          ? (float)(roof.getEdgeEaveHeight(i) - oldRoof.getEdgeEaveHeight(i)) : raise;
+      edgeMoved |= Math.abs(edgeRaises [i] - raise) > 0.01f;
+    }
     int raised = 0;
-    if (command.getBoolean("raise_walls", false) && Math.abs(raise) > 0.01f) {
-      // The walls under the roof follow its eaves
-      final List<Selectable> walls = new ArrayList<Selectable>();
+    if (command.getBoolean("raise_walls", false) && (Math.abs(raise) > 0.01f || edgeMoved)) {
+      // The walls under the roof follow its eaves: the one of the edge they stand under, or the one of the roof
+      final Map<Wall, Float> walls = new LinkedHashMap<Wall, Float>();
       for (Wall wall : this.home.getWalls()) {
         if (wall.getLevel() == roofPiece.getLevel()
             && !Double.isNaN(roof.getGeometry().getUndersideHeight((wall.getXStart() + wall.getXEnd()) / 2,
                    (wall.getYStart() + wall.getYEnd()) / 2))) {
+          float wallRaise = raise;
+          double [][] points = roof.getPoints();
+          for (int i = 0; i < points.length; i++) {
+            double [] point = points [i];
+            double [] next = points [(i + 1) % points.length];
+            double reach = wall.getThickness() / 2 + 15;
+            if (java.awt.geom.Line2D.ptLineDist(point [0], point [1], next [0], next [1], wall.getXStart(), wall.getYStart()) < reach
+                && java.awt.geom.Line2D.ptLineDist(point [0], point [1], next [0], next [1], wall.getXEnd(), wall.getYEnd()) < reach
+                && java.awt.geom.Line2D.ptSegDist(point [0], point [1], next [0], next [1],
+                       (wall.getXStart() + wall.getXEnd()) / 2, (wall.getYStart() + wall.getYEnd()) / 2) < reach) {
+              wallRaise = edgeRaises [i];
+              break;
+            }
+          }
           float height = wall.getHeight() != null ? wall.getHeight() : this.home.getWallHeight();
-          if (height + raise >= 1 && (wall.getHeightAtEnd() == null || wall.getHeightAtEnd() + raise >= 1)) {
-            walls.add(wall);
+          if (Math.abs(wallRaise) > 0.01f
+              && height + wallRaise >= 1 && (wall.getHeightAtEnd() == null || wall.getHeightAtEnd() + wallRaise >= 1)) {
+            walls.put(wall, Float.valueOf(wallRaise));
           }
         }
       }
       if (!walls.isEmpty()) {
-        this.executor.postModification(walls, new Runnable() {
+        this.executor.postModification(new ArrayList<Selectable>(walls.keySet()), new Runnable() {
             public void run() {
-              for (Selectable item : walls) {
-                Wall wall = (Wall)item;
-                wall.setHeight((wall.getHeight() != null ? wall.getHeight() : home.getWallHeight()) + raise);
+              for (Map.Entry<Wall, Float> entry : walls.entrySet()) {
+                Wall wall = entry.getKey();
+                float wallRaise = entry.getValue().floatValue();
+                wall.setHeight((wall.getHeight() != null ? wall.getHeight() : home.getWallHeight()) + wallRaise);
                 if (wall.getHeightAtEnd() != null) {
-                  wall.setHeightAtEnd(wall.getHeightAtEnd() + raise);
+                  wall.setHeightAtEnd(wall.getHeightAtEnd() + wallRaise);
                 }
               }
             }
@@ -3098,13 +3184,61 @@ class AssistantShapeCommands {
       }
     }
     notes.add("Modified the roof " + this.executor.getId(roofPiece) + ": " + describe(roof, roofPiece, roofPiece.getLevel())
-        + (raised > 0 ? "; " + raised + " walls under it were " + (raise > 0 ? "raised" : "lowered") + " by "
+        + (keptTop != null ? "; " + keptTop : "")
+        + (raised > 0 && edgeMoved ? "; " + raised + (raised == 1 ? " wall" : " walls") + " under the eaves that moved "
+            + (raised == 1 ? "was" : "were") + " moved by as much"
+            : raised > 0 ? "; " + raised + " walls under it were " + (raise > 0 ? "raised" : "lowered") + " by "
             + format(Math.abs(raise)) + " cm" : Math.abs(raise) > 0.01f
-            ? "; its eaves moved by " + format(raise) + " cm: the walls under it didn't (\"raise_walls\":true moves them too)" : "")
+            ? "; its eaves moved by " + format(raise) + " cm: the walls under it didn't (\"raise_walls\":true moves them too)"
+            : edgeMoved ? "; the walls under the eaves that moved didn't (\"raise_walls\":true moves them too)" : "")
         + (clipped != null ? "; " + clipped : "")
         + (!roof.getDormerDescriptions().isEmpty() ? "; " + describeDormers(roof) : "")
         + getFitAdvice(roofPiece, roof));
     refreshCeilings(notes);
+  }
+
+  /**
+   * Changes the pitch of the edges that got their own eave height, to bring the top of the roof back to
+   * <code>top</code>, and returns what was done.
+   */
+  @SuppressWarnings("unchecked")
+  private String keepTop(Map<String, Object> spec, List<Integer> eaveEdges, double top) throws IOException {
+    // Without its dormers, which don't change its top
+    Map<String, Object> trial = new LinkedHashMap<String, Object>(spec);
+    trial.remove("dormers");
+    List<Object> edges = new ArrayList<Object>((List<Object>)spec.get("edges"));
+    for (int index : eaveEdges) {
+      edges.set(index, new LinkedHashMap<String, Object>((Map<String, Object>)edges.get(index)));
+    }
+    trial.put("edges", edges);
+    double current = AssistantRoofModel.create(trial).getGeometry().getMaxHeight();
+    if (Math.abs(current - top) < 0.5) {
+      return "its top didn't move";
+    }
+    double low = 1;
+    double high = 80;
+    for (int step = 0; step < 40; step++) {
+      double pitch = (low + high) / 2;
+      for (int index : eaveEdges) {
+        ((Map<String, Object>)edges.get(index)).put("pitch", Double.valueOf(pitch));
+      }
+      if (AssistantRoofModel.create(trial).getGeometry().getMaxHeight() < top) {
+        low = pitch;
+      } else {
+        high = pitch;
+      }
+    }
+    double pitch = Math.round(high * 100) / 100.;
+    StringBuilder names = new StringBuilder();
+    for (int index : eaveEdges) {
+      ((Map<String, Object>)edges.get(index)).put("pitch", Double.valueOf(pitch));
+      names.append(names.length() > 0 ? ", " : "").append(index + 1);
+    }
+    double reached = AssistantRoofModel.create(trial).getGeometry().getMaxHeight();
+    spec.put("edges", edges);
+    return "the pitch of the edge " + names + " became " + format(pitch) + " degrees to keep the top of the roof"
+        + (Math.abs(reached - top) > 1 ? ", which it can't: the top is at " + format(reached) + " cm instead of " + format(top)
+            + " (the other slopes set it)" : "");
   }
 
   /**
