@@ -273,7 +273,8 @@ class AssistantObjectCommands {
     }
     String mode = command.getString("mode") != null
         ? command.getString("mode").trim().toLowerCase(Locale.ENGLISH) : "panel";
-    boolean onTop = "floor".equals(mode) || "rug".equals(mode) || "top".equals(mode);
+    boolean decal = "decal".equals(mode) || "sticker".equals(mode) || "floor_decal".equals(mode);
+    boolean onTop = "floor".equals(mode) || "rug".equals(mode) || "top".equals(mode) || "floor_decal".equals(mode);
     float ratio = (float)imageSize [1] / imageSize [0];
     double width = command.getDouble("width", Double.NaN);
     double height = command.getDouble("height", Double.NaN);
@@ -290,7 +291,7 @@ class AssistantObjectCommands {
         depth = width * ratio;
       }
       if (!(height > 0)) {
-        height = 1;
+        height = decal ? 0.1 : 1;
       }
     } else {
       if (!(width > 0) && !(height > 0)) {
@@ -303,7 +304,7 @@ class AssistantObjectCommands {
         height = width * ratio;
       }
       if (!(depth > 0)) {
-        depth = "box".equals(mode) ? width : 3;
+        depth = "box".equals(mode) ? width : decal ? 0.1 : 3;
       }
     }
     double x = command.getDouble("x", Double.NaN);
@@ -317,7 +318,7 @@ class AssistantObjectCommands {
     }
     Integer sideColor = AssistantCommandExecutor.parseColor(command.getString("color"));
     AssistantGeneratedModel model = AssistantGeneratedModel.buildPictureBox(image, (float)width, (float)depth,
-        (float)height, onTop, sideColor != null ? sideColor : DEFAULT_BOX_COLOR);
+        (float)height, onTop, sideColor != null ? sideColor : DEFAULT_BOX_COLOR, !decal);
     String name = command.getString("name");
     if (name == null || name.trim().length() == 0) {
       name = file.getName().replaceFirst("\\.[^.]*$", "");
@@ -341,8 +342,11 @@ class AssistantObjectCommands {
     }
     this.executor.addFurnitureAtLevel(Collections.singletonList(piece), pieceLevel);
     tally [0]++;
-    notes.add("Added \"" + name.trim() + "\" showing the picture on its " + (onTop ? "top" : "front") + ", "
-        + Math.round(width) + " x " + Math.round(depth) + " x " + Math.round(height) + " cm (width x depth x height)"
+    notes.add("Added \"" + name.trim() + "\" showing the picture " + (decal ? "alone, without a box behind it: its transparent parts "
+            + "show what is behind, and it is seen from both sides, " : "on its " + (onTop ? "top" : "front") + ", ")
+        + Math.round(width) + " x " + (depth < 0.5 ? String.valueOf(Math.round(depth * 10) / 10f) : String.valueOf(Math.round(depth)))
+        + " x " + (height < 0.5 ? String.valueOf(Math.round(height * 10) / 10f) : String.valueOf(Math.round(height)))
+        + " cm (width x depth x height)"
         + this.executor.getLevelNote(pieceLevel));
   }
 

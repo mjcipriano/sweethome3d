@@ -225,6 +225,23 @@ final class AssistantFurnitureBuilder {
     if (Float.isNaN(pivotHeight) || this.mesh.getFaceCount() == firstFace) {
       return;
     }
+    // An open surface is seen from inside too: a bowl, a shade, a tube
+    boolean lathe = "lathe".equals(shape) || "revolve".equals(shape) || "turned".equals(shape);
+    boolean open = false;
+    if (lathe) {
+      List<float []> profile = getPoints(part, "profile", 2);
+      boolean ring = profile.size() > 3 && Math.hypot(profile.get(0) [0] - profile.get(profile.size() - 1) [0],
+          profile.get(0) [1] - profile.get(profile.size() - 1) [1]) <= 0.01;
+      open = !ring && (getNumber(part, "sweep_angle", 360) < 359.99f
+          || "none".equals(String.valueOf(part.get("caps")).trim().toLowerCase(Locale.ENGLISH))
+              && !profile.isEmpty() && (profile.get(0) [0] > 0.01f || profile.get(profile.size() - 1) [0] > 0.01f));
+    } else if ("sweep".equals(shape) || "extrude".equals(shape) || "extrusion".equals(shape) || "path".equals(shape)) {
+      open = "none".equals(String.valueOf(part.get("caps")).trim().toLowerCase(Locale.ENGLISH))
+          && !Boolean.TRUE.equals(part.get("closed"));
+    }
+    if (Boolean.TRUE.equals(part.get("double_sided")) || open && !Boolean.FALSE.equals(part.get("double_sided"))) {
+      this.mesh.addBackFaces(firstVertex, firstFace);
+    }
     // Angles turn clockwise in the plan, where y goes down
     double yaw = Math.toRadians(getNumber(part, "yaw", getNumber(part, "rotation", getNumber(part, "angle", 0))));
     double pitch = Math.toRadians(getNumber(part, "pitch", 0));
