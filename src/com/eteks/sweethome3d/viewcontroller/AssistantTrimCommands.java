@@ -283,11 +283,21 @@ final class AssistantTrimCommands {
       }
       double along = (piece.getX() - side.x1) * ux + (piece.getY() - side.y1) * uy;
       double half = piece.getWidth() / 2 + 1;
+      double height = piece.getHeight();
+      if (piece instanceof com.eteks.sweethome3d.model.HomeDoorOrWindow
+          && ((com.eteks.sweethome3d.model.HomeDoorOrWindow)piece).getWallWidth() < 1) {
+        // The part of a door that cuts its wall, as the opening of a barn door beside its leaf
+        com.eteks.sweethome3d.model.HomeDoorOrWindow door = (com.eteks.sweethome3d.model.HomeDoorOrWindow)piece;
+        double offset = (door.getWallLeft() + door.getWallWidth() / 2 - 0.5) * piece.getWidth() * (piece.isModelMirrored() ? -1 : 1);
+        along += offset * (Math.cos(piece.getAngle()) * ux + Math.sin(piece.getAngle()) * uy);
+        half = piece.getWidth() * door.getWallWidth() / 2 + 1;
+        height *= door.getWallHeight();
+      }
       if (along + half <= 0 || along - half >= length) {
         continue;
       }
       double bottom = piece.getGroundElevation() - floor;
-      side.openings.add(new double [] {along - half, along + half, bottom, bottom + piece.getHeight()});
+      side.openings.add(new double [] {along - half, along + half, bottom, bottom + height});
     }
   }
 

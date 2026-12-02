@@ -58,12 +58,12 @@ public class AssistantCommandExecutor {
   public static final String OUTDOOR_ON_TERRAIN_PROPERTY = "assistantOutdoorOnTerrain";
   private static final List<String> ADD_FURNITURE_KEYS = java.util.Arrays.asList("action", "name", "x", "y", "angle", "width",
       "depth", "height", "elevation", "on_terrain", "offset", "color", "tags", "level", "name_override", "display_name", "mirrored",
-      "panels", "hardware", "hardware_color", "casing");
+      "panels", "hardware", "hardware_color", "casing", "type", "open", "leaves", "glass", "side");
   private static final List<String> MODIFY_FURNITURE_KEYS = java.util.Arrays.asList("action", "id", "ids", "target", "names", "where",
       "x", "y", "dx", "dy", "angle", "by", "pitch", "roll", "width", "depth", "height", "elevation", "on_terrain", "offset",
       "align_to_slope", "max_tilt",
       "color", "texture", "visible", "name", "tags", "add_tags", "remove_tags", "level",
-      "panels", "hardware", "hardware_color", "casing");
+      "panels", "hardware", "hardware_color", "casing", "type", "open", "leaves", "glass", "side");
   /** The most commands a file of commands may hold. */
   public static final int MAX_COMMANDS_PER_FILE = 2000;
   private static final int MAX_CREATED_IDS = 60;

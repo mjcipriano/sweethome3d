@@ -217,7 +217,7 @@ before the stairs; the answer gives the floor size the stairs take.
 | --- | --- |
 | `add_furniture` | A catalog piece by its **exact** name: `name`, `x`, `y`, `angle`, `width`, `depth`, `height`, `elevation`. Also `color`, `tags`, `level`, `name_override` (the name it shows instead of the catalog name), `"mirrored":true`, and `"on_terrain":true` with `offset`. Without `elevation`, a piece put outdoors where a terrain is stands on it. A key that isn't one of these is reported |
 | `modify_furniture` | Changes furniture in one command: place, angle, size, elevation, color, name, tags, level, visibility. See [below](#one-command-to-change-furniture) |
-| `add_door_or_window` | A catalog door or window: `name`, `x`, `y`, `angle`. Give a point of the center line of the wall and the direction of the wall as the angle. It goes to the level of the wall at that point when the selected level has no wall there (the closest level, if walls of several are there), or to `level`; the answer names that level, and says when no wall is at the point. `panels` (`six`, `four`, `two`, `shaker`, `flush`) gives a door whose leaf swings a model built at its size: frame, casing and a leaf with these panels on both faces, with `hardware` (`knob`, `lever`, `none`), `hardware_color` (`#C9A24A`), `casing` (`false` leaves the frame only) and `color` (`#F4F2EC`); without `name`, the door of the catalog gets it. `modify_furniture` takes the same keys on a door that exists: it keeps its place, its size, its swing, its hinge side and the opening it cuts, and `color` then repaints its leaf and its frame, not its hardware |
+| `add_door_or_window` | A catalog door or window: `name`, `x`, `y`, `angle`. Give a point of the center line of the wall and the direction of the wall as the angle. It goes to the level of the wall at that point when the selected level has no wall there (the closest level, if walls of several are there), or to `level`; the answer names that level, and says when no wall is at the point. `panels` (`six`, `four`, `two`, `shaker`, `flush`) gives a door whose leaf swings a model built at its size: frame, casing and a leaf with these panels on both faces, with `hardware` (`knob`, `lever`, `none`), `hardware_color` (`#C9A24A`), `casing` (`false` leaves the frame only) and `color` (`#F4F2EC`); without `name`, the door of the catalog gets it. `modify_furniture` takes the same keys on a door that exists: it keeps its place, its size, its swing, its hinge side and the opening it cuts, and `color` then repaints its leaf and its frame, not its hardware. `type` (`sliding`, `pocket`, `barn`, `bifold`) builds a door that doesn't swing ([below](#doors-with-a-style)) |
 | `replace_furniture` | Swaps pieces for another catalog piece at the same place, angle, level and tags: `name`, `"keep_size":true` |
 | `duplicate` | Copies of furniture, each shifted by `dx`,`dy`: `count`; `level` puts the copies on another level |
 | `add_trim`, `remove_trim` | The moldings of the walls of a room: chair rail, crown, wainscot, baseboard ([below](#moldings-and-window-treatments)) |
@@ -984,6 +984,48 @@ Coordinates are computed on the GRS80 ellipsoid, without datum shift: NAD83
 and WGS84 are taken as equal, which is right within about a meter. A plan is
 flat, so a lot is drawn at its true size around the georeferenced point; this
 is for placing a house on its lot, not for surveying.
+
+## Doors with a style
+
+```json
+{"action":"add_door_or_window","x":962,"y":877,"angle":270,"width":71,"panels":"six","hardware":"knob"}
+{"action":"modify_furniture","ids":["F27"],"panels":"six","hardware":"lever","hardware_color":"#B0B0B0"}
+{"action":"add_door_or_window","x":300,"y":0,"width":180,"type":"sliding","glass":true,"open":0.4}
+{"action":"modify_furniture","ids":["F1120"],"type":"bifold","panels":"six","leaves":4,"open":0.3}
+{"action":"modify_furniture","ids":["F31"],"type":"barn","panels":"two","side":"right","open":0.5}
+```
+
+`panels`, `hardware`, `hardware_color`, `casing`, `color` and `type` give a
+door a model built for it, in place of the one of the catalog. It stays a
+door: it cuts its wall, and `check_home` and the moldings read it as one.
+
+| `type` | Door |
+| --- | --- |
+| `swing` (default) | The leaves the door of the catalog has, with their hinges and their swing. The door keeps its size and its place |
+| `sliding` | `leaves` (2, 3 or 4; 2 by default) on two tracks, which slide over each other |
+| `pocket` | One leaf that slides into the wall |
+| `barn` | One leaf hung on a rail in front of the wall. The piece becomes as wide as its opening and its leaf beside it, and 12 cm higher for its rail; it cuts its opening only, which stays where it was |
+| `bifold` | Pairs of leaves that fold: `leaves` 2 or 4 (4 by default over 110 cm) |
+
+- `panels` is `six`, `four`, `two`, `shaker` or `flush` (`six` by default for
+  a door that swings, `flush` for the other types), on both faces of each
+  leaf; `"glass":true` makes each leaf a frame around a pane, as a patio door.
+- `hardware` is `knob`, `lever`, `pull` or `none`; the doors that slide or
+  fold get pulls. `casing` (`true` by default) puts flat boards around the
+  opening against both faces of the wall.
+- `open` from 0 to 1 shows a sliding, pocket, barn or bifold door open. The
+  part of a leaf that is in the wall isn't drawn. A door that swings is
+  drawn closed, with its swing in the plan.
+- `side` (`left` or `right`, seen from the front of the door) is the side a
+  pocket or a barn door slides to and the one a bifold door of 2 leaves folds
+  to.
+- A door with a `type` other than `swing` is fitted to the wall it stands
+  in: its depth is the thickness of that wall plus what stands out of it,
+  and it is centered on the wall. The leaf of a barn door and the fold of a
+  bifold door are at the front of the door: turn the door by 180 degrees to
+  have them at the other side of the wall.
+- The keys given change the style the door has, and the others stay.
+  `"type":"swing"` gives back a leaf that swings.
 
 ## Moldings and window treatments
 
