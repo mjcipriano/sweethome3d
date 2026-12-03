@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.47.1](https://github.com/mjcipriano/sweethome3d/compare/v7.47.0...v7.47.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* building systems after a real house - devices given by a point join their wall, room ceilings, heights outdoors, a layout that counts what a room has, runs that follow the walls, and loads told apart ([6b3c3dc](https://github.com/mjcipriano/sweethome3d/commit/6b3c3dc634514c6062bd9e0cc4d590a449aac579)), closes [#311](https://github.com/mjcipriano/sweethome3d/issues/311)
+* building systems after a real house ([#311](https://github.com/mjcipriano/sweethome3d/issues/311)) ([70b59c5](https://github.com/mjcipriano/sweethome3d/commit/70b59c5de4b193876d2d5abc3f69a4e0444e1a44))
+
 ## [7.47.0](https://github.com/mjcipriano/sweethome3d/compare/v7.46.0...v7.47.0) (2026-12-03)
 
 
