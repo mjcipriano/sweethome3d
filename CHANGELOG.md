@@ -1,5 +1,18 @@
 # Changelog
 
+## [7.48.0](https://github.com/mjcipriano/sweethome3d/compare/v7.47.1...v7.48.0) (2026-12-03)
+
+
+### Features
+
+* building systems after a second real house - a delete that can be tried, runs inside upper floors and up risers, hot lines, heating equipment, a panel directory, X-ray pictures with framing, and runs that follow what moves ([cab81bd](https://github.com/mjcipriano/sweethome3d/commit/cab81bd94af214fe6dcb2fdd1ca50b0ea7a06e7b)), closes [#309](https://github.com/mjcipriano/sweethome3d/issues/309) [#314](https://github.com/mjcipriano/sweethome3d/issues/314) [#315](https://github.com/mjcipriano/sweethome3d/issues/315) [#310](https://github.com/mjcipriano/sweethome3d/issues/310)
+* building systems after a second real house ([#314](https://github.com/mjcipriano/sweethome3d/issues/314), [#315](https://github.com/mjcipriano/sweethome3d/issues/315)), finishes ([#316](https://github.com/mjcipriano/sweethome3d/issues/316)), leftovers of [#309](https://github.com/mjcipriano/sweethome3d/issues/309) and part of [#310](https://github.com/mjcipriano/sweethome3d/issues/310) ([b9701f4](https://github.com/mjcipriano/sweethome3d/commit/b9701f44163d612d8e9b4ed04af7b9e305627974))
+
+
+### Bug Fixes
+
+* finishes of an upstairs - the eave height of one edge that stays, ceilings that follow the roof, the color of railing posts, bath accessories and a tint for textures ([33656fa](https://github.com/mjcipriano/sweethome3d/commit/33656fa82ee2d573f3bbe8e23de7cdf3bc73f615)), closes [#316](https://github.com/mjcipriano/sweethome3d/issues/316)
+
 ## [7.47.1](https://github.com/mjcipriano/sweethome3d/compare/v7.47.0...v7.47.1) (2026-12-03)
 
 
