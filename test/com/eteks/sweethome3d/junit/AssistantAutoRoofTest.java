@@ -204,8 +204,23 @@ public class AssistantAutoRoofTest {
     String refused = run("{\"action\":\"modify_roof\",\"roof\":\"" + roofId + "\",\"overhang\":40}");
     assertTrue(refused, refused.contains("convert_roof"));
 
+    // Its eaves and its underside stay where its base was, and its thickness is added above
+    float base = roof.getElevation();
     String converted = run("{\"action\":\"convert_roof\",\"roof\":\"" + roofId + "\"}");
+    assertTrue(converted, converted.contains("Its eaves and its underside start where its base was"));
+    assertEquals(base, roof.getElevation(), 0.5f);
+    assertEquals(top + 15, roof.getElevation() + roof.getHeight(), 1f);
+    assertTrue(roof.getProperty("assistantRoofSpec"), roof.getProperty("assistantRoofSpec").contains("\"eave_height\":" + (int)base));
+    String checked = run("{\"action\":\"check_home\"}");
+    assertTrue(checked, !checked.contains("under the floor"));
+    this.homeController.undo();
+    assertEquals("true", roof.getProperty("assistantRoof"));
+    converted = run("{\"action\":\"convert_roof\",\"roof\":\"" + roofId + "\",\"keep\":\"sides\"}");
+    assertTrue(converted, converted.contains("\"keep\" is \"eaves\""));
+    // Or its top stays
+    converted = run("{\"action\":\"convert_roof\",\"roof\":\"" + roofId + "\",\"keep\":\"top\"}");
     assertTrue(converted, converted.contains("Converted the roof " + roofId));
+    assertTrue(converted, converted.contains("Its top didn't move"));
     assertNull(roof.getProperty("assistantRoof"));
     String spec = roof.getProperty("assistantRoofSpec");
     assertNotNull(spec);

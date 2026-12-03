@@ -375,7 +375,7 @@ public class AssistantRoofClipTest {
         + "\"edges\":[{\"index\":3,\"gutter_spans\":[[200,500]]},{\"index\":2,\"gutter\":null}],"
         + "\"downspouts\":[{\"edge\":3,\"at\":220},{\"edge\":4,\"at\":300,\"size\":9},{\"edge\":9,\"at\":0}]}");
     assertTrue(summary, summary.contains("gutters along the edges 1, 3 (200 to 500 cm), none along the edges 2, 4"));
-    assertTrue(summary, summary.contains("ignored the key [size] of the downspout 2. Its keys: [edge, at]"));
+    assertTrue(summary, summary.contains("ignored the key [size] of the downspout 2. Its keys: [edge, at, to]"));
     assertTrue(summary, summary.contains("the downspout 3 was ignored"));
     gutter = getModelBounds(roof).get(GUTTER_COLOR);
     // The edge 1 keeps the gutter it asked for; the one of the edge 3 runs from x = 800 to x = 500

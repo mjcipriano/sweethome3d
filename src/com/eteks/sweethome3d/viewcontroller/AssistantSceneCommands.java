@@ -789,6 +789,7 @@ class AssistantSceneCommands {
     Float shininess = command.has("shininess")
         ? Float.valueOf((float)Math.max(0, Math.min(100, command.getDouble("shininess", 0))) / 100) : null;
     Integer alpha = null;
+    final Integer givenAlpha;
     if (command.has("opacity")) {
       double opacity = command.getDouble("opacity", 1);
       if (!(opacity >= 0.05 && opacity <= 1)) {
@@ -798,10 +799,14 @@ class AssistantSceneCommands {
       }
       alpha = Integer.valueOf((int)Math.round(opacity * 255));
     }
+    givenAlpha = alpha;
     // A finish: what a mirror, a metal or a glass does with light
     String finish = null;
     double reflectivity = 0;
     double roughness = 1;
+    // The color and the opacity of the finish, for the materials that have no color or texture of their own
+    Integer finishColor = null;
+    Integer finishAlpha = null;
     if (!reset && (command.has("finish") || command.has("reflectivity") || command.has("roughness"))) {
       finish = command.has("finish") ? AssistantFinishes.getName(command.getParameters().get("finish")) : "custom";
       if (finish == null) {
@@ -819,16 +824,17 @@ class AssistantSceneCommands {
         color = Integer.valueOf(parse(command.getString("tint"), "tint") | 0xFF000000);
       }
       if (color == null && texture == null && AssistantFinishes.getColor(finish) != null) {
-        color = Integer.valueOf(AssistantFinishes.getColor(finish).intValue() | 0xFF000000);
+        finishColor = Integer.valueOf(AssistantFinishes.getColor(finish).intValue() | 0xFF000000);
       }
       if (shininess == null) {
         shininess = Float.valueOf(command.has("finish") && !command.has("reflectivity") && !command.has("roughness")
             ? (float)preset [2] : (float)Math.max(0, Math.min(1, (reflectivity + 0.2) * (1 - roughness))));
       }
       if (alpha == null && preset [3] < 1 && texture == null) {
-        alpha = Integer.valueOf((int)Math.round(preset [3] * 255));
+        finishAlpha = Integer.valueOf((int)Math.round(preset [3] * 255));
       }
     }
+    List<String> kept = new ArrayList<String>();
     if (!reset && color == null && texture == null && shininess == null && alpha == null) {
       throw new IOException("give a \"color\", a \"texture\", a \"shininess\", an \"opacity\" or a \"finish\" for the material");
     }
@@ -876,8 +882,36 @@ class AssistantSceneCommands {
       }
       for (Integer match : matches) {
         HomeMaterial old = materials [match.intValue()];
+        if (old == null && finish != null && color == null && texture == null && !reset
+            && (piece.getTexture() != null || piece.getColor() != null)) {
+          // The color or the texture of the whole piece is the one of each of its materials
+          old = new HomeMaterial(names.get(match.intValue()), piece.getColor(), piece.getTexture(), piece.getShininess());
+        }
         Integer newColor = texture != null ? null : color != null ? color : old != null ? old.getColor() : null;
-        if (alpha != null && !reset) {
+        Integer materialAlpha = givenAlpha;
+        if (finish != null && color == null && texture == null && !reset) {
+          if (old != null && old.getTexture() != null) {
+            // A finish alone keeps the texture of the material
+            String note = "the texture \"" + old.getTexture().getName() + "\"";
+            if (!kept.contains(note)) {
+              kept.add(note);
+            }
+          } else if (old != null && old.getColor() != null) {
+            String note = String.format("the color #%06X", old.getColor().intValue() & 0xFFFFFF);
+            if (!kept.contains(note)) {
+              kept.add(note);
+            }
+            if (materialAlpha == null && finishAlpha != null) {
+              materialAlpha = finishAlpha;
+            }
+          } else {
+            newColor = finishColor;
+            if (materialAlpha == null && newColor != null) {
+              materialAlpha = finishAlpha;
+            }
+          }
+        }
+        if (materialAlpha != null && !reset) {
           if (newColor == null || (newColor.intValue() >>> 24) == 0) {
             notes.add("The material \"" + names.get(match.intValue()) + "\" of " + describe(piece)
                 + " has no color of its own here: give a \"color\" with the \"opacity\"");
@@ -885,7 +919,7 @@ class AssistantSceneCommands {
             continue;
           }
           // The opacity is kept in the alpha of the color
-          newColor = Integer.valueOf((newColor.intValue() & 0xFFFFFF) | (alpha.intValue() << 24));
+          newColor = Integer.valueOf((newColor.intValue() & 0xFFFFFF) | (materialAlpha.intValue() << 24));
         }
         materials [match.intValue()] = reset ? null
             : new HomeMaterial(names.get(match.intValue()),
@@ -939,6 +973,10 @@ class AssistantSceneCommands {
           .append(AssistantStructureCommands.format((float)roughness)).append("), which ")
           .append(AssistantFinishes.describe(finish, reflectivity, roughness))
           .append(" (get_3d_image with \"renderer\":\"raytrace\"); the everyday 3D view shows it as a color that shines, without reflection");
+      if (!kept.isEmpty()) {
+        text.append(". Kept ").append(kept.toString().replace("[", "").replace("]", ""))
+            .append(": give a \"tint\" or a \"color\" to replace it");
+      }
     }
     notes.add(text.toString());
   }

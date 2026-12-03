@@ -1122,11 +1122,44 @@ final class AssistantRoofModel {
   // ---- 3D model ----
 
   /**
+   * What is under a roof: where its downspouts end.
+   */
+  interface Ground {
+    /**
+     * Returns the height of the top of the first roof under the point (x, y, top), measured as the
+     * heights of this roof, or NaN if the ground only is under it.
+     */
+    double getRoofHeight(double x, double y, double top);
+  }
+
+  private Ground ground;
+  private int    downspoutsOnRoofs;
+
+  /**
    * Builds the 3D model of this roof.
    * @param groundHeight the height of the ground, where downspouts end
    */
   AssistantGeneratedModel build(Map<?, ?> spec, AssistantFurnitureBuilder.TextureFinder textureFinder,
                                 float groundHeight) throws IOException {
+    return build(spec, textureFinder, groundHeight, null);
+  }
+
+  /**
+   * Returns the count of downspouts of the model built last that end on a roof under this one.
+   */
+  int getDownspoutsOnRoofs() {
+    return this.downspoutsOnRoofs;
+  }
+
+  /**
+   * Builds the 3D model of this roof.
+   * @param groundHeight the height of the ground, where downspouts end
+   * @param ground       the roofs under this one, where its downspouts end too, or <code>null</code>
+   */
+  AssistantGeneratedModel build(Map<?, ?> spec, AssistantFurnitureBuilder.TextureFinder textureFinder,
+                                float groundHeight, Ground ground) throws IOException {
+    this.ground = ground;
+    this.downspoutsOnRoofs = 0;
     AssistantMeshBuilder mesh = new AssistantMeshBuilder();
     Integer color = spec.get("color") != null ? AssistantCommandExecutor.parseColor(spec.get("color").toString()) : null;
     AssistantMeshBuilder.Material roofMaterial = mesh.getMaterial(color != null ? color : DEFAULT_COLOR);
@@ -1447,7 +1480,7 @@ final class AssistantRoofModel {
           } else if (place >= length / 2) {
             place = 12;
           }
-          addDownspout(mesh, x1 + ux * place, y1 + uy * place, eave [5], eave [6], top, groundHeight, metalMaterial);
+          addDownspout(mesh, x1 + ux * place, y1 + uy * place, eave [5], eave [6], top, groundHeight, metalMaterial, null);
         }
       }
     }
@@ -1481,7 +1514,18 @@ final class AssistantRoofModel {
               + " cm of the edge " + (edge + 1));
           continue;
         }
-        addDownspout(mesh, x, y, -normal [0], -normal [1], (float)underside + 5, groundHeight, metalMaterial);
+        Object to = ((Map<?, ?>)downspout).get("to");
+        if (to != null && !"roof".equalsIgnoreCase(to.toString().trim()) && !"ground".equalsIgnoreCase(to.toString().trim())) {
+          this.notes.add("the \"to\" of the downspout " + index + " is \"roof\" (it ends on the first roof under it, as it does "
+              + "when nothing is given) or \"ground\": " + to + " was ignored");
+          to = null;
+        }
+        int onRoofs = this.downspoutsOnRoofs;
+        addDownspout(mesh, x, y, -normal [0], -normal [1], (float)underside + 5, groundHeight, metalMaterial,
+            to != null ? to.toString().trim().toLowerCase(java.util.Locale.ENGLISH) : null);
+        if (to != null && "roof".equalsIgnoreCase(to.toString().trim()) && onRoofs == this.downspoutsOnRoofs) {
+          this.notes.add("the downspout " + index + " runs down to the ground: no roof is under it");
+        }
       }
     }
     return mesh.store("roof");
@@ -1493,13 +1537,27 @@ final class AssistantRoofModel {
    * @param top the height of the top of the gutter
    */
   private void addDownspout(AssistantMeshBuilder mesh, double x, double y, double ox, double oy, float top,
-                            float groundHeight, AssistantMeshBuilder.Material material) {
+                            float groundHeight, AssistantMeshBuilder.Material material, String to) {
     double [] wallPoint = getWallPoint(x, y, -ox, -oy);
     float [] start = {(float)(x + ox * 6), top - 8, (float)(y + oy * 6)};
     float [] bend = {(float)(wallPoint [0] + ox * 6), (float)Math.min(top - 12, this.eaveHeight - 10),
                      (float)(wallPoint [1] + oy * 6)};
     mesh.addBar(start, bend, 7, 7, material);
-    mesh.addBar(bend, new float [] {bend [0], Math.min(groundHeight, bend [1] - 10), bend [2]}, 7, 7, material);
+    // Down to the first roof under it, where it empties through an elbow, or to the ground
+    double roofHeight = this.ground != null && !"ground".equals(to)
+        ? this.ground.getRoofHeight(bend [0], bend [2], bend [1]) : Double.NaN;
+    if (!Double.isNaN(roofHeight) && roofHeight > groundHeight + 20 && roofHeight < bend [1] - 20) {
+      // The roof is higher behind the pipe, lower in front of it
+      double front = this.ground.getRoofHeight(bend [0] + ox * 18, bend [2] + oy * 18, bend [1]);
+      float end = (float)roofHeight + 12;
+      mesh.addBar(bend, new float [] {bend [0], end, bend [2]}, 7, 7, material);
+      mesh.addBar(new float [] {bend [0], end + 3, bend [2]},
+          new float [] {(float)(bend [0] + ox * 18), (float)(Double.isNaN(front) ? roofHeight : Math.min(front, roofHeight)) + 5,
+                        (float)(bend [2] + oy * 18)}, 7, 7, material);
+      this.downspoutsOnRoofs++;
+    } else {
+      mesh.addBar(bend, new float [] {bend [0], Math.min(groundHeight, bend [1] - 10), bend [2]}, 7, 7, material);
+    }
   }
 
   private static int getColor(Map<?, ?> spec, String key, int defaultColor) {

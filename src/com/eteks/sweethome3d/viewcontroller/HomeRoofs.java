@@ -119,6 +119,15 @@ final class HomeRoofs {
    * @return the description, or <code>null</code> if <code>piece</code> isn't such a roof
    */
   static Map<String, Object> getAutoRoofSpec(HomePieceOfFurniture piece, double thickness) {
+    return getAutoRoofSpec(piece, thickness, true);
+  }
+
+  /**
+   * Returns the description of a roof built by <code>auto_roof</code>.
+   * @param keepTop <code>true</code> for a roof with the same top, its thickness under it; <code>false</code>
+   *        for a roof whose eaves and underside start at the base of the piece, its thickness above it
+   */
+  static Map<String, Object> getAutoRoofSpec(HomePieceOfFurniture piece, double thickness, boolean keepTop) {
     if (!isAutoRoof(piece) || piece.getModel() == null) {
       return null;
     }
@@ -203,7 +212,7 @@ final class HomeRoofs {
     Map<String, Object> spec = new LinkedHashMap<String, Object>();
     spec.put("points", points);
     // The top of a roof is its thickness above its eaves, and a flat roof is 20 cm thick at least
-    spec.put("eave_height", Double.valueOf(sloped ? piece.getElevation() - thickness
+    spec.put("eave_height", Double.valueOf(sloped ? piece.getElevation() - (keepTop ? thickness : 0)
         : piece.getElevation() + height - Math.max(thickness, 20)));
     spec.put("overhang", Double.valueOf(0));
     spec.put("thickness", Double.valueOf(thickness));

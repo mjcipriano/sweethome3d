@@ -135,12 +135,44 @@ public class HomeVisibleDefectsTest {
     this.homeController.undo();
     assertEquals(243.84f, this.partition.getHeight(), 0.01f);
 
-    // A low wall is one on purpose, and a partition in a room too
+    // A low wall is one on purpose
     this.partition.setHeight(100f);
     assertFalse(run("{\"action\":\"check_home\"}").contains("[wall_below_ceiling]"));
+    // A partition in a room that stops 30 cm under its ceiling shows its top and what is behind it
     this.partition.setHeight(243.84f);
     this.home.deleteRoom(this.hallway);
     this.kitchen.setPoints(new float [][] {{0, 0}, {800, 0}, {800, 400}, {0, 400}});
+    // The room goes on past its end
+    this.partition.setYEnd(300);
+    check = run("{\"action\":\"check_home\"}");
+    assertTrue(check, check.contains("warning [wall_below_ceiling] W1 stops at 243.8 cm, 30.2 cm under the ceiling of R1 \"Kitchen\""));
+    assertTrue(check, check.contains("the room on its two sides: its top and the space behind it show over it"));
+    // Not under stairs or an other piece that stands over it
+    com.eteks.sweethome3d.model.HomePieceOfFurniture stairs = new com.eteks.sweethome3d.model.HomePieceOfFurniture(
+        new DefaultUserPreferences().getFurnitureCatalog().getCategories().get(0).getFurniture().get(0));
+    stairs.setX((this.partition.getXStart() + this.partition.getXEnd()) / 2);
+    stairs.setY((this.partition.getYStart() + this.partition.getYEnd()) / 2);
+    stairs.setWidth(Math.max(100, Math.abs(this.partition.getXEnd() - this.partition.getXStart()) + 20));
+    stairs.setDepth(Math.max(100, Math.abs(this.partition.getYEnd() - this.partition.getYStart()) + 20));
+    stairs.setHeight(274);
+    stairs.setElevation(0);
+    this.home.addPieceOfFurniture(stairs);
+    stairs.setLevel(this.ground);
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[wall_below_ceiling]"));
+    this.home.deletePieceOfFurniture(stairs);
+    // Nor a wall kept as a half wall
+    String tagged = run("{\"action\":\"modify_wall\",\"id\":\"W1\",\"half_wall\":true}");
+    assertEquals(tagged, "true", this.partition.getProperty("assistantHalfWall"));
+    assertFalse(run("{\"action\":\"check_home\"}").contains("[wall_below_ceiling]"));
+    this.homeController.undo();
+    assertTrue(this.partition.getProperty("assistantHalfWall") == null);
+    this.homeController.redo();
+    assertEquals("true", this.partition.getProperty("assistantHalfWall"));
+    run("{\"action\":\"modify_wall\",\"id\":\"W1\",\"half_wall\":false}");
+    assertTrue(this.partition.getProperty("assistantHalfWall") == null);
+    // fix_home raises it to the ceiling
+    fix = run("{\"action\":\"fix_home\",\"types\":[\"wall_below_ceiling\"]}");
+    assertEquals(fix, 274f, this.partition.getHeight(), 0.01f);
     assertFalse(run("{\"action\":\"check_home\"}").contains("[wall_below_ceiling]"));
   }
 
