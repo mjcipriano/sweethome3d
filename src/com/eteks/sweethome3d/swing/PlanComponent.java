@@ -3231,6 +3231,13 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
       Collections.sort(this.sortedLevelFurniture,
           new Comparator<HomePieceOfFurniture>() {
             public int compare(HomePieceOfFurniture piece1, HomePieceOfFurniture piece2) {
+              // The symbols of the electrical, plumbing and HVAC devices are drawn over the furniture,
+              // as on a drawing of these systems
+              boolean symbol1 = piece1.getProperty("symbolType") != null;
+              boolean symbol2 = piece2.getProperty("symbolType") != null;
+              if (symbol1 != symbol2) {
+                return symbol1 ? 1 : -1;
+              }
               return Float.compare(piece1.getGroundElevation(), piece2.getGroundElevation());
             }
           });

@@ -63,6 +63,8 @@ public final class AssistantHelp {
       {"Checks, reports and schedules", "check_home fix_home home_report set_unit_prices export_elevation measure door_schedule "
           + "window_schedule room_schedule schedule export_schedule add_symbol add_symbols symbol_schedule list_symbols "
           + "framing_estimate find_duplicates find_floating optimize_models"},
+      {"Building systems: electrical, plumbing and HVAC devices", "add_device modify_device adopt_device add_panel connect "
+          + "set_device_state add_circuit system_schedule auto_layout_systems check_systems list_devices"},
       {"Undo groups and help", "begin_group help get_capabilities"}};
 
   /**
