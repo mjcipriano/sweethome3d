@@ -680,7 +680,9 @@ public class HomeDiagnostics {
       }
       if (piece.getElevation() < -0.5f) {
         // A piece put under the floor on purpose (a sunken slab, the ground around a house) is no defect
-        if (!placedOnPurpose && !"true".equals(piece.getProperty(AssistantCommandExecutor.BELOW_FLOOR_PROPERTY)))
+        // nor a roof whose downspouts run down to the ground from an upper level
+        if (!placedOnPurpose && !"true".equals(piece.getProperty(AssistantCommandExecutor.BELOW_FLOOR_PROPERTY))
+            && piece.getProperty(AssistantShapeCommands.ROOF_SPEC_PROPERTY) == null)
         add(issues, counts, new Issue(Type.FURNITURE_BELOW_FLOOR, id + " is "
             + format(-piece.getElevation()) + " cm under the floor", piece, null));
       } else {

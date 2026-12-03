@@ -46,6 +46,8 @@ import com.eteks.sweethome3d.viewcontroller.HomeDiagnostics.Type;
 final class HomeVisibleDefects {
   /** A wall this much under a ceiling, or more, is a low wall built on purpose. */
   static final float LOW_WALL_GAP = 60;
+  /** Property set to <code>"true"</code> on the walls that stop under the ceiling on purpose. */
+  static final String HALF_WALL_PROPERTY = "assistantHalfWall";
   /** A wall less than this under a ceiling reaches it. */
   static final float WALL_GAP_TOLERANCE = 2;
   /** The part of the width of a plant that its crown fills around its middle. */
@@ -117,9 +119,9 @@ final class HomeVisibleDefects {
         lowestCeiling = Double.isNaN(lowestCeiling) ? ceiling : Math.min(lowestCeiling, ceiling);
       }
       boolean sloped = Math.abs(HomeDefects.getWallHeight(home, wall, 0) - HomeDefects.getWallHeight(home, wall, 1)) > 0.5;
+      boolean partition = roomCount == 2 && facedRooms [0] == facedRooms [1];
       if (roomCount == 0 || skipped
-          // A partition in a room is as high as it was meant to be
-          || roomCount == 2 && facedRooms [0] == facedRooms [1]
+          || "true".equals(wall.getProperty(HALF_WALL_PROPERTY))
           // A level wall with a room on one side only may have a soffit or a lower roof behind it:
           // the wall of one room is reported when its top slopes away from the ceiling
           || roomCount == 1 && !sloped) {
@@ -128,7 +130,17 @@ final class HomeVisibleDefects {
       float floor = HomeDefects.getElevation(level);
       double top = floor + Math.min(HomeDefects.getWallHeight(home, wall, 0), HomeDefects.getWallHeight(home, wall, 1));
       double gap = lowestCeiling - top;
-      if (gap > WALL_GAP_TOLERANCE && gap < LOW_WALL_GAP) {
+      if (partition && gap > WALL_GAP_TOLERANCE && gap < LOW_WALL_GAP) {
+        // A partition in a room that stops a little under its ceiling shows its top and what is behind it,
+        // unless stairs, a railing or an other piece stand on it or over it
+        if (!isCovered(home, wall, top, lowestCeiling)) {
+          HomeDiagnostics.add(issues, counts, new Issue(Type.WALL_BELOW_CEILING, HomeDefects.id(wall, "W", i)
+              + " stops at " + round(top - floor) + " cm, " + round(gap) + " cm under the ceiling of " + label(facedRooms [0], rooms)
+              + " (" + round(lowestCeiling - floor) + " cm), the room on its two sides: its top and the space behind it show "
+              + "over it. fix_home raises it to the ceiling; modify_wall with \"half_wall\":true keeps a wall that stops "
+              + "there on purpose", wall, facedRooms [0], true, (float)(lowestCeiling - floor)));
+        }
+      } else if (gap > WALL_GAP_TOLERANCE && gap < LOW_WALL_GAP) {
         HomeDiagnostics.add(issues, counts, new Issue(Type.WALL_BELOW_CEILING, HomeDefects.id(wall, "W", i)
             + (sloped ? " goes down to " : " stops at ") + round(top - floor) + " cm, " + round(gap) + " cm under the "
             + (roomCount == 2 ? "ceilings of " + names : "ceiling of " + names) + " (" + round(lowestCeiling - floor)
@@ -138,6 +150,32 @@ final class HomeVisibleDefects {
             (float)(lowestCeiling - floor)));
       }
     }
+  }
+
+  /**
+   * Returns <code>true</code> if a piece of furniture, as stairs or a railing, stands on the top of a wall
+   * or over it under the ceiling, along most of its length.
+   */
+  private static boolean isCovered(Home home, Wall wall, double top, double ceiling) {
+    int covered = 0;
+    int count = 5;
+    for (int i = 0; i < count; i++) {
+      float t = (i + 0.5f) / count;
+      float x = wall.getXStart() + (wall.getXEnd() - wall.getXStart()) * t;
+      float y = wall.getYStart() + (wall.getYEnd() - wall.getYStart()) * t;
+      for (HomePieceOfFurniture piece : home.getFurniture()) {
+        if (!piece.isVisible() || piece.isDoorOrWindow() || piece.getLevel() != null && !piece.getLevel().isViewable()) {
+          continue;
+        }
+        double bottom = piece.getElevation() + HomeDefects.getElevation(piece.getLevel());
+        if (bottom < ceiling - 1 && bottom + piece.getHeight() > top - 2 && bottom + piece.getHeight() > top + 2
+            && piece.containsPoint(x, y, wall.getThickness() / 2)) {
+          covered++;
+          break;
+        }
+      }
+    }
+    return covered * 2 > count;
   }
 
   /**

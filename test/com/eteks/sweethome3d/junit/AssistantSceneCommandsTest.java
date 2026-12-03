@@ -250,16 +250,20 @@ public class AssistantSceneCommandsTest {
     summary = run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"material\":\"fabric_seat\",\"finish\":\"stainless\"}");
     assertTrue(summary, summary.contains("brushed metal (reflectivity 0.6, roughness 0.3), which reflects the home, blurred"));
     assertEquals("wood=polished_metal,0.8,0.04;fabric_seat=brushed_metal,0.6,0.3", door.getProperty("assistantFinishes"));
+    // A finish alone keeps the color the material has, and says so
+    assertEquals(0x336699, door.getModelMaterials() [1].getColor() & 0xFFFFFF);
+    assertTrue(summary, summary.contains("Kept the color #336699: give a \"tint\" or a \"color\" to replace it"));
     this.homeController.undo();
     assertEquals("wood=polished_metal,0.8,0.04", door.getProperty("assistantFinishes"));
-    // Without a material, the finish of the whole piece: a mirror has its own color
+    // Without a material, the finish of the whole piece: the materials keep the color they have
     summary = run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"finish\":\"mirror\"}");
     assertEquals("wood=mirror,0.95,0.0;fabric_seat=mirror,0.95,0.0;fabric_back=mirror,0.95,0.0", door.getProperty("assistantFinishes"));
-    assertEquals(0xE8ECEE, door.getModelMaterials() [2].getColor() & 0xFFFFFF);
+    assertEquals(0x336699, door.getModelMaterials() [2].getColor() & 0xFFFFFF);
+    assertEquals(0xC9A24A, door.getModelMaterials() [0].getColor() & 0xFFFFFF);
     assertEquals(1f, door.getModelMaterials() [2].getShininess(), 0.001f);
     // Glass is translucent, and a finish by hand
     run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"material\":\"fabric_back\",\"finish\":\"glass\"}");
-    assertEquals(0x33DDEBEF, door.getModelMaterials() [2].getColor().intValue());
+    assertEquals(0x33336699, door.getModelMaterials() [2].getColor().intValue());
     summary = run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"material\":\"wood\",\"reflectivity\":0.5,\"roughness\":0.2}");
     assertTrue(door.getProperty("assistantFinishes"), door.getProperty("assistantFinishes").startsWith("wood=custom,0.5,0.2;"));
     summary = run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"material\":\"wood\",\"finish\":\"sparkly\"}");
@@ -269,6 +273,14 @@ public class AssistantSceneCommandsTest {
     // Given back with the look of the model
     run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"material\":\"wood\",\"reset\":true}");
     assertTrue(door.getProperty("assistantFinishes"), !door.getProperty("assistantFinishes").contains("wood="));
+    // A material with no color of its own gets the one of the finish
+    summary = run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"material\":\"wood\",\"finish\":\"mirror\"}");
+    assertEquals(0xE8ECEE, door.getModelMaterials() [0].getColor() & 0xFFFFFF);
+    assertTrue(summary, !summary.contains("Kept"));
+    run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"material\":\"wood\",\"finish\":\"glass\"}");
+    assertEquals(0x33E8ECEE, door.getModelMaterials() [0].getColor().intValue());
+    this.homeController.undo();
+    this.homeController.undo();
     summary = run("{\"action\":\"set_material\",\"names\":[\"Door\"],\"reset\":true}");
     assertNull(door.getModelMaterials());
     assertNull(door.getProperty("assistantFinishes"));

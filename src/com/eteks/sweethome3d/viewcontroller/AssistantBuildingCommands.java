@@ -528,6 +528,10 @@ class AssistantBuildingCommands {
           + "\"ceiling_height\" and \"ceiling_level\"");
       return;
     }
+    final Map<Room, Boolean> ceilingsShownBefore = new java.util.HashMap<Room, Boolean>();
+    for (Selectable item : rooms) {
+      ceilingsShownBefore.put((Room)item, ((Room)item).isCeilingVisible());
+    }
     this.executor.postModification(rooms, new Runnable() {
         public void run() {
           for (Selectable item : rooms) {
@@ -590,9 +594,8 @@ class AssistantBuildingCommands {
           }
         } catch (IOException ex) {
           Room room = (Room)item;
-          if (room.getProperty(AssistantShapeCommands.ROOM_CEILING_PROPERTY) == null && !room.isCeilingVisible()
-              && command.has("ceiling_slopes")) {
-            // The ceiling of the level is back
+          if (ceilingShown == null && followRoof && ceilingsShownBefore.get(room).booleanValue() && !room.isCeilingVisible()) {
+            // A ceiling that couldn't be built leaves the one the room had
             room.setCeilingVisible(true);
           }
           ceilings.add(command.has("ceiling_slopes") ? "its ceiling has no slope (" + ex.getMessage() + ")"

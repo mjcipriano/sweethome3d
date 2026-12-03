@@ -562,15 +562,33 @@ final class AssistantMeshBuilder {
     List<float [][]> trapezoids = new ArrayList<float [][]>();
     List<float []> edges = new ArrayList<float []>();
     TreeSet<Float> ordinates = new TreeSet<Float>();
-    for (float [][] outline : getOutlines(area)) {
+    List<float [][]> outlines = getOutlines(area);
+    for (float [][] outline : outlines) {
+      for (float [] point : outline) {
+        ordinates.add(point [1]);
+      }
+    }
+    // The ordinates that differ by a hair, as the two ends of a side drawn by hand, are the same one:
+    // a band thinner than what a float tells apart would lose the edges that start in it
+    Float kept = null;
+    for (java.util.Iterator<Float> it = ordinates.iterator(); it.hasNext(); ) {
+      Float ordinate = it.next();
+      if (kept != null && ordinate - kept < 1E-2f) {
+        it.remove();
+      } else {
+        kept = ordinate;
+      }
+    }
+    for (float [][] outline : outlines) {
       for (int i = 0; i < outline.length; i++) {
         float [] point = outline [i];
         float [] next = outline [(i + 1) % outline.length];
-        ordinates.add(point [1]);
-        if (point [1] != next [1]) {
-          edges.add(point [1] < next [1]
-              ? new float [] {point [0], point [1], next [0], next [1]}
-              : new float [] {next [0], next [1], point [0], point [1]});
+        float y = ordinates.floor(point [1] + 1E-6f);
+        float nextY = ordinates.floor(next [1] + 1E-6f);
+        if (y != nextY) {
+          edges.add(y < nextY
+              ? new float [] {point [0], y, next [0], nextY}
+              : new float [] {next [0], nextY, point [0], y});
         }
       }
     }

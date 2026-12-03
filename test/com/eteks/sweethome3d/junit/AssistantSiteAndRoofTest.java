@@ -446,6 +446,83 @@ public class AssistantSiteAndRoofTest {
   }
 
   @Test
+  public void testGuttersKeepDormerWindowsAndDownspoutsEndOnLowerRoof() {
+    HomePieceOfFurniture roof = addHouse();
+    String roofId = HomeItemIds.getId(roof);
+    run("{\"action\":\"add_dormer\",\"roof\":\"" + roofId + "\",\"side\":\"south\",\"offset\":500,"
+        + "\"width\":200,\"height\":150,\"window\":\"Zz roof window\"}");
+    assertEquals(1, getPieces("Zz roof window").size());
+    HomePieceOfFurniture window = getPieces("Zz roof window").get(0);
+    // The window is moved by hand to an upper level, at the same height from the ground
+    com.eteks.sweethome3d.model.Level ground = new com.eteks.sweethome3d.model.Level("Ground", 0, 12, 250);
+    com.eteks.sweethome3d.model.Level upper = new com.eteks.sweethome3d.model.Level("Upper", 100, 12, 250);
+    this.home.addLevel(ground);
+    this.home.addLevel(upper);
+    for (HomePieceOfFurniture piece : this.home.getFurniture()) {
+      piece.setLevel(ground);
+    }
+    for (com.eteks.sweethome3d.model.Wall wall : this.home.getWalls()) {
+      wall.setLevel(ground);
+    }
+    for (Room room : this.home.getRooms()) {
+      room.setLevel(ground);
+    }
+    float windowElevation = window.getElevation();
+    window.setLevel(upper);
+    window.setElevation(windowElevation - 100);
+    String summary = run("{\"action\":\"set_gutters\",\"roof\":\"" + roofId + "\",\"gutters\":true}");
+    assertTrue(summary, summary.contains("Changed the gutters of the roof"));
+    assertTrue(summary, !summary.contains("added"));
+    summary = run("{\"action\":\"set_gutters\",\"roof\":\"" + roofId + "\",\"gutters\":true,\"downspouts\":[{\"edge\":3,\"at\":510}]}");
+    assertEquals(summary, 1, getPieces("Zz roof window").size());
+    assertSame(upper, window.getLevel());
+    assertEquals(windowElevation - 100, window.getElevation(), 0.5f);
+    // A window put by hand at the place of the one of the dormer isn't doubled either
+    window.setProperty("assistantRoofWindow", null);
+    run("{\"action\":\"set_gutters\",\"roof\":\"" + roofId + "\",\"gutter_color\":\"#FFFFFF\"}");
+    assertEquals(1, getPieces("Zz roof window").size());
+
+    // The downspout of the south edge runs down to the ground
+    assertEquals(summary, 0, roof.getElevation(), 0.5f);
+    // A lower roof against the south wall: the downspout ends on it
+    run("{\"action\":\"add_roof\",\"name\":\"Porch roof\",\"level\":\"Ground\",\"points\":[[200,560],[800,560],[800,900],[200,900]],"
+        + "\"eave_height\":20,\"pitch\":15,\"overhang\":0,\"type\":\"hip\"}");
+    summary = run("{\"action\":\"set_gutters\",\"roof\":\"" + roofId + "\",\"downspouts\":[{\"edge\":3,\"at\":510}]}");
+    assertTrue(summary, summary.contains("1 downspout ends on the roof under it"));
+    assertTrue(summary + " " + roof.getElevation(), roof.getElevation() > 25 && roof.getElevation() < 100);
+    summary = run("{\"action\":\"set_gutters\",\"roof\":\"" + roofId + "\",\"downspouts\":[{\"edge\":3,\"at\":510,\"to\":\"ground\"}]}");
+    assertTrue(summary, !summary.contains("on the roof under it"));
+    assertEquals(summary, 0, roof.getElevation(), 0.5f);
+    summary = run("{\"action\":\"set_gutters\",\"roof\":\"" + roofId + "\",\"downspouts\":[{\"edge\":1,\"at\":510,\"to\":\"roof\"}]}");
+    assertTrue(summary, summary.contains("the downspout 1 runs down to the ground: no roof is under it"));
+    summary = run("{\"action\":\"check_home\"}");
+    assertTrue(summary, !summary.contains("under the floor"));
+  }
+
+  @Test
+  public void testCeilingSlopesOnRoomDrawnByHand() {
+    // Two corners of the north side differ by a hair, as in a room drawn by hand
+    run("{\"action\":\"add_room\",\"name\":\"Hand\",\"points\":[[1779,819],[1779,460.00003],[1454,460],[1454,818]]}");
+    Room room = this.home.getRooms().get(this.home.getRooms().size() - 1);
+    String id = HomeItemIds.getId(room);
+    run("{\"action\":\"modify_room\",\"id\":\"" + id + "\",\"ceiling_height\":241.8}");
+    assertTrue(room.isCeilingVisible());
+    // A slope that can't be built leaves the ceiling the room had
+    String summary = run("{\"action\":\"modify_room\",\"id\":\"" + id
+        + "\",\"ceiling_slopes\":[{\"side\":\"north\",\"from\":245,\"pitch\":26}]}");
+    assertTrue(summary, summary.contains("its ceiling has no slope (the slope starts at 245 cm"));
+    assertTrue(summary, room.isCeilingVisible());
+    summary = run("{\"action\":\"modify_room\",\"id\":\"" + id
+        + "\",\"ceiling_slopes\":[{\"side\":\"north\",\"from\":170,\"pitch\":26}]}");
+    assertTrue(summary, summary.contains("m2 under the slope that rises from 170 cm along the north side at 26 degrees"));
+    assertTrue(summary, summary.contains("flat at 241.8 cm"));
+    assertFalse(summary, room.isCeilingVisible());
+    assertEquals(summary, 170, number(summary, "headroom from "), 3);
+    assertEquals(summary, 241.8, number(summary.substring(summary.indexOf("headroom from")), " to "), 0.5);
+    assertNotNull(getPiece("Hand ceiling"));
+  }
+
+  @Test
   public void testCeilingFollowsRoofAndHeadroom() {
     HomePieceOfFurniture roof = addHouse();
     Room attic = this.home.getRooms().get(0);

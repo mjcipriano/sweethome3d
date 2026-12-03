@@ -3231,6 +3231,8 @@ public class AssistantCommandExecutor {
     private Wall      wallAtStart, wallAtEnd;
     // The bands of finish of the sides of a wall
     private String    leftBands, rightBands;
+    // A wall that stops under the ceiling on purpose
+    private String    halfWall;
     private Level     level;
 
     private ItemState(Selectable item) {
@@ -3280,6 +3282,7 @@ public class AssistantCommandExecutor {
         state.wallAtEnd = wall.getWallAtEnd();
         state.leftBands = wall.getProperty(WallFinishBands.LEFT_SIDE_PROPERTY);
         state.rightBands = wall.getProperty(WallFinishBands.RIGHT_SIDE_PROPERTY);
+        state.halfWall = wall.getProperty(HomeVisibleDefects.HALF_WALL_PROPERTY);
         state.level = wall.getLevel();
       } else if (item instanceof Room) {
         Room room = (Room)item;
@@ -3388,6 +3391,10 @@ public class AssistantCommandExecutor {
         if (this.leftBands == null ? wall.getProperty(WallFinishBands.LEFT_SIDE_PROPERTY) != null
                 : !this.leftBands.equals(wall.getProperty(WallFinishBands.LEFT_SIDE_PROPERTY))) {
           wall.setProperty(WallFinishBands.LEFT_SIDE_PROPERTY, this.leftBands);
+        }
+        if (this.halfWall == null ? wall.getProperty(HomeVisibleDefects.HALF_WALL_PROPERTY) != null
+                : !this.halfWall.equals(wall.getProperty(HomeVisibleDefects.HALF_WALL_PROPERTY))) {
+          wall.setProperty(HomeVisibleDefects.HALF_WALL_PROPERTY, this.halfWall);
         }
         if (this.rightBands == null ? wall.getProperty(WallFinishBands.RIGHT_SIDE_PROPERTY) != null
                 : !this.rightBands.equals(wall.getProperty(WallFinishBands.RIGHT_SIDE_PROPERTY))) {

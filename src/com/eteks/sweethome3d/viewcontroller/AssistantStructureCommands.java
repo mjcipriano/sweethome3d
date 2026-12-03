@@ -599,12 +599,13 @@ class AssistantStructureCommands {
       finishChanges.apply(tally, notes);
     }
     if (Double.isNaN(height) && !command.has("height_at_end") && Double.isNaN(thickness) && !command.has("arc_extent")
-        && !moved && !command.has("top_color") && !baseboardChanged [0] && !baseboardChanged [1]) {
+        && !moved && !command.has("top_color") && !baseboardChanged [0] && !baseboardChanged [1]
+        && !command.has("half_wall")) {
       if (finishChanges != null) {
         return;
       }
       notes.add("Ignored modify_wall: give at least one of \"height\", \"height_at_end\", \"thickness\", \"arc_extent\", "
-          + "\"top_color\", \"baseboard\", \"left_color\", \"right_color\", \"left_texture\", \"right_texture\", "
+          + "\"top_color\", \"half_wall\", \"baseboard\", \"left_color\", \"right_color\", \"left_texture\", \"right_texture\", "
           + "\"left_finish\", \"right_finish\", \"openings\", \"x1\", \"y1\", \"x2\" and \"y2\" (or \"start\":[x,y], "
           + "\"end\":[x,y], or \"end\":\"start|end\" with \"to\":[x,y] or \"length\":N)");
       return;
@@ -690,6 +691,10 @@ class AssistantStructureCommands {
             }
             if (!Double.isNaN(thickness)) {
               wall.setThickness((float)thickness);
+            }
+            if (command.has("half_wall")) {
+              // A wall that stops under the ceiling on purpose, which check_home leaves alone
+              wall.setProperty(HomeVisibleDefects.HALF_WALL_PROPERTY, command.getBoolean("half_wall", true) ? "true" : null);
             }
             if (command.has("arc_extent")) {
               wall.setArcExtent(Double.isNaN(arcExtent) || arcExtent == 0
@@ -787,7 +792,7 @@ class AssistantStructureCommands {
       "height", "height_at_end", "thickness", "arc_extent", "x1", "y1", "x2", "y2", "start", "end", "to", "length", "follow", "top_color",
       "baseboard", "left_baseboard", "right_baseboard", "left_color", "right_color", "color",
       "left_texture", "right_texture", "texture", "category", "catalog_id", "scale", "angle", "offset_x", "offset_y",
-      "texture_scale", "texture_angle", "left_finish", "right_finish", "openings");
+      "texture_scale", "texture_angle", "left_finish", "right_finish", "openings", "half_wall");
 
   /**
    * Warns about the keys of <code>modify_wall</code> that it doesn't read, naming the command

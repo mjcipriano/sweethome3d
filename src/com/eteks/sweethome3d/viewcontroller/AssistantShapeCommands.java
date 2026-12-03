@@ -1485,7 +1485,7 @@ class AssistantShapeCommands {
       "side", "edge", "position", "offset", "width", "height", "setback", "type", "pitch", "ridge", "overhang",
       "window", "windows", "window_width", "window_height", "window_spacing", "window_gap");
   private static final List<String> DORMER_WINDOW_KEYS = java.util.Arrays.asList("name", "width", "height", "sill");
-  private static final List<String> DOWNSPOUT_KEYS = java.util.Arrays.asList("edge", "at");
+  private static final List<String> DOWNSPOUT_KEYS = java.util.Arrays.asList("edge", "at", "to");
   /** The place a dormer had the last time its roof was built, kept in its description. */
   private static final String DORMER_PLACE_KEY = "at";
 
@@ -2021,7 +2021,11 @@ class AssistantShapeCommands {
     }
     AssistantRoofModel roof = rebuildRoof(roofPiece, oldSpec, spec, -1, tally, notes);
     notes.add("Changed the gutters of the roof " + this.executor.getId(roofPiece) + ", whose shape didn't change: "
-        + describeGutters(spec, roof));
+        + describeGutters(spec, roof)
+        + (roof.getDownspoutsOnRoofs() > 0
+            ? "; " + roof.getDownspoutsOnRoofs() + (roof.getDownspoutsOnRoofs() == 1 ? " downspout ends" : " downspouts end")
+                + " on the roof under it (\"to\":\"ground\" in a downspout runs it down to the ground)"
+            : ""));
   }
 
   /**
@@ -2194,7 +2198,7 @@ class AssistantShapeCommands {
         ? resolveClip(spec, level, notes) : null;
     AssistantRoofModel roof = AssistantRoofModel.create(spec);
     keepDormerPlaces(spec, roof);
-    AssistantGeneratedModel model = roof.build(spec, getTextureFinder(), getGroundHeight(level));
+    AssistantGeneratedModel model = roof.build(spec, getTextureFinder(), getGroundHeight(level), getGround(level, null));
     String name = command.getString("name") != null && command.getString("name").trim().length() > 0
         ? command.getString("name").trim() : "Roof";
     HomePieceOfFurniture piece = createPiece(name, model, level, true, "roof");
@@ -2250,6 +2254,32 @@ class AssistantShapeCommands {
       }
     }
     return text.length() > 0 ? text + " cm)" : "";
+  }
+
+  /**
+   * Returns the roofs under a roof of <code>level</code>, where its downspouts end.
+   * @param roofPiece the piece of that roof, or <code>null</code> if it isn't in the home yet
+   */
+  private AssistantRoofModel.Ground getGround(final Level level, final HomePieceOfFurniture roofPiece) {
+    final List<HomeRoofs.Roof> roofs = new ArrayList<HomeRoofs.Roof>();
+    for (HomeRoofs.Roof roof : HomeRoofs.get(this.home)) {
+      if (roof.piece != roofPiece) {
+        roofs.add(roof);
+      }
+    }
+    final float elevation = level != null ? level.getElevation() : 0;
+    return new AssistantRoofModel.Ground() {
+        public double getRoofHeight(double x, double y, double top) {
+          double height = Double.NaN;
+          for (HomeRoofs.Roof roof : roofs) {
+            double roofHeight = roof.model.getGeometry().getHeight(x, y, true) + roof.elevation - elevation;
+            if (roofHeight < top && !(roofHeight <= height)) {
+              height = roofHeight;
+            }
+          }
+          return height;
+        }
+      };
   }
 
   /**
@@ -2365,7 +2395,8 @@ class AssistantShapeCommands {
         tagged.add(piece);
       }
     }
-    float levelElevation = 0;
+    // The windows may have been moved to the level of the room they light: their height is compared from the ground
+    final float levelElevation = level != null ? level.getElevation() : 0;
     // The window that stands at each place of the roof as it was
     List<float []> oldSlots = oldRoof != null ? oldRoof.getWindows() : new ArrayList<float []>();
     final HomePieceOfFurniture [] oldPieces = new HomePieceOfFurniture [oldSlots.size()];
@@ -2378,7 +2409,8 @@ class AssistantShapeCommands {
         for (HomePieceOfFurniture oldPiece : oldPieces) {
           used |= oldPiece == piece;
         }
-        if (!used && distance < bestDistance && Math.abs(piece.getElevation() - levelElevation - slot [3]) < 80) {
+        float pieceElevation = piece.getElevation() + (piece.getLevel() != null ? piece.getLevel().getElevation() : 0);
+        if (!used && distance < bestDistance && Math.abs(pieceElevation - levelElevation - slot [3]) < 80) {
           bestDistance = distance;
           oldPieces [i] = piece;
         }
@@ -2409,7 +2441,7 @@ class AssistantShapeCommands {
       if (existing != null) {
         moved.add(existing);
         movedSlots.add(slot);
-      } else if (roof.getWindowNames().get(i) != null) {
+      } else if (roof.getWindowNames().get(i) != null && !isWindowAt(slot, levelElevation)) {
         CatalogPieceOfFurniture catalogPiece = this.executor.findCatalogPiece(roof.getWindowNames().get(i), true);
         if (catalogPiece != null) {
           HomePieceOfFurniture piece = this.homeController.getFurnitureController().createHomePieceOfFurniture(catalogPiece);
@@ -2444,7 +2476,8 @@ class AssistantShapeCommands {
               piece.setX(slot [0]);
               piece.setY(slot [1]);
               piece.setAngle(slot [2]);
-              piece.setElevation(slot [3]);
+              // On the level where it was put
+              piece.setElevation(slot [3] + levelElevation - (piece.getLevel() != null ? piece.getLevel().getElevation() : 0));
               if (piece.isResizable() && movedResized.get(i) [0]) {
                 piece.setWidth(slot [4]);
                 piece.setHeight(slot [5]);
@@ -2472,6 +2505,22 @@ class AssistantShapeCommands {
   }
 
   /**
+   * Returns <code>true</code> if a door or a window already stands at the place of a window of a dormer,
+   * on any level: one put there by hand isn't doubled.
+   */
+  private boolean isWindowAt(float [] slot, float levelElevation) {
+    for (HomePieceOfFurniture piece : this.home.getFurniture()) {
+      if (piece.isDoorOrWindow()
+          && Math.hypot(piece.getX() - slot [0], piece.getY() - slot [1]) < 20
+          && Math.abs(piece.getElevation() + (piece.getLevel() != null ? piece.getLevel().getElevation() : 0)
+                 - levelElevation - slot [3]) < 40) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
    * Returns the description of a roof kept in its piece.
    */
   @SuppressWarnings("unchecked")
@@ -2489,7 +2538,7 @@ class AssistantShapeCommands {
    * same top, so <code>modify_roof</code>, <code>add_dormer</code> and <code>set_gutters</code> change it.
    */
   private void convertRoof(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
-    this.executor.warnUnknownKeys(command, java.util.Arrays.asList("action", "roof", "id", "thickness", "color", "gable_walls"));
+    this.executor.warnUnknownKeys(command, java.util.Arrays.asList("action", "roof", "id", "thickness", "color", "gable_walls", "keep"));
     HomePieceOfFurniture roofPiece = getRoof(command, "convert_roof", true);
     if (!HomeRoofs.isAutoRoof(roofPiece)) {
       notes.add("convert_roof left " + this.executor.getId(roofPiece) + " as it is: it's a roof built by add_roof already");
@@ -2499,10 +2548,18 @@ class AssistantShapeCommands {
     if (!(thickness >= 1 && thickness <= 100)) {
       thickness = AssistantRoofModel.DEFAULT_THICKNESS;
     }
-    Map<String, Object> spec = HomeRoofs.getAutoRoofSpec(roofPiece, thickness);
+    // The eaves and the underside stay where the base of the roof was, unless its top is the one to keep
+    String keep = command.getString("keep") != null ? command.getString("keep").trim().toLowerCase(Locale.ENGLISH) : "eaves";
+    if (!keep.matches("eaves?|underside|top")) {
+      throw new IOException("\"keep\" is \"eaves\" (the eaves and the underside of the roof stay where its base was, and its "
+          + "thickness is added above) or \"top\" (its top stays, and its eaves come down by its thickness)");
+    }
+    boolean keepTop = keep.equals("top");
+    Map<String, Object> spec = HomeRoofs.getAutoRoofSpec(roofPiece, thickness, keepTop);
     if (spec == null) {
       throw new IOException("the shape of " + this.executor.getId(roofPiece) + " can't be read from its model");
     }
+    boolean flat = AssistantRoofModel.create(spec).getGeometry().getMaxHeight() <= Math.max(thickness, 20) + 0.5;
     String color = command.getString("color");
     if (color == null || AssistantCommandExecutor.parseColor(color) == null) {
       Integer modelColor = getAutoRoofColor(roofPiece);
@@ -2517,7 +2574,7 @@ class AssistantShapeCommands {
     }
     AssistantRoofModel roof = AssistantRoofModel.create(spec);
     Level level = roofPiece.getLevel();
-    AssistantGeneratedModel model = roof.build(spec, getTextureFinder(), getGroundHeight(level));
+    AssistantGeneratedModel model = roof.build(spec, getTextureFinder(), getGroundHeight(level), getGround(level, roofPiece));
     float [] bounds = model.getBounds();
     Map<String, String> properties = new LinkedHashMap<String, String>();
     properties.put(ROOF_SPEC_PROPERTY, toJson(spec));
@@ -2533,7 +2590,12 @@ class AssistantShapeCommands {
     }
     tally [4]++;
     notes.add("Converted the roof " + this.executor.getId(roofPiece) + ": " + describe(roof, roofPiece, level)
-        + ". Its top didn't move; it's " + format(thickness) + " cm thick now and open under its slopes, without overhang "
+        + (keepTop || flat
+            ? ". Its top didn't move; it's " + format(thickness) + " cm thick now"
+            : ". Its eaves and its underside start where its base was, at " + format(roof.getEaveHeight()) + " cm, and its top is "
+                + format(thickness) + " cm higher than it was, the thickness it has now (\"keep\":\"top\" keeps its top and "
+                + "lowers its eaves instead); it's")
+        + " open under its slopes, without overhang "
         + "nor gutters (modify_roof and set_gutters add them)" + getFitAdvice(roofPiece, roof));
     for (String note : roof.getNotes()) {
       notes.add("Roof: " + note);
@@ -2937,7 +2999,7 @@ class AssistantShapeCommands {
     AssistantRoofModel roof = AssistantRoofModel.create(spec);
     keepDormerPlaces(spec, roof);
     Level level = roofPiece.getLevel();
-    AssistantGeneratedModel model = roof.build(spec, getTextureFinder(), getGroundHeight(level));
+    AssistantGeneratedModel model = roof.build(spec, getTextureFinder(), getGroundHeight(level), getGround(level, roofPiece));
     float [] bounds = model.getBounds();
     Map<String, String> properties = new LinkedHashMap<String, String>();
     properties.put(ROOF_SPEC_PROPERTY, toJson(spec));
@@ -3361,7 +3423,7 @@ class AssistantShapeCommands {
       if (item instanceof HomePieceOfFurniture && !roofs.contains(item) && HomeRoofs.isAutoRoof((HomePieceOfFurniture)item)) {
         throw new IOException("\"" + token + "\" is a roof built by auto_roof, which " + action + " can't change: "
             + "{\"action\":\"convert_roof\",\"roof\":\"" + token + "\"} makes it a roof as add_roof builds them, "
-            + "with the same top");
+            + "with the same eaves");
       }
       if (!(item instanceof HomePieceOfFurniture) || !roofs.contains(item)) {
         throw new IOException("\"" + token + "\" isn't a roof built by add_roof with \"points\""
@@ -3575,6 +3637,29 @@ class AssistantShapeCommands {
     if (slopedArea + flatArea < 1) {
       throw new IOException("no roof built by add_roof with \"points\" is above this room");
     }
+    // Where no roof is above the room, it keeps a flat ceiling: at the height of the flat part, or at the one
+    // its ceiling was placed at
+    double openHeight = !Double.isNaN(flatHeight) ? flatHeight : AssistantCeilingCommands.getCeilingHeight(room);
+    double openArea = 0;
+    Area open = new Area(roomArea);
+    open.subtract(covered);
+    for (HomeRoofs.Roof roof : HomeRoofs.get(this.home)) {
+      if (roof.elevation + roof.model.getGeometry().getMaxHeight() > roomElevation + 1) {
+        // A hole cut through a roof, as a stairwell or the shaft of a skylight, stays open
+        open.subtract(AssistantMeshBuilder.getArea(AssistantRoofGeometry.toFloats(roof.model.getPoints())));
+      }
+    }
+    if (!Double.isNaN(openHeight) && !open.isEmpty()) {
+      double [] openPlane = {openHeight, 0, 0};
+      for (float [][] trapezoid : AssistantMeshBuilder.getTrapezoids(open)) {
+        double [][] polygon = AssistantRoofGeometry.toDoubles(trapezoid);
+        if (AssistantRoofGeometry.getSignedArea(polygon) < 0) {
+          polygon = AssistantRoofGeometry.reverse(polygon);
+        }
+        openArea += Math.abs(AssistantRoofGeometry.getSignedArea(polygon));
+        addCeiling(mesh, polygon, openPlane, material);
+      }
+    }
     // Closed down to the walls of the room that stop a little under it
     double skirtArea = addCeilingSkirts(this.home, mesh, room, flatHeight, material);
     HomePieceOfFurniture ceiling;
@@ -3600,8 +3685,13 @@ class AssistantShapeCommands {
         + (flatArea > 0 ? " and " + format(flatArea / 10000) + " m2 flat at " + format(flatHeight) + " cm" : "")
         + (skirtArea > 1 ? ", with " + format(Math.round(skirtArea / 100.) / 100.) + " m2 of panels that close it down to the "
             + "walls of the room that stop under it" : "")
-        + (roomSurface - slopedArea - flatArea > 100
-            ? "; " + format((roomSurface - slopedArea - flatArea) / 10000) + " m2 of the room have no roof above them" : "");
+        + (openArea > 100
+            ? "; " + format(openArea / 10000) + " m2 of the room have no roof above them and keep a flat ceiling at "
+                + format(openHeight) + " cm"
+            : roomSurface - slopedArea - flatArea > 100
+                ? "; " + format((roomSurface - slopedArea - flatArea) / 10000) + " m2 of the room have no roof above them "
+                    + "(\"flat_ceiling_at\" gives them a flat ceiling)"
+                : "");
   }
 
   /**

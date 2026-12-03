@@ -328,7 +328,7 @@ its end.
 | `fit_walls_to_roof` | Gives the walls under a roof the height of its underside |
 | `headroom` | The height of the ceiling of the rooms under a roof |
 | `auto_roof` | A simple roof over the walls of the selected level, on a level named `Roof` above them (the older command) |
-| `convert_roof` | Makes a roof built by `auto_roof` a roof as `add_roof` builds them, with the same top |
+| `convert_roof` | Makes a roof built by `auto_roof` a roof as `add_roof` builds them, with the same eaves (`"keep":"top"` for the same top) |
 | `adopt_roof` | Replaces the pieces of furniture that make a roof by a roof as `add_roof` builds them, measured from these pieces and from the walls under them |
 
 ```json
@@ -477,6 +477,11 @@ wall on one side.
   list of `{"edge":N,"at":N}`), `gutter_color`, `fascia`, `fascia_color`, and
   `edges` with `index`, `gutter`, `gutter_spans` (cm from the start of the
   edge) and `fascia`.
+- A downspout ends on the first roof under it, where it empties through an
+  elbow, as the pipe of a two-story roof that stops on the roof of a garage;
+  `"to":"ground"` in a downspout of the list runs it down to the ground.
+  The windows of the dormers stay where they are, also when they were
+  moved to an other level.
 - Dormers stay on their side at the same place when the points or the edges
   of the roof change. A change of a roof names the walls left above it.
 - A key that an edge, a dormer or a window of a dormer doesn't have is
@@ -548,8 +553,11 @@ undo brings them back. `check_home` lists the roofs still made of pieces as
 `roof_pieces`.
 
 `convert_roof` makes a roof built by `auto_roof` a roof as `add_roof` builds
-them, which `modify_roof`, `add_dormer` and `set_gutters` change. Its top
-doesn't move. It gets the corners of the old roof as its points, without
+them, which `modify_roof`, `add_dormer` and `set_gutters` change. Its eaves
+and its underside start where the base of the old roof was, and its thickness
+is added above, so nothing new comes down into the rooms under it;
+`"keep":"top"` keeps its top instead and lowers its eaves by its thickness.
+It gets the corners of the old roof as its points, without
 overhang nor gutters, and one edge per side: an eave with its pitch where the
 old roof sloped up, a gable elsewhere. It is `thickness` cm thick (15 by
 default) and open under its slopes, where the old one was full. It can be
@@ -2319,8 +2327,10 @@ Limits to know:
     and satin metal reflect it blurred. The other finishes set how much the
     material shines.
   - `"tint":"#C9A24A"` is the color of a metal (brass, copper, bronze) or
-    of a tinted glass. A mirror, chrome and glass have a color of their own
-    without it.
+    of a tinted glass. A finish given alone keeps the color or the texture
+    the material has, and the answer says what it kept; a material with
+    neither gets the color of the finish (a mirror, chrome and glass have
+    one).
   - `"reflectivity"` and `"roughness"` from 0 to 1 set a finish by hand, or
     adjust the one named.
   - Without `material`, the finish goes to every material of the piece: a
@@ -2380,7 +2390,9 @@ room that walls don't close up to its ceiling (`open_two_story_room`), a
 ceiling above the roof (`ceiling_above_roof`, `roof_at_ceiling`), a gap
 between ceilings that shows the roof (`ceiling_gap`, closed by `fix_home`
 with a ceiling as `add_ceiling` adds), a wall that stops a little under
-the ceilings beside it (`wall_below_ceiling`, raised by `fix_home`), a tall
+the ceilings beside it or under the ceiling of the room it stands in
+(`wall_below_ceiling`, raised by `fix_home`; `modify_wall` with
+`"half_wall":true` keeps one that stops there on purpose), a tall
 room partly under the floor of a room above (`floor_underside_visible`), a
 tree whose crown comes into a room (`plant_in_room`), the free end of a wall
 that stops short of the wall it runs to (`wall_end_unjoined`, lengthened by
