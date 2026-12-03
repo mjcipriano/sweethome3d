@@ -2601,6 +2601,23 @@ A device is a symbol that knows its wall, its system and its circuit.
 `add_symbol` and `add_device` are the same command, and the symbols of older
 homes are devices.
 
+**Where they go.**
+- With `wall` and `offset`, or `beside` a door, a device stands on the face
+  of that wall.
+- With `x` and `y` and no wall, a device of a wall joins the wall whose face
+  is at 30 cm at most from the point, on the side of the point. It gets its
+  `wall`, `offset` and `side`, turns to face the room and follows the wall.
+  If no wall is in reach the command fails; `"free":true` leaves the device
+  at the point, on no wall.
+- A device of a ceiling given by `x` and `y` hangs under the ceiling of its
+  room at that point: the height the room got with `ceiling_height`, the
+  slope of the roof where the ceiling follows it, or the height of the
+  level. The answer tells which one was used.
+- `height` may be negative, down to -300 cm, for a device on the outer side
+  of a wall: a hose bib or a weatherproof outlet over a ground lower than
+  the floor. `"height_from":"grade"` measures `height` from the ground at
+  that point (the terrain, or 0 without one).
+
 **How they look.** Outlets, switches, data and TV plates are drawn as the real
 thing: a cover plate with its screws, receptacles with their slots, a GFCI
 with its two buttons, a toggle, a rocker or a dimmer.
@@ -2651,6 +2668,10 @@ home, which keeps its model and its place.
 - `set_device_state` turns a switch on or off (`"on":"toggle"` toggles it):
   its lever moves, and its lights get their power back or none. Ceiling,
   recessed and wall lights added as devices are real lights, lit in photos.
+- A switch may control a piece of furniture that is no light with a power,
+  as a chandelier model of the catalog. The link and the state of the switch
+  are kept, nothing changes in the pictures, and the answer of
+  `set_device_state` names the pieces on which nothing shows.
 
 **Circuits and panels.**
 - `add_panel` adds a panel; `add_circuit` a circuit with its `panel`, its
@@ -2664,30 +2685,50 @@ home, which keeps its model and its place.
 - The load of a device is the one given with `load`, else 180 VA for each
   receptacle and the usual power of the others. It is an estimate, not a load
   calculation.
+- A circuit is reported as overloaded (`circuit_overloaded`) when its known
+  loads are over 80 % of its breaker: the ones given with `load`, its lights
+  and its fixed devices. The report tells what the figure is made of.
+- Receptacles carry whatever is plugged in them. A circuit that is over 80 %
+  only when each one counts for its nominal 180 VA gets an info,
+  `circuit_load_nominal`, not a warning.
 
 **Layout of a room by the usual rules.** `auto_layout_systems` places:
 - outlets so that no point of a wall space 61 cm wide or more is farther than
-  183 cm from one (the 6 ft / 12 ft rule), none in a door; GFCI ones in a
-  bathroom, a kitchen, a laundry or a garage;
+  183 cm from one (the 6 ft / 12 ft rule), none in a door. An outlet where a
+  counter or a vanity stands goes over it, 107 cm high or 15 cm over its top;
+- in a bathroom, one outlet by each basin and none along the walls;
+- in a bathroom, a kitchen, a laundry or a garage, one GFCI outlet; the
+  other outlets of the room are plain ones marked `"gfci":"load"`, protected
+  from the load side of that GFCI;
+- a 240 V outlet behind an electric dryer or a range, to put on a 2-pole
+  circuit of its own;
 - a switch at the latch side of each door, three-way when the room has two
-  doors or more;
+  doors or more. A room that has switches gets none: the doors without one
+  are listed;
 - a ceiling light in the middle of the room, or a grid of recessed lights in
-  a kitchen or a living room, connected to the switches;
+  a kitchen or a living room, connected to the switches. A room where a
+  chandelier, a pendant or any light already hangs gets none, and its new
+  switches are connected to that fixture;
 - a smoke detector in a bedroom and a hall, an exhaust fan in a bathroom;
 - supplies and drains behind the sinks, toilets, tubs and washers of the
-  room, found by their name.
+  room. A fixture is found by its name, its size and where it stands, so a
+  toilet paper holder or a towel bar isn't one; the pieces left out this way
+  are listed.
 
 It keeps what the room already has, marks what it adds as `proposed`, and
-lists the devices that end up behind furniture. `"dry_run":true` lists
-everything and adds nothing.
+lists the devices that end up behind furniture. `"dry_run":true` lists what
+would be placed, each with its reason, and what was left out and why, and
+adds nothing.
 
 **Checks.** `check_systems` gives advice, not a check of a code: a device in
 a door or a window (`device_in_opening`), one behind furniture
 (`device_covered`), a switch far from any door, a room without switch, lights
 no switch controls, a wall space too far from an outlet (`outlet_spacing`),
 an outlet without GFCI in a wet room (`gfci_missing`), a bedroom without
-smoke detector, a device on a circuit that isn't defined, a circuit over
-80 % of its breaker.
+smoke detector, a device on a circuit that isn't defined, a circuit whose
+known loads are over 80 % of its breaker, and the runs that cross a door or a
+window (`run_through_opening`), show in a room out of the walls and under the
+ceiling (`run_in_room`) or follow no wall (`run_diagonal`).
 
 **The plan.**
 - Switch legs are dashed curves from a switch to the lights it controls, and
@@ -2730,11 +2771,26 @@ smoke detector, a device on a circuit that isn't defined, a circuit over
 ```
 
 - `add_run` (or `route_run`) puts a cable, a pipe or a duct inside the
-  walls, the floor or the ceiling. From a device `from` to a device or a
-  point `to`, it goes up or down in the wall behind the device, across over
-  the ceiling (`"via":"ceiling"`, electrical and HVAC by default) or under
-  the floor (`"via":"floor"`, plumbing by default) along x then y, then to
-  its end.
+  walls, the floor or the ceiling, from a device `from` to a device or a
+  point `to`:
+  - It goes up or down in the wall behind the device. Where a door or a
+    window is over or under the device, it first moves along the wall to the
+    side of the opening.
+  - It then follows the walls by the shortest way and turns where they turn,
+    over the ceiling (`"via":"ceiling"`, electrical and HVAC by default) or
+    under the floor (`"via":"floor"`, plumbing by default).
+  - An end out of the walls, as a light in the middle of a ceiling, is joined
+    straight from the closest wall. Two lights of a ceiling less than 5 m
+    apart are joined across the ceiling, along the walls' direction.
+  - `"keepout":["Garage",[x1,y1,x2,y2]]` lists the rooms (id or name) and the
+    boxes the run stays out of. A wall between such a room and another room
+    can still be followed. Pipes avoid the walls of a garage by themselves.
+  - `"strategy":"direct"` goes straight across along x then y, as 7.47 did.
+    It is also what a run falls back to when the walls don't join its ends;
+    the answer says so.
+  - The answer lists what is wrong with the way it took, if anything: the
+    same `run_through_opening`, `run_in_room` and `run_diagonal` that
+    `check_systems` reports.
 - A drain falls by `slope` (0.0208 by default, 1/4 in per foot) and ends
   under its second end. From a `supply_stub`, the hot and the cold run as a
   pair. `"via":"vent"` goes straight up through the roof.
@@ -2745,14 +2801,19 @@ smoke detector, a device on a circuit that isn't defined, a circuit over
   yellow, ducts galvanized. `size` names it: `12/2 NM`, `3/4 in PEX`,
   `3 in PVC`, `8 in duct`.
 - `route_circuit` joins the devices of a circuit by assumed cables, from its
-  panel to the closest device and on to the next closest. Run again, it
-  replaces the cables it made.
+  panel to the closest device and on to the next closest, each one routed as
+  `add_run` does, with the same `keepout` and `strategy`. A cable to a device
+  of the level above goes up in a wall. Run again, it replaces the cables it
+  made.
 - The plan draws the runs as lines: cables solid, low voltage in dashes and
   dots, cold blue and hot red, drains thick and green, gas in yellow dashes,
   ducts as a double line. A plan preset shows the ones of its trade.
 - In 3D, `get_3d_image` with `"xray_walls":true` draws the walls three
   quarters transparent for one picture, and Plan > Building systems > X-ray
-  walls in the 3D view does it in the window.
+  walls in the 3D view does it in the window. The command
+  `{"action":"set_plan_preset","xray_walls":true}` does the same as the menu
+  item, until `"xray_walls":false`: use it if your MCP client refuses
+  `xray_walls` because it still holds the list of tools of an older version.
 - `system_schedule` with `"type":"materials"` lists the devices by type and
   plate and the runs by system and size, with their lengths.
 - A run doesn't follow the walls or the devices that move: route it again.
@@ -2767,8 +2828,8 @@ smoke detector, a device on a circuit that isn't defined, a circuit over
 - An arrow from the device of a circuit the closest to its panel points to
   the panel: its home run.
 
-**Not there yet.** Runs that avoid doors and windows or follow their walls,
-stud framing in the X-ray view, floors and ceilings seen through, symbols at
+**Not there yet.** Runs that move with their walls and their devices, stud
+framing in the X-ray view, floors and ceilings seen through, symbols at
 a fixed paper size, walls drawn gray in a system plan, layers shown in the
 plan only or in 3D only, the wall space that goes on around a corner,
 snapping to stud bays, 3D thumbnails in the palette, and elevations with the
