@@ -253,8 +253,19 @@ public class AssistantDeviceCommandsTest {
     assertTrue(summary, summary.contains("Panel | Breaker | Circuit | Amps | Poles | Protection | Rooms | Devices | Load (VA)"));
     assertTrue(summary, summary.contains("Main panel | 12 | B-12 | 15 | 1 | AFCI | Master Bedroom | 12 | 1860 | 103 | Master bedroom"));
     assertTrue(summary, summary.contains("The circuit \"B-12\" is at 103 % of its 15 A breaker"));
+    assertTrue(summary, summary.contains("1800 VA nominal for 10 receptacles at 180 VA each"));
+    assertTrue(summary, summary.contains("only with the nominal 180 VA of each receptacle"));
+    // Receptacles carry what is plugged in them: their nominal load is told, and is no overload (#311)
     summary = run("{\"action\":\"check_systems\"}");
-    assertTrue(summary, summary.contains("warning [circuit_overloaded] the circuit \"B-12\" carries 1860 VA"));
+    assertTrue(summary, !summary.contains("circuit_overloaded"));
+    assertTrue(summary, summary.contains("info [circuit_load_nominal] the circuit \"B-12\" is at 103 % of its 15 A breaker only if"));
+    assertTrue(summary, summary.contains("the loads that are known make 3 %"));
+    // A heater of 1500 VA plugged in one of them is a load that is known
+    HomePieceOfFurniture heaterOutlet = getDevices("outlet").get(0);
+    summary = run("{\"action\":\"modify_device\",\"id\":\"" + id(heaterOutlet) + "\",\"load\":1500},{\"action\":\"check_systems\"}");
+    assertTrue(summary, summary.contains("warning [circuit_overloaded] the circuit \"B-12\" carries 1560 VA, 87 % of its 15 A breaker"));
+    assertTrue(summary, summary.contains("1500 VA given with \"load\", 60 VA for 1 light"));
+    assertTrue(summary, summary.contains("its 9 receptacles aren't counted"));
     summary = run("{\"action\":\"modify_circuit\",\"name\":\"B-12\",\"amps\":20,\"rename\":\"B-14\"}");
     assertTrue(summary, summary.contains("Modified the circuit \"B-14\": 20 A"));
     assertEquals("B-14", handBuilt.getProperty("symbolCircuit"));
@@ -285,7 +296,7 @@ public class AssistantDeviceCommandsTest {
     HomePieceOfFurniture outlet = getDevices("outlet").get(0);
     // A cable from an outlet to the other one: up in the wall, over the ceiling, down in the wall; yellow on 20 A
     String summary = run("{\"action\":\"add_run\",\"from\":\"" + id(outlet) + "\",\"to\":\"" + id(getDevices("outlet").get(1)) + "\"}");
-    assertTrue(summary, summary.contains("\"Cable 12/2 NM\" (electrical.power), up in the wall, across 260 cm above the floor"));
+    assertTrue(summary, summary.contains("\"Cable 12/2 NM\" (electrical.power), up in the wall, along the walls 260 cm above the floor"));
     HomePieceOfFurniture cable = this.home.getFurniture().get(this.home.getFurniture().size() - 1);
     assertNotNull(cable.getProperty("systemsRun"));
     // From 30 cm up to 260, 150 cm across and back down: 6.1 m, inside the wall whose middle is at y = -5
@@ -301,7 +312,7 @@ public class AssistantDeviceCommandsTest {
     // The hot and the cold of a pair of stubs, and a drain that falls to its end under the floor
     summary = run("{\"action\":\"add_run\",\"from\":\"" + id(getDevices("supply_stub").get(0)) + "\",\"to\":[100,390]}");
     assertTrue(summary, summary.contains("\"Hot supply 1/2 in PEX\" and "));
-    assertTrue(summary, summary.contains("\"Cold supply 1/2 in PEX\" (plumbing.supply), down in the wall, across 15 cm under the floor"));
+    assertTrue(summary, summary.contains("\"Cold supply 1/2 in PEX\" (plumbing.supply), down in the wall, along the walls 15 cm under the floor"));
     summary = run("{\"action\":\"add_run\",\"from\":\"" + id(getDevices("drain_stub").get(0)) + "\",\"to\":[100,390]}");
     assertTrue(summary, summary.contains("falling 2.1 cm per meter"));
     HomePieceOfFurniture drain = this.home.getFurniture().get(this.home.getFurniture().size() - 1);
@@ -352,7 +363,14 @@ public class AssistantDeviceCommandsTest {
     String summary = run("{\"action\":\"auto_layout_systems\",\"room\":\"" + id(kitchen) + "\",\"heights\":\"us\"}");
     // Three outlets over the 3 m of counter, 107 cm high, and switches at 122 cm
     int overCounter = 0;
-    for (HomePieceOfFurniture outlet : getDevices("gfci_outlet")) {
+    // One GFCI outlet, which protects the other outlets of the kitchen from its load side (#311)
+    assertEquals(summary, 1, getDevices("gfci_outlet").size());
+    List<HomePieceOfFurniture> kitchenOutlets = getDevices("outlet");
+    for (HomePieceOfFurniture outlet : kitchenOutlets) {
+      assertEquals(summary, "load", outlet.getProperty("deviceGfci"));
+    }
+    kitchenOutlets.addAll(getDevices("gfci_outlet"));
+    for (HomePieceOfFurniture outlet : kitchenOutlets) {
       if (Math.abs(outlet.getElevation() + outlet.getHeight() / 2 - 107) < 1) {
         overCounter++;
         assertEquals(summary, 6f, outlet.getY(), 0.5f);
@@ -424,7 +442,9 @@ public class AssistantDeviceCommandsTest {
         + "\"width\":40,\"depth\":70,\"height\":40}]}");
     Room bathroom = this.home.getRooms().get(this.home.getRooms().size() - 1);
     summary = run("{\"action\":\"auto_layout_systems\",\"room\":\"" + id(bathroom) + "\"}");
-    assertTrue(summary, getDevices("gfci_outlet").size() >= 2);
+    // One GFCI outlet in the bathroom, the others on its load side
+    assertEquals(summary, 1, getDevices("gfci_outlet").size());
+    assertTrue(summary, summary.contains("by the basin "));
     assertEquals(summary, 1, getDevices("exhaust_fan").size());
     assertEquals(summary, 1, getDevices("supply_stub").size());
     assertEquals(summary, 1, getDevices("drain_stub").size());
@@ -433,7 +453,7 @@ public class AssistantDeviceCommandsTest {
     assertEquals(700f, getDevices("supply_stub").get(0).getX(), 0.5f);
     assertTrue(HomeItemTags.hasTag(getDevices("drain_stub").get(0), "plumbing.dwv"));
     // The outlet behind the vanity is told
-    assertTrue(summary, summary.contains("Not placed: no door was found") || summary.contains("Behind furniture"));
+    assertTrue(summary, summary.contains("Not placed, and why: no door was found") || summary.contains("Behind furniture"));
     // A plain outlet in the bathroom has no GFCI
     Wall bathWall = wall(this.home.getWalls().size() - 2);
     run("{\"action\":\"add_device\",\"type\":\"outlet\",\"wall\":\"" + id(bathWall) + "\",\"offset\":100,\"side\":\"right\"}");
