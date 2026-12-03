@@ -504,6 +504,35 @@ public final class HomeSystems {
   }
 
   /**
+   * Returns a piece with the 3D model of a type of device, as add_device builds it with a white
+   * plate, to draw a picture of it. It belongs to no home. <code>null</code> if it can't be built.
+   */
+  public static HomePieceOfFurniture createPreviewPiece(String typeName) {
+    AssistantSymbols.Type type = AssistantSymbols.getType(typeName);
+    if (type == null) {
+      return null;
+    }
+    try {
+      List<Map<String, Object>> parts = AssistantDevices.getParts(type, new AssistantDevices.Options(null, null, 1, false));
+      if (parts == null) {
+        parts = AssistantSymbols.getParts(type);
+      }
+      AssistantGeneratedModel model = AssistantFurnitureBuilder.build(parts, new ArrayList<String>());
+      HomePieceOfFurniture piece = new HomePieceOfFurniture(new com.eteks.sweethome3d.model.CatalogPieceOfFurniture(
+          type.label, model.getIcon(), model.getModel(), model.getWidth(), model.getDepth(), model.getHeight(), 0, true,
+          null, null, null, 0, null, null, (float)Math.PI / 8, -(float)Math.PI / 16, 1, true));
+      piece.setX(0);
+      piece.setY(0);
+      piece.setElevation(0);
+      return piece;
+    } catch (IOException ex) {
+      return null;
+    } catch (RuntimeException ex) {
+      return null;
+    }
+  }
+
+  /**
    * Returns {width, depth} of the drawing of a type of device in a plan.
    */
   public static float [] getPlanSize(String typeName) {

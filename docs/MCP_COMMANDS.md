@@ -2866,7 +2866,7 @@ one.
   legend is drawn at the right of that part and the picture gets wider.
 
 **In the window.** Plan > Building systems has:
-- *Device palette*: the types by system with their plan symbol and a search
+- *Device palette*: the types by system with a picture of their 3D model, their plan symbol and a search
   box; the cover plate, the style of a switch, the gangs, the height, the
   circuit and the status of what is placed. *Place in the plan* puts a device
   at each click on the wall under the pointer. While the pointer moves, the
@@ -3017,12 +3017,12 @@ one.
 - An arrow from the device of a circuit the closest to its panel points to
   the panel: its home run.
 
-**Not there yet.** Runs that move with their walls and their devices, stud
-framing in the X-ray view, floors and ceilings seen through, symbols at
-a fixed paper size, walls drawn gray in a system plan, layers shown in the
-plan only or in 3D only, the wall space that goes on around a corner,
-snapping to stud bays, 3D thumbnails in the palette, and elevations with the
-devices.
+**Elevation of a wall.** `get_elevation_image` of the MCP server with
+`"wall":"W12"` draws one side of a wall with its devices at their height, the
+runs in it and its studs ([MCP server](MCP_SERVER.md#elevations)).
+
+**Not there yet.** A lock and a color for each layer of the systems, and
+layer presets saved under a name.
 
 ### Framing estimate
 

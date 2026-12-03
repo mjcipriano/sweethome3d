@@ -90,6 +90,7 @@ public class SystemsPalette extends JDialog {
   private static final float WALL_REACH = 60;
 
   private final Home             home;
+  private final com.eteks.sweethome3d.model.UserPreferences preferences;
   private final PlanComponent    plan;
   private final CommandRunner    runner;
   private final JTextField       searchField = new JTextField(14);
@@ -112,7 +113,17 @@ public class SystemsPalette extends JDialog {
   private float []          point;
 
   public SystemsPalette(Window owner, Home home, PlanComponent plan, CommandRunner runner) {
+    this(owner, home, null, plan, runner);
+  }
+
+  /**
+   * @param preferences the preferences used to draw the pictures of the 3D models of the devices,
+   *                    or <code>null</code> to show the symbols of the plan only
+   */
+  public SystemsPalette(Window owner, Home home, com.eteks.sweethome3d.model.UserPreferences preferences,
+                        PlanComponent plan, CommandRunner runner) {
     super(owner, "Devices of the building systems");
+    this.preferences = preferences;
     this.home = home;
     this.plan = plan;
     this.runner = runner;
@@ -239,16 +250,139 @@ public class SystemsPalette extends JDialog {
     updateTool();
   }
 
-  private Icon getTypeIcon(HomeSystems.DeviceType type) {
+  private Icon getTypeIcon(final HomeSystems.DeviceType type) {
     Icon icon = this.icons.get(type.name);
     if (icon == null) {
       Content content = HomeSystems.createPlanIcon(type.name, null);
       if (content != null) {
-        icon = IconManager.getInstance().getIcon(content, 24, this.list);
+        final Icon planIcon = IconManager.getInstance().getIcon(content, 24, this.list);
+        // The picture of its 3D model, then the symbol the plan draws
+        icon = new Icon() {
+            public int getIconWidth() {
+              return (preferences != null ? THUMBNAIL_SIZE + 4 : 0) + planIcon.getIconWidth();
+            }
+
+            public int getIconHeight() {
+              return preferences != null ? THUMBNAIL_SIZE : planIcon.getIconHeight();
+            }
+
+            public void paintIcon(Component component, java.awt.Graphics g, int x, int y) {
+              java.awt.Image thumbnail = getThumbnail(type);
+              if (thumbnail != null) {
+                Graphics2D g2D = (Graphics2D)g.create();
+                g2D.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                g2D.drawImage(thumbnail, x, y, THUMBNAIL_SIZE, THUMBNAIL_SIZE, null);
+                g2D.dispose();
+              }
+              if (preferences != null) {
+                planIcon.paintIcon(component, g, x + THUMBNAIL_SIZE + 4, y + (THUMBNAIL_SIZE - planIcon.getIconHeight()) / 2);
+              } else {
+                planIcon.paintIcon(component, g, x, y);
+              }
+            }
+          };
         this.icons.put(type.name, icon);
       }
     }
     return icon;
+  }
+
+  /** The size of the pictures of the 3D models in the list. */
+  private static final int THUMBNAIL_SIZE = 36;
+  // The pictures of the 3D models of the types of devices, drawn once for all the palettes
+  private static final Map<String, java.awt.Image> THUMBNAILS = new HashMap<String, java.awt.Image>();
+  private static final java.util.Set<String> ASKED_THUMBNAILS = new java.util.HashSet<String>();
+  private static java.util.concurrent.ExecutorService thumbnailsExecutor;
+
+  /**
+   * Returns the picture of the 3D model of a type of device if it's drawn already. Otherwise, it's
+   * drawn in an other thread and the list is painted again once it's ready.
+   */
+  private java.awt.Image getThumbnail(final HomeSystems.DeviceType type) {
+    synchronized (THUMBNAILS) {
+      java.awt.Image thumbnail = THUMBNAILS.get(type.name);
+      if (thumbnail != null || !ASKED_THUMBNAILS.add(type.name)
+          || this.preferences == null || Boolean.getBoolean("com.eteks.sweethome3d.no3D")) {
+        return thumbnail;
+      }
+      if (thumbnailsExecutor == null) {
+        thumbnailsExecutor = java.util.concurrent.Executors.newSingleThreadExecutor(new java.util.concurrent.ThreadFactory() {
+            public Thread newThread(Runnable runnable) {
+              Thread thread = new Thread(runnable, "Device thumbnails");
+              thread.setDaemon(true);
+              thread.setPriority(Thread.MIN_PRIORITY);
+              return thread;
+            }
+          });
+      }
+    }
+    thumbnailsExecutor.execute(new Runnable() {
+        public void run() {
+          java.awt.Image thumbnail = null;
+          try {
+            thumbnail = createThumbnail(type.name, type.mount, THUMBNAIL_SIZE * 2, preferences);
+          } catch (RuntimeException ex) {
+            // The symbol of the plan stays alone
+          } catch (LinkageError ex) {
+            // No 3D here
+          }
+          if (thumbnail != null) {
+            synchronized (THUMBNAILS) {
+              THUMBNAILS.put(type.name, thumbnail);
+            }
+            SwingUtilities.invokeLater(new Runnable() {
+                public void run() {
+                  list.repaint();
+                }
+              });
+          }
+        }
+      });
+    return null;
+  }
+
+  /**
+   * Returns a square picture of the 3D model of a type of device seen from the room, a little from
+   * the side, or <code>null</code> if it can't be drawn here.
+   * @param mount wall, ceiling or floor
+   */
+  public static java.awt.image.BufferedImage createThumbnail(String typeName, String mount, int size,
+                                                             com.eteks.sweethome3d.model.UserPreferences preferences) {
+    com.eteks.sweethome3d.model.HomePieceOfFurniture piece = HomeSystems.createPreviewPiece(typeName);
+    if (piece == null) {
+      return null;
+    }
+    Home scratchHome = new Home(250);
+    // Above a ground of the color of the sky, to draw the device alone
+    scratchHome.getEnvironment().setGroundColor(0x9FB0C0);
+    scratchHome.getEnvironment().setSkyColor(0xDAF1FF);
+    scratchHome.getEnvironment().setGroundTexture(null);
+    scratchHome.getEnvironment().setSkyTexture(null);
+    scratchHome.getEnvironment().setLightColor(0xD0D0D0);
+    piece.setElevation(100);
+    scratchHome.addPieceOfFurniture(piece);
+    boolean ceiling = "ceiling".equals(mount);
+    boolean floor = "floor".equals(mount);
+    // What shows of a device on a wall is its plate, at the back of its box
+    float extent = ceiling || floor
+        ? Math.max(piece.getWidth(), Math.max(piece.getDepth(), piece.getHeight()))
+        : Math.max(piece.getWidth(), piece.getHeight());
+    double targetY = ceiling || floor || piece.getDepth() > extent ? 0 : -piece.getDepth() / 2 + 1;
+    float distance = Math.max(20, extent * 4);
+    float centerZ = 100 + piece.getHeight() / 2;
+    com.eteks.sweethome3d.model.ObserverCamera camera = scratchHome.getObserverCamera();
+    scratchHome.setCamera(camera);
+    // The front of a device on a wall faces the room, toward the positive ordinates
+    double side = distance * 0.45;
+    double front = distance * 0.85;
+    double rise = ceiling ? -distance * 0.55 : floor ? distance * 0.6 : distance * 0.3;
+    camera.setX((float)side);
+    camera.setY((float)(targetY + front));
+    camera.setZ((float)(centerZ + rise));
+    camera.setYaw((float)(Math.PI - Math.atan2(side, front)));
+    camera.setPitch((float)Math.atan2(rise, Math.hypot(side, front)));
+    camera.setFieldOfView((float)(2 * Math.atan(extent * 0.8 / Math.sqrt(side * side + front * front + rise * rise))));
+    return HomeComponent3D.createOpenGLImage(scratchHome, preferences, size, size, false, false);
   }
 
   private static String getSystemTitle(String system) {

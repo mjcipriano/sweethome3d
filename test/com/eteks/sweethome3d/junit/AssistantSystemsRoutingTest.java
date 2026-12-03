@@ -563,6 +563,12 @@ public class AssistantSystemsRoutingTest {
     model.setValueAt(Boolean.FALSE, 0, 1);
     assertTrue(HomeSystems.isLayerHidden(this.home, outlet, false));
     assertEquals(Boolean.FALSE, model.getValueAt(1, 1));
+    // Every type of device has a 3D model for its picture in the palette
+    for (HomeSystems.DeviceType type : HomeSystems.getDeviceTypes()) {
+      HomePieceOfFurniture preview = HomeSystems.createPreviewPiece(type.name);
+      assertNotNull(type.name, preview);
+      assertTrue(type.name, preview.getWidth() > 0 && preview.getHeight() > 0);
+    }
     // Everything shown again leaves no property
     run("{\"action\":\"show_layer\",\"system\":\"electrical\"}");
     assertNull(this.home.getProperty(HomeSystems.HIDDEN_IN_PLAN_PROPERTY));

@@ -75,12 +75,14 @@ public class HomeToolsMenus {
   private final JComponent               parent;
   private final Home                     home;
   private final HomeController           controller;
+  private final UserPreferences          preferences;
   private final AssistantCommandExecutor executor;
 
   public HomeToolsMenus(JComponent parent, Home home, UserPreferences preferences, HomeController controller) {
     this.parent = parent;
     this.home = home;
     this.controller = controller;
+    this.preferences = preferences;
     this.executor = new AssistantCommandExecutor(home, preferences, controller);
     this.executor.setModelSizeProvider(new AssistantModelSizeProvider());
     this.executor.setModelInspector(new AssistantModelInspector());
@@ -504,7 +506,7 @@ public class HomeToolsMenus {
     if (this.palette == null) {
       View planView = this.controller.getPlanController().getView();
       PlanComponent plan = planView instanceof Component ? SystemsPalette.findPlanComponent((Component)planView) : null;
-      this.palette = new SystemsPalette(SwingUtilities.getWindowAncestor(this.parent), this.home, plan,
+      this.palette = new SystemsPalette(SwingUtilities.getWindowAncestor(this.parent), this.home, this.preferences, plan,
           new SystemsPalette.CommandRunner() {
             public String run(Map<String, Object> command) {
               return runCommands(command);
