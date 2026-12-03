@@ -210,7 +210,12 @@ final class AssistantDeviceCommands {
         + "The plan draws the runs as lines, the get_3d_image tool with \"xray_walls\":true (or set_plan_preset with "
         + "\"xray_walls\":true for every picture) shows them through the walls, and "
         + "system_schedule with \"type\":\"materials\" sums their lengths)\n"
-        + "  {\"action\":\"list_devices\"}  (the types of devices with their system, where each one is fixed and its default height)\n";
+        + "  {\"action\":\"list_devices\"}  (the types of devices with their system, where each one is fixed and its default height)\n"
+        + "  {\"action\":\"add_bath_accessory\",\"type\":\"towel_ring|towel_bar|robe_hook\",\"wall\":\"W3\",\"offset\":120,"
+        + "\"side\":\"left|right\",\"height\":122,\"towel\":\"#7FA6C9\",\"color\":\"#RRGGBB\",\"finish\":\"chrome\",\"length\":61}  "
+        + "(a towel ring, a towel bar of \"length\" cm or a robe hook on a wall, its mounting plate at \"height\"; with \"x\" and \"y\" "
+        + "in place of \"wall\" it joins the wall beside that point. Chrome unless a \"color\" or an other \"finish\" is given; "
+        + "\"towel\":true or a color hangs a towel on a ring or a bar. It is a piece of furniture, not a device)\n";
   }
 
   /**
@@ -236,6 +241,8 @@ final class AssistantDeviceCommands {
         notes.add(describeCircuits());
       } else if ("import_directory".equals(action)) {
         importDirectory(command, tally, notes);
+      } else if ("add_bath_accessory".equals(action) || "add_accessory".equals(action)) {
+        addAccessory(command, tally, notes);
       } else if ("auto_layout_systems".equals(action)) {
         layoutRoom(command, tally, notes);
       } else if ("check_systems".equals(action)) {
@@ -2986,6 +2993,204 @@ final class AssistantDeviceCommands {
     } catch (RuntimeException ex) {
       return null;
     }
+  }
+
+  // ---- Bath accessories ----
+
+  private static final List<String> ACCESSORY_KEYS = Arrays.asList("action", "type", "wall", "offset", "from", "side", "x", "y",
+      "level", "height", "color", "finish", "towel", "length", "name");
+  private static final List<String> ACCESSORIES = Arrays.asList("towel_ring", "towel_bar", "robe_hook");
+
+  private static Map<String, Object> accessoryPart(String shape, double x, double y, double z, double width, double depth,
+                                                   double height, int color, String finish) {
+    Map<String, Object> part = new LinkedHashMap<String, Object>();
+    part.put("shape", shape);
+    part.put("x", Double.valueOf(x));
+    part.put("y", Double.valueOf(y));
+    part.put("z", Double.valueOf(z));
+    part.put("width", Double.valueOf(width));
+    part.put("depth", Double.valueOf(depth));
+    part.put("height", Double.valueOf(height));
+    part.put("color", String.format("#%06X", color));
+    if (finish != null) {
+      part.put("finish", finish);
+      part.put("tint", String.format("#%06X", color));
+    }
+    return part;
+  }
+
+  /**
+   * Adds a towel ring, a towel bar or a robe hook on a wall, with a towel of a color if asked.
+   */
+  private void addAccessory(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
+    this.executor.warnUnknownKeys(command, ACCESSORY_KEYS);
+    String type = command.getString("type") != null ? command.getString("type").trim().toLowerCase(Locale.ENGLISH).replace(' ', '_').replace('-', '_') : "";
+    if (type.equals("towel_rack") || type.equals("towel_rail")) {
+      type = "towel_bar";
+    } else if (type.equals("hook") || type.equals("coat_hook")) {
+      type = "robe_hook";
+    }
+    if (!ACCESSORIES.contains(type)) {
+      throw new IOException("\"type\" is one of " + join(ACCESSORIES, ", "));
+    }
+    // The wall it hangs on
+    Wall wall;
+    double offset;
+    boolean left;
+    double x = command.getDouble("x", Double.NaN);
+    double y = command.getDouble("y", Double.NaN);
+    String placeReason = "";
+    if (command.getString("wall") != null) {
+      wall = getWall(command.getString("wall"));
+      double length = wall.getLength();
+      double dx = (wall.getXEnd() - wall.getXStart()) / length;
+      double dy = (wall.getYEnd() - wall.getYStart()) / length;
+      offset = command.getDouble("offset", !Double.isNaN(x) && !Double.isNaN(y)
+          ? Math.max(0, Math.min(length, (x - wall.getXStart()) * dx + (y - wall.getYStart()) * dy)) : length / 2);
+      if ("end".equalsIgnoreCase(command.getString("from"))) {
+        offset = length - offset;
+      }
+      if (!(offset >= 0 && offset <= length)) {
+        throw new IOException("\"offset\" goes from 0 to " + format(length) + " cm, the length of the wall " + getId(wall));
+      }
+      left = true;
+      if (command.getString("side") != null) {
+        String side = command.getString("side").trim().toLowerCase(Locale.ENGLISH);
+        if (!side.equals("left") && !side.equals("right")) {
+          throw new IOException("\"side\" is left or right: the side of the wall seen from its start to its end");
+        }
+        left = side.equals("left");
+      } else {
+        left = hasRoomAt(wall, offset, true) || !hasRoomAt(wall, offset, false);
+      }
+    } else {
+      if (Double.isNaN(x) || Double.isNaN(y) || !AssistantCommandExecutor.coordinateSane(x) || !AssistantCommandExecutor.coordinateSane(y)) {
+        throw new IOException("give \"wall\":\"W#\" and \"offset\", or \"x\" and \"y\" beside a wall");
+      }
+      String [] levelReason = {""};
+      Level level = getPointLevel(command, x, y, notes, levelReason);
+      Object [] near = getWallNear(level, x, y);
+      if (near == null) {
+        throw new IOException("no straight wall has a face at less than " + format(WALL_REACH) + " cm from (" + format(x) + ", "
+            + format(y) + ")" + (level != null ? " on the level " + level.getName() : "") + ": a " + type + " hangs on a wall");
+      }
+      wall = (Wall)near [0];
+      offset = ((Double)near [1]).doubleValue();
+      left = ((Double)near [2]).doubleValue() > 0;
+      placeReason = ", the wall the closest to (" + format(x) + ", " + format(y) + ")" + levelReason [0];
+    }
+    double height = command.getDouble("height", type.equals("robe_hook") ? 168 : 122);
+    if (!(height >= 20 && height <= 260)) {
+      throw new IOException("\"height\" is the height of its mounting plate above the floor, from 20 to 260 cm");
+    }
+    // Chrome unless a color or an other finish is given
+    Integer color = command.getString("color") != null ? AssistantCommandExecutor.parseColor(command.getString("color")) : null;
+    if (command.getString("color") != null && color == null) {
+      throw new IOException("\"" + command.getString("color") + "\" isn't a color: give \"#RRGGBB\"");
+    }
+    String finish = command.getString("finish") != null ? command.getString("finish").trim().toLowerCase(Locale.ENGLISH)
+        : color == null ? "chrome" : null;
+    if (finish != null && !AssistantFinishes.NAMES.contains(finish)) {
+      throw new IOException("\"finish\" is one of " + join(AssistantFinishes.NAMES, ", "));
+    }
+    int metal = color != null ? color.intValue() & 0xFFFFFF : 0xC8CCD0;
+    Integer towel = null;
+    Object towelValue = command.getParameters().get("towel");
+    if (towelValue != null && !Boolean.FALSE.equals(towelValue)) {
+      towel = Boolean.TRUE.equals(towelValue) ? Integer.valueOf(0xF4F1EA) : AssistantCommandExecutor.parseColor(towelValue.toString());
+      if (towel == null) {
+        throw new IOException("\"towel\" is true or the color of the towel, as \"#7FA6C9\"");
+      }
+      towel = Integer.valueOf(towel.intValue() & 0xFFFFFF);
+    }
+    if (towel != null && type.equals("robe_hook")) {
+      throw new IOException("a towel hangs on a towel_ring or a towel_bar");
+    }
+    // Built from the wall toward the room: y is the distance from the wall, z the height under the plate
+    List<Map<String, Object>> parts = new ArrayList<Map<String, Object>>();
+    double plate = 5.5;
+    // The height of the center of the mounting plate above the bottom of the model
+    double plateCenter;
+    String described;
+    if (type.equals("towel_ring")) {
+      double ring = 15;
+      // What hangs under the plate: the ring, or the towel folded through it
+      double low = towel != null ? ring + 33 : ring + 0.6;
+      plateCenter = low;
+      Map<String, Object> rose = accessoryPart("cylinder", 0, 0.6, plateCenter - plate / 2, plate, 1.2, plate, metal, finish);
+      rose.put("axis", "y");
+      parts.add(rose);
+      Map<String, Object> arm = accessoryPart("cylinder", 0, 3.2, plateCenter - 0.8, 1.6, 4, 1.6, metal, finish);
+      arm.put("axis", "y");
+      parts.add(arm);
+      Map<String, Object> hoop = accessoryPart("torus", 0, 5.4, plateCenter - ring - 0.6, 0, 0, 0, metal, finish);
+      hoop.put("diameter", Double.valueOf(ring));
+      hoop.put("tube", Double.valueOf(1.1));
+      hoop.put("axis", "y");
+      parts.add(hoop);
+      if (towel != null) {
+        // A hand towel folded through the ring: two sides that hang, and the fold over the ring
+        double top = plateCenter - ring + 1;
+        parts.add(accessoryPart("box", 0, 6.4, top - 34, 14, 1, 34, towel.intValue(), null));
+        parts.add(accessoryPart("box", 0, 4.4, top - 27, 14, 1, 27, towel.intValue(), null));
+        parts.add(accessoryPart("box", 0, 5.4, top - 0.5, 14, 3, 1.2, towel.intValue(), null));
+      }
+      described = "a ring of 15 cm" + (towel != null ? " with a hand towel" : "");
+    } else if (type.equals("towel_bar")) {
+      double length = command.getDouble("length", 61);
+      if (!(length >= 20 && length <= 150)) {
+        throw new IOException("\"length\" is the length of the bar, from 20 to 150 cm: 46 for 18 in, 61 for 24 in");
+      }
+      plateCenter = towel != null ? 42 : plate / 2;
+      for (int side = -1; side <= 1; side += 2) {
+        Map<String, Object> rose = accessoryPart("cylinder", side * (length / 2 - plate / 2), 0.6, plateCenter - plate / 2, plate, 1.2, plate, metal, finish);
+        rose.put("axis", "y");
+        parts.add(rose);
+        Map<String, Object> post = accessoryPart("cylinder", side * (length / 2 - plate / 2), 3.6, plateCenter - 1, 2, 5, 2, metal, finish);
+        post.put("axis", "y");
+        parts.add(post);
+      }
+      Map<String, Object> bar = accessoryPart("cylinder", 0, 6.2, plateCenter - 0.9, length - plate, 1.8, 1.8, metal, finish);
+      bar.put("axis", "x");
+      parts.add(bar);
+      if (towel != null) {
+        // A bath towel over the bar: the long side in front, the short one behind
+        double width = Math.min(length - plate - 6, 50);
+        double top = plateCenter + 1;
+        parts.add(accessoryPart("box", 0, 7.7, top - 43, width, 1.1, 43, towel.intValue(), null));
+        parts.add(accessoryPart("box", 0, 4.7, top - 28, width, 1.1, 28, towel.intValue(), null));
+        parts.add(accessoryPart("box", 0, 6.2, top - 0.3, width, 4.1, 1.2, towel.intValue(), null));
+      }
+      described = "a bar of " + format(length) + " cm" + (towel != null ? " with a bath towel" : "");
+    } else {
+      plateCenter = plate / 2;
+      Map<String, Object> rose = accessoryPart("cylinder", 0, 0.6, 0, plate, 1.2, plate, metal, finish);
+      rose.put("axis", "y");
+      parts.add(rose);
+      Map<String, Object> stem = accessoryPart("cylinder", 0, 3.4, plateCenter - 0.7, 1.4, 4.4, 1.4, metal, finish);
+      stem.put("axis", "y");
+      parts.add(stem);
+      parts.add(accessoryPart("sphere", 0, 6, plateCenter - 1.4, 2.8, 2.8, 2.8, metal, finish));
+      described = "a hook";
+    }
+    List<String> buildNotes = new ArrayList<String>();
+    AssistantGeneratedModel model = AssistantFurnitureBuilder.build(parts, buildNotes);
+    String name = command.getString("name") != null && command.getString("name").trim().length() > 0 ? command.getString("name").trim()
+        : type.equals("towel_ring") ? "Towel ring" : type.equals("towel_bar") ? "Towel bar" : "Robe hook";
+    HomePieceOfFurniture piece = this.executor.getShapeCommands().createPiece(name, model, wall.getLevel(), true, null);
+    double [] place = getPlaceOnWall(wall, offset, left, model.getDepth());
+    piece.setX((float)place [0]);
+    piece.setY((float)place [1]);
+    piece.setAngle((float)place [2]);
+    piece.setElevation((float)Math.max(0, height - plateCenter));
+    piece.setProperty(HomeItemTags.TAGS_PROPERTY, "bath_accessory");
+    piece.setDescription(name + ": " + described);
+    this.executor.getShapeCommands().add(piece);
+    tally [0]++;
+    notes.add("Added the " + type.replace('_', ' ') + " " + getId(piece) + " \"" + piece.getName() + "\": " + described + ", on the "
+        + (left ? "left" : "right") + " side of the wall " + getId(wall) + placeReason + ", " + format(offset)
+        + " cm from its start, its mounting plate " + format(height) + " cm above the floor"
+        + (finish != null ? ", " + finish : "") + ". It is a piece of furniture: move, set_color and delete change it");
   }
 
   /** Studs 16 in on center, of 2x4: 38 x 89 mm. */

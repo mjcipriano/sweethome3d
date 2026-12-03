@@ -195,7 +195,7 @@ removes it.
 | `add_opening` | An opening in a straight wall without a door or a window: `wall`, `from` and `to` (cm from the start of the wall) or `center` and `width`, `bottom` and `top` or `height`, `lining`, `lining_color`. `delete` removes it |
 | `add_header` | A beam over an `opening` (an opening, a door or a window), along a `wall` with `from` and `to`, or between two `points`: `bottom`, `top` or `height`, `thickness`, `bearing`, `color`, `"to_walls":false`. What a wall as thick as the header already closes is left out, and nothing is added where it closes everything, unless `"force":true` |
 | `add_soffit` | A lowered part of a ceiling over `points`, or over a whole `room`: `bottom`, `top`, `color` or `texture` |
-| `add_railing` | A railing along `points` (`[x,y]` or `[x,y,z]`): `height`, `style` (`square`, `turned_balusters`, `cable`, `glass`), `spacing`, `top_rail`, `color`, `level`; `"stairs":"F3"` with `side` follows stairs and goes on along the points |
+| `add_railing` | A railing along `points` (`[x,y]` or `[x,y,z]`): `height`, `style` (`square`, `turned_balusters`, `cable`, `glass`), `spacing`, `top_rail`, `color` (balusters), `rail_color` (the top rail), `post_color` (the posts or newels, the `color` by default), `level`; `"stairs":"F3"` with `side` follows stairs and goes on along the points |
 | `modify_railing` | Builds a railing again with other options: `id`, then any option of `add_railing` |
 
 ```json
@@ -320,7 +320,7 @@ Both find commands change nothing, and `where` limits them to some pieces.
 | Command | What it does |
 | --- | --- |
 | `set_color` | `color` of furniture; of a wall (both sides, or `"part":"left"\|"right"`); of a room (its floor, or `"part":"ceiling"`) |
-| `set_texture` | `texture` of rooms, walls and furniture, with `part` (`floor`, `ceiling`, `left`, `right`). Options: `scale` (2 = twice as large), `angle`, `offset_x`, `offset_y` |
+| `set_texture` | `texture` of rooms, walls and furniture, with `part` (`floor`, `ceiling`, `left`, `right`). Options: `scale` (2 = twice as large), `angle`, `offset_x`, `offset_y`, and `tint` (`"#RRGGBB"`, multiplied with its colors) and `brightness` (0.6 darkens it, 1 leaves it), which make a texture of its own in the catalog. When no texture matches a photo, `import_texture` with a crop of the photo gives the real one |
 | `search_textures` | The best texture matches for `query` |
 | `apply_style` | Colors the floor, the ceiling and the facing wall sides of rooms in a named style; `"textures":false` keeps plain colors |
 | `list_styles` | The styles |
@@ -488,6 +488,11 @@ wall on one side.
   window there.
 - In `modify_roof`, `edges` whose items all give their `index` changes these
   edges only, as `edge` does; a list without numbers gives every edge again.
+- An edge keeps the `eave_height` and the gutter that are its own when
+  `modify_roof` gives a `type` for the whole roof. A list of `edges` without
+  numbers, or new `points`, replaces every edge: the answer then names each
+  edge that has no eave height of its own any more, with the height it had.
+  `describe_item` of a roof lists the eave of each edge that has its own.
 - `set_gutters` on a roof built by `auto_roof` converts it first, as
   `convert_roof` does, with the same eaves, and says so: an automatic roof has
   no edges to hang gutters on.
@@ -1180,7 +1185,7 @@ with its number and its size.
 | `extrude` | A bar along a `path` of points `[x,y,z]` with a `width` and a `height`, or a `diameter`; `"closed":true` for a loop |
 | `sweep` | A section carried along the **curve** through a `path` of points `[x,y,z]`: smooth, without joints |
 | `lathe` | A `profile` of points `[radius,z]` turned around the vertical |
-| `torus` | A ring: `diameter` of the circle in the middle of its tube, `tube` diameter |
+| `torus` | A ring: `diameter` (or `radius`) of the circle in the middle of its tube, `tube` diameter, and `axis` (`z` lying flat, `x` or `y` standing) |
 | `capsule` | A rod with round ends: `diameter`, `length` |
 | `cushion` | A soft box: `width`, `depth`, `height`, `radius` of its edges, `bulge` (0 to 1) of its top and bottom |
 
@@ -2615,6 +2620,8 @@ a small plate, box or fixture at its real height.
 | `set_plan_preset` | What the plan shows of the systems, and its legend |
 | `add_run`, `route_circuit` | Cables, pipes and ducts inside the walls, and the cables of a circuit |
 | `list_devices` | The types of devices |
+| `import_directory` | Enters the directory of a panel as it reads |
+| `add_bath_accessory` | A towel ring, a towel bar or a robe hook on a wall |
 
 A device is a symbol that knows its wall, its system and its circuit.
 `add_symbol` and `add_device` are the same command, and the symbols of older
@@ -2943,6 +2950,25 @@ one.
   routed again at the next command.
 - `check_home` tests a run against the ceilings of the level below segment
   by segment, not by its box.
+
+**Bath accessories.**
+
+```json
+{"action":"add_bath_accessory","type":"towel_ring","x":212,"y":8,"towel":"#7FA6C9"}
+{"action":"add_bath_accessory","type":"towel_bar","wall":"W31","offset":140,"length":61,"towel":true}
+{"action":"add_bath_accessory","type":"robe_hook","wall":"W31","offset":40,"height":168}
+```
+
+- `add_bath_accessory` hangs a `towel_ring`, a `towel_bar` (`length` in cm,
+  61 by default) or a `robe_hook` on a wall given by `wall` and `offset`, or
+  by a point `x`,`y` at 30 cm at most from its face.
+- `height` is the height of the mounting plate: 122 cm for a ring and a bar,
+  168 cm for a hook.
+- They are chrome unless a `color` or another `finish` is given. `"towel"`
+  with `true` or a color hangs a hand towel in a ring or a bath towel over a
+  bar.
+- They are pieces of furniture, not devices: `move`, `set_color` and
+  `delete` change them.
 
 **More.**
 - `set_plan_preset` with `"lock":true` keeps the devices and the runs from

@@ -1064,11 +1064,21 @@ class AssistantBuildingCommands {
       return;
     }
     String [] ambiguityNote = new String [1];
-    final CatalogTexture catalogTexture = findTexture(name, command.getString("category"),
+    CatalogTexture foundTexture = findTexture(name, command.getString("category"),
         command.getString("catalog_id"), "set_texture", notes, ambiguityNote);
-    if (catalogTexture == null) {
+    if (foundTexture == null) {
       return;
     }
+    if (command.has("tint") || command.has("brightness")) {
+      // A copy of the texture, darker or of an other hue, kept in the catalog under its own name
+      try {
+        foundTexture = getTintedTexture(foundTexture, command, notes);
+      } catch (IOException ex) {
+        notes.add("Couldn't apply set_texture (" + ex.getMessage() + ")");
+        return;
+      }
+    }
+    final CatalogTexture catalogTexture = foundTexture;
     String ambiguity = ambiguityNote [0];
     final float [] placement = getTexturePlacement(command.getParameters());
     final String part = command.getString("part") != null
@@ -1109,6 +1119,56 @@ class AssistantBuildingCommands {
           + (ambiguity != null ? ". " + ambiguity : ""));
     }
   }
+
+  /**
+   * Returns a texture of the catalog that shows an other one multiplied by the <code>tint</code> and the
+   * <code>brightness</code> of a command, created if it doesn't exist yet.
+   */
+  private CatalogTexture getTintedTexture(CatalogTexture texture, AssistantCommand command, List<String> notes) throws IOException {
+    Integer tint = null;
+    if (command.getString("tint") != null) {
+      tint = AssistantCommandExecutor.parseColor(command.getString("tint"));
+      if (tint == null) {
+        throw new IOException("\"tint\" is a color, as \"#8A6A50\": the colors of the texture are multiplied by it, so white leaves "
+            + "the texture as it is and a dark brown makes it a dark brown one");
+      }
+      tint = Integer.valueOf(tint.intValue() & 0xFFFFFF);
+    }
+    double brightness = command.getDouble("brightness", 1);
+    if (!(brightness >= 0.05 && brightness <= 3)) {
+      throw new IOException("\"brightness\" goes from 0.05 to 3: 1 leaves the texture as it is, 0.6 darkens it");
+    }
+    if ((tint == null || tint.intValue() == 0xFFFFFF) && Math.abs(brightness - 1) < 0.005) {
+      return texture;
+    }
+    String name = texture.getName() + " (" + (tint != null ? String.format("tint #%06X", tint.intValue()) : "")
+        + (Math.abs(brightness - 1) >= 0.005 ? (tint != null ? ", " : "") + "brightness " + Math.round(brightness * 100) / 100. : "") + ")";
+    for (TexturesCategory category : this.preferences.getTexturesCatalog().getCategories()) {
+      if (TINTED_CATEGORY.equals(category.getName())) {
+        for (CatalogTexture other : category.getTextures()) {
+          if (name.equalsIgnoreCase(other.getName())) {
+            return other;
+          }
+        }
+      }
+    }
+    if (this.executor.getModelInspector() == null) {
+      throw new IOException("the image of a texture can't be changed here");
+    }
+    byte [] image = this.executor.getModelInspector().tintImage(texture.getImage(), tint, (float)brightness);
+    java.io.File copy = com.eteks.sweethome3d.tools.OperatingSystem.createTemporaryFile("texture", ".png");
+    java.nio.file.Files.write(copy.toPath(), image);
+    CatalogTexture tinted = new CatalogTexture(name, new com.eteks.sweethome3d.tools.TemporaryURLContent(copy.toURI().toURL()),
+        texture.getWidth(), texture.getHeight(), true);
+    this.preferences.getTexturesCatalog().add(new TexturesCategory(TINTED_CATEGORY), tinted);
+    notes.add("Added the texture \"" + name + "\" to the textures catalog (category " + TINTED_CATEGORY + "): \""
+        + texture.getName() + "\" with its colors multiplied" + (tint != null ? String.format(" by #%06X", tint.intValue()) : "")
+        + (Math.abs(brightness - 1) >= 0.005 ? (tint != null ? " and" : "") + " by " + Math.round(brightness * 100) / 100. : "")
+        + ". When no texture of the catalog matches a photo, import_texture with a crop of the photo gives the real one");
+    return tinted;
+  }
+
+  private static final String TINTED_CATEGORY = "Imported";
 
   /**
    * Returns the scale, the angle in radians and the x and y offsets of a

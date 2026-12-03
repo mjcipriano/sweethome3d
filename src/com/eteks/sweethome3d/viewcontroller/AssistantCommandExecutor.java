@@ -150,6 +150,16 @@ public class AssistantCommandExecutor {
                             float angle) throws java.io.IOException;
 
     /**
+     * Returns a PNG image of <code>image</code> with its colors multiplied by a tint and a brightness.
+     * @param tint the color that white becomes, or <code>null</code>
+     * @param brightness 1 to leave the image as it is, less to darken it
+     */
+    default byte [] tintImage(com.eteks.sweethome3d.model.Content image, Integer tint, float brightness)
+        throws java.io.IOException {
+      throw new java.io.IOException("images can't be changed here");
+    }
+
+    /**
      * Returns the hinges and the rails of <code>model</code>, with the angle or the distance
      * its transformations give to each of them.
      */

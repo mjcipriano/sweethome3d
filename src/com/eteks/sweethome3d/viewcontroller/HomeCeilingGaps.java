@@ -109,6 +109,15 @@ final class HomeCeilingGaps {
   /**
    * Returns the elevation of the ceiling that a room shows, or NaN if it shows none of its own.
    */
+  /**
+   * Returns <code>true</code> if the ceiling of a room follows the roof over it: the room shows no flat
+   * ceiling of its own where the slopes are lower, whatever the height of its flat part.
+   */
+  static boolean isLinedByRoof(Room room) {
+    String ceiling = room.getProperty(AssistantShapeCommands.ROOM_CEILING_PROPERTY);
+    return ceiling != null && ceiling.startsWith("follow_roof");
+  }
+
   static double getOwnCeilingElevation(Home home, Room room) {
     float floor = HomeDefects.getElevation(room.getLevel());
     double height = AssistantCeilingCommands.getCeilingHeight(room);
@@ -219,7 +228,8 @@ final class HomeCeilingGaps {
       }
       Area area = HomeDefects.getArea(room.getPoints());
       building.add(area);
-      double elevation = getOwnCeilingElevation(home, room);
+      // A ceiling that follows the roof isn't a flat one to join to the ones around it
+      double elevation = isLinedByRoof(room) ? Double.NaN : getOwnCeilingElevation(home, room);
       if (Double.isNaN(elevation)) {
         openRooms.add(room);
       } else {

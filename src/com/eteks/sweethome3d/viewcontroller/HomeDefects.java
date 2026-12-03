@@ -545,7 +545,8 @@ final class HomeDefects {
         continue;
       }
       double ceiling = getCeilingElevation(home, room, slabs);
-      if (Double.isNaN(ceiling)) {
+      if (Double.isNaN(ceiling) || HomeCeilingGaps.isLinedByRoof(room)) {
+        // A room whose ceiling follows the roof is closed by it: its ceiling is under the slopes by design
         continue;
       }
       boolean ownCeiling = room.isCeilingVisible() || room.getProperty(ROOM_CEILING_HEIGHT_PROPERTY) != null;

@@ -3031,6 +3031,24 @@ class AssistantShapeCommands {
     for (String note : roof.getNotes()) {
       notes.add("Roof: " + note);
     }
+    // An edge that had its own eave height and has the one of the roof now is told: a room under it gets an other ceiling
+    List<String> dropped = new ArrayList<String>();
+    for (int i = 0; i < oldRoof.getEdgeCount(); i++) {
+      if (Math.abs(oldRoof.getEdgeEaveHeight(i) - oldRoof.getEaveHeight()) > 0.01
+          && (roof.getEdgeCount() != oldRoof.getEdgeCount() || Math.abs(roof.getEdgeEaveHeight(i) - roof.getEaveHeight()) <= 0.01)) {
+        dropped.add("the edge " + (i + 1) + " (it was at " + format(oldRoof.getEdgeEaveHeight(i)) + " cm)");
+      }
+    }
+    if (!dropped.isEmpty()) {
+      StringBuilder edges = new StringBuilder();
+      for (String edge : dropped) {
+        edges.append(edges.length() > 0 ? ", " : "").append(edge);
+      }
+      notes.add("Roof: " + edges + (dropped.size() == 1 ? " has no eave height of its own any more" : " have no eave height of their own any more")
+          + " in the roof " + this.executor.getId(roofPiece) + ", whose eaves are all at " + format(roof.getEaveHeight())
+          + " cm now: {\"action\":\"modify_roof\",\"roof\":\"" + this.executor.getId(roofPiece)
+          + "\",\"edge\":{\"index\":N,\"eave_height\":H}} gives one back, and fit_walls_to_roof fits the walls again");
+    }
     return roof;
   }
 
@@ -3221,8 +3239,28 @@ class AssistantShapeCommands {
       }
     }
     if (command.has("type") && (!command.has("edges") || numberedEdges)) {
-      // The type gives the kind of every edge
-      spec.remove("edges");
+      // The type gives the kind of every edge, which keep the eave height and the gutter that are their own
+      List<Object> keptEdges = new ArrayList<Object>();
+      boolean kept = false;
+      if (spec.get("edges") instanceof List && !command.has("points")) {
+        for (Object edge : (List<?>)spec.get("edges")) {
+          Map<String, Object> keptEdge = new LinkedHashMap<String, Object>();
+          if (edge instanceof Map) {
+            for (String key : new String [] {"eave_height", "gutter", "gutter_spans", "fascia"}) {
+              if (((Map<?, ?>)edge).get(key) != null) {
+                keptEdge.put(key, ((Map<?, ?>)edge).get(key));
+                kept = true;
+              }
+            }
+          }
+          keptEdges.add(keptEdge);
+        }
+      }
+      if (kept) {
+        spec.put("edges", keptEdges);
+      } else {
+        spec.remove("edges");
+      }
     }
     if (command.has("holes") && !command.has("hole_pieces")) {
       // Holes given by hand follow no piece
@@ -3998,6 +4036,11 @@ class AssistantShapeCommands {
     double ceiling = HomeCeilingGaps.getOwnCeilingElevation(this.home, room);
     if (Double.isNaN(ceiling) || room.getPointCount() < 3) {
       return "";
+    }
+    if (HomeCeilingGaps.isLinedByRoof(room)) {
+      // Its ceiling follows the roof: the flat part is under the slopes where they are higher than it
+      return "; its ceiling follows the roof, flat at " + format(ceiling - (room.getLevel() != null ? room.getLevel().getElevation() : 0))
+          + " cm where the slopes are higher";
     }
     java.awt.geom.Rectangle2D bounds = HomeDefects.getArea(room.getPoints()).getBounds2D();
     double step = Math.max(5, Math.max(bounds.getWidth(), bounds.getHeight()) / 60);
