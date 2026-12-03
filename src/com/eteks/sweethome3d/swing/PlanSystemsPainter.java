@@ -1,0 +1,251 @@
+/*
+ * PlanSystemsPainter.java 3 dec. 2026
+ *
+ * Sweet Home 3D, Copyright (c) 2026 Space Mushrooms <info@sweethome3d.com>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ */
+package com.eteks.sweethome3d.swing;
+
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics2D;
+import java.awt.geom.AffineTransform;
+import java.awt.geom.Line2D;
+import java.awt.geom.QuadCurve2D;
+import java.awt.geom.Rectangle2D;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import javax.swing.Icon;
+
+import com.eteks.sweethome3d.model.Home;
+import com.eteks.sweethome3d.model.HomePieceOfFurniture;
+import com.eteks.sweethome3d.model.Level;
+import com.eteks.sweethome3d.viewcontroller.HomeSystems;
+
+/**
+ * Draws in a plan what joins the devices of the building systems: the switch legs, dashed curves
+ * from a switch to the lights it controls, the circuit written beside each device, and the legend
+ * of the devices shown.
+ * @author Sweet Home 3D
+ */
+final class PlanSystemsPainter {
+  private static final Color ELECTRICAL_COLOR = new Color(0xA93226);
+  private static final Color PLUMBING_COLOR = new Color(0x1F618D);
+  private static final Color HVAC_COLOR = new Color(0x1E8449);
+
+  /** The sizes of the legend in cm of the plan. */
+  private static final float LEGEND_ROW = 30;
+  private static final float LEGEND_WIDTH = 400;
+  private static final float LEGEND_MARGIN = 60;
+
+  private PlanSystemsPainter() {
+  }
+
+  private static Color getColor(HomePieceOfFurniture device) {
+    String category = HomeSystems.getCategory(device);
+    return "plumbing".equals(category) ? PLUMBING_COLOR : "hvac".equals(category) ? HVAC_COLOR : ELECTRICAL_COLOR;
+  }
+
+  /**
+   * Returns the devices of a level that a plan with a preset shows.
+   */
+  static List<HomePieceOfFurniture> getShownDevices(Home home, Level level, String preset) {
+    List<HomePieceOfFurniture> devices = new ArrayList<HomePieceOfFurniture>();
+    for (HomePieceOfFurniture device : HomeSystems.getDevices(home)) {
+      if (device.isVisible() && device.isAtLevel(level) && HomeSystems.isShown(device, preset)) {
+        devices.add(device);
+      }
+    }
+    return devices;
+  }
+
+  /**
+   * Paints the switch legs and the circuits of the devices.
+   */
+  static void paintLinks(Graphics2D g2D, Home home, List<HomePieceOfFurniture> devices, float planScale) {
+    if (devices.isEmpty()) {
+      return;
+    }
+    Graphics2D g = (Graphics2D)g2D.create();
+    // Switch legs
+    float dash = 7 / planScale;
+    g.setStroke(new BasicStroke(1.3f / planScale, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 1,
+        new float [] {dash, dash * 0.7f}, 0));
+    g.setColor(ELECTRICAL_COLOR);
+    for (HomePieceOfFurniture device : devices) {
+      if (!HomeSystems.isSwitch(device)) {
+        continue;
+      }
+      for (HomePieceOfFurniture light : HomeSystems.getControlled(home, device)) {
+        if (!light.isVisible() || light.getLevel() != device.getLevel()) {
+          continue;
+        }
+        double dx = light.getX() - device.getX();
+        double dy = light.getY() - device.getY();
+        double length = Math.hypot(dx, dy);
+        if (length < 1) {
+          continue;
+        }
+        // An arc that bows a sixth of its length to its side
+        double bow = length / 6;
+        g.draw(new QuadCurve2D.Double(device.getX(), device.getY(),
+            device.getX() + dx / 2 - dy / length * bow, device.getY() + dy / 2 + dx / length * bow,
+            light.getX(), light.getY()));
+      }
+    }
+    // The circuit of each device, beside it: read at any zoom, never under 7 cm of the plan
+    float size = Math.max(7, 10 / planScale);
+    Font font = new Font(Font.SANS_SERIF, Font.BOLD, 100).deriveFont(size);
+    g.setFont(font);
+    FontMetrics metrics = g.getFontMetrics();
+    for (HomePieceOfFurniture device : devices) {
+      String circuit = HomeSystems.getCircuit(device);
+      if (circuit == null) {
+        continue;
+      }
+      // In front of the device, toward the room
+      double frontX = -Math.sin(device.getAngle());
+      double frontY = Math.cos(device.getAngle());
+      double distance = device.getDepth() / 2 + size * 0.9;
+      Rectangle2D bounds = metrics.getStringBounds(circuit, g);
+      float x = (float)(device.getX() + frontX * (distance + Math.abs(frontX) * bounds.getWidth() / 2) - bounds.getWidth() / 2);
+      float y = (float)(device.getY() + frontY * distance + size * 0.35);
+      g.setColor(new Color(255, 255, 255, 190));
+      g.fill(new Rectangle2D.Double(x - size * 0.15, y - size * 0.85, bounds.getWidth() + size * 0.3, size * 1.1));
+      g.setColor(getColor(device));
+      g.drawString(circuit, x, y);
+    }
+    g.dispose();
+  }
+
+  /**
+   * Returns the rows of the legend: for each type of device shown, the first device of that type and their count.
+   */
+  private static Map<String, Object []> getLegendRows(List<HomePieceOfFurniture> devices) {
+    Map<String, Object []> rows = new LinkedHashMap<String, Object []>();
+    for (String category : new String [] {"electrical", "plumbing", "hvac"}) {
+      for (HomePieceOfFurniture device : devices) {
+        if (category.equals(HomeSystems.getCategory(device))) {
+          String key = HomeSystems.getTypeName(device)
+              + ("dimmer".equals(device.getProperty("deviceStyle")) ? "/dimmer" : "");
+          Object [] row = rows.get(key);
+          if (row == null) {
+            rows.put(key, new Object [] {device, Integer.valueOf(1)});
+          } else {
+            row [1] = Integer.valueOf(((Integer)row [1]).intValue() + 1);
+          }
+        }
+      }
+    }
+    return rows;
+  }
+
+  private static boolean hasSwitchLegs(Home home, List<HomePieceOfFurniture> devices) {
+    for (HomePieceOfFurniture device : devices) {
+      if (HomeSystems.isSwitch(device) && !HomeSystems.getControlled(home, device).isEmpty()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Returns the place of the legend at the right of the items of a plan, or <code>null</code> if it has nothing to list.
+   */
+  static Rectangle2D getLegendBounds(Home home, List<HomePieceOfFurniture> devices, Rectangle2D itemsBounds) {
+    int rows = getLegendRows(devices).size();
+    if (rows == 0 || itemsBounds == null) {
+      return null;
+    }
+    if (hasSwitchLegs(home, devices)) {
+      rows++;
+    }
+    double x = itemsBounds.getMaxX() + LEGEND_MARGIN;
+    double y = itemsBounds.getMinY();
+    // A place given for a picture of a part of the plan
+    String place = home.getProperty(HomeSystems.LEGEND_PROPERTY);
+    if (place != null && place.indexOf(';') > 0) {
+      try {
+        x = Double.parseDouble(place.substring(0, place.indexOf(';')));
+        y = Double.parseDouble(place.substring(place.indexOf(';') + 1));
+      } catch (NumberFormatException ex) {
+        // At the right of the plan
+      }
+    }
+    return new Rectangle2D.Double(x, y, LEGEND_WIDTH, (rows + 1.6) * LEGEND_ROW);
+  }
+
+  /**
+   * Paints the legend of the devices: their symbol, what they are and their count.
+   */
+  static void paintLegend(Graphics2D g2D, Home home, List<HomePieceOfFurniture> devices, Rectangle2D bounds,
+                          Color backgroundColor, Color foregroundColor, Component component, float planScale) {
+    if (bounds == null) {
+      return;
+    }
+    Graphics2D g = (Graphics2D)g2D.create();
+    g.setColor(backgroundColor);
+    g.fill(bounds);
+    g.setColor(foregroundColor);
+    g.setStroke(new BasicStroke(1.5f / planScale));
+    g.draw(bounds);
+    Font titleFont = new Font(Font.SANS_SERIF, Font.BOLD, 100).deriveFont(LEGEND_ROW * 0.55f);
+    Font font = new Font(Font.SANS_SERIF, Font.PLAIN, 100).deriveFont(LEGEND_ROW * 0.45f);
+    g.setFont(titleFont);
+    float x = (float)bounds.getX() + LEGEND_ROW * 0.4f;
+    float y = (float)bounds.getY() + LEGEND_ROW;
+    g.drawString("Legend", x, y);
+    g.setFont(font);
+    for (Object [] row : getLegendRows(devices).values()) {
+      y += LEGEND_ROW;
+      HomePieceOfFurniture device = (HomePieceOfFurniture)row [0];
+      if (device.getPlanIcon() != null) {
+        Icon icon = IconManager.getInstance().getIcon(device.getPlanIcon(), 128, null);
+        if (icon.getIconWidth() > 0 && icon.getIconHeight() > 0) {
+          AffineTransform transform = g.getTransform();
+          // Drawn in a square of 0.8 row
+          float side = LEGEND_ROW * 0.8f;
+          float scale = side / Math.max(icon.getIconWidth(), icon.getIconHeight());
+          g.translate(x + side / 2, y - LEGEND_ROW * 0.3f);
+          g.scale(scale, scale);
+          icon.paintIcon(component, g, -icon.getIconWidth() / 2, -icon.getIconHeight() / 2);
+          g.setTransform(transform);
+        }
+      }
+      g.setColor(foregroundColor);
+      String style = device.getProperty("deviceStyle");
+      g.drawString(HomeSystems.getTypeLabel(HomeSystems.getTypeName(device))
+          + ("dimmer".equals(style) ? " (dimmer)" : "") + "  x " + row [1], x + LEGEND_ROW * 1.3f, y - LEGEND_ROW * 0.15f);
+    }
+    if (hasSwitchLegs(home, devices)) {
+      y += LEGEND_ROW;
+      float dash = LEGEND_ROW * 0.16f;
+      g.setColor(ELECTRICAL_COLOR);
+      g.setStroke(new BasicStroke(LEGEND_ROW * 0.05f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 1,
+          new float [] {dash, dash * 0.7f}, 0));
+      g.draw(new Line2D.Float(x, y - LEGEND_ROW * 0.3f, x + LEGEND_ROW * 0.9f, y - LEGEND_ROW * 0.3f));
+      g.setColor(foregroundColor);
+      g.drawString("Switch leg, from a switch to its lights", x + LEGEND_ROW * 1.3f, y - LEGEND_ROW * 0.15f);
+    }
+    g.dispose();
+  }
+}

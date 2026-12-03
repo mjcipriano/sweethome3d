@@ -1545,6 +1545,13 @@ public class HomeMCPHandler {
     imageProperties.put("target", property("string",
         "Instead of area: the id of a room, a piece or a wall (R1, F3...) to draw with what is around it, "
         + "or \"building\" for the walls of the home without the garden"));
+    imageProperties.put("preset", enumProperty(
+        "What this picture shows of the building systems, whatever the preset of the home: architectural (no device), "
+        + "electrical, plumbing or hvac (the devices of that trade over faded furniture, with their switch legs and "
+        + "their circuits), everything",
+        "architectural", "electrical", "plumbing", "hvac", "everything"));
+    imageProperties.put("systems_legend", property("boolean",
+        "true to draw the legend of the devices shown - their symbol, what they are and their count - at the right of the picture"));
     tools.add(tool("get_plan_image", "Picture of the plan",
         "Returns a PNG picture of the 2D plan of a level (walls, rooms, furniture, "
         + "dimensions), to see the layout or check the result of an edit. x grows to the right "
@@ -2484,9 +2491,41 @@ public class HomeMCPHandler {
                              bounds [3] - bounds [1] + 2 * margin};
       }
     }
-    byte [] image = provider == null ? null
-        : this.detached ? provider.getPlanImage(this.home, maxSize, level, area)
-        : provider.getPlanImage(maxSize, level, area);
+    // The preset and the legend of the building systems, for this picture only
+    String homePreset = this.home.getProperty(HomeSystems.PRESET_PROPERTY);
+    String homeLegend = this.home.getProperty(HomeSystems.LEGEND_PROPERTY);
+    boolean presetGiven = arguments.get("preset") instanceof String;
+    boolean legendGiven = arguments.get("systems_legend") != null;
+    if (presetGiven && HomeSystems.getPreset((String)arguments.get("preset")) == null) {
+      return toolResult("\"preset\" is one of " + HomeSystems.getPresets() + ".", true);
+    }
+    byte [] image;
+    try {
+      if (presetGiven) {
+        this.home.setProperty(HomeSystems.PRESET_PROPERTY, HomeSystems.getPreset((String)arguments.get("preset")));
+      }
+      if (legendGiven) {
+        if (!bool(arguments, "systems_legend", false)) {
+          this.home.setProperty(HomeSystems.LEGEND_PROPERTY, (String)null);
+        } else if (area != null) {
+          // At the right of the part of the plan that is drawn, which gets wider for it
+          this.home.setProperty(HomeSystems.LEGEND_PROPERTY, (area [0] + area [2] + 20) + ";" + (area [1] + 20));
+          area = new float [] {area [0], area [1], area [2] + 460, Math.max(area [3], 400)};
+        } else {
+          this.home.setProperty(HomeSystems.LEGEND_PROPERTY, "true");
+        }
+      }
+      image = provider == null ? null
+          : this.detached ? provider.getPlanImage(this.home, maxSize, level, area)
+          : provider.getPlanImage(maxSize, level, area);
+    } finally {
+      if (presetGiven) {
+        this.home.setProperty(HomeSystems.PRESET_PROPERTY, homePreset);
+      }
+      if (legendGiven) {
+        this.home.setProperty(HomeSystems.LEGEND_PROPERTY, homeLegend);
+      }
+    }
     if (image == null) {
       return toolResult(this.detached
           ? "No picture of the plan of a version is available here (or its plan is empty)."

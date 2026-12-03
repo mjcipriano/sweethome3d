@@ -175,7 +175,12 @@ from the menus. Each item runs one change that **Edit > Undo** reverts.
 | | Furnish the selected room... | Places catalog furniture for a kind of room, clear of doors, windows and passages. A starting point to arrange by hand |
 | **Plan > Garden** | Fence, Hedge, Path along the selected line... | Draw the line with **Plan > Create polylines**, select it, then choose the item and its sizes. A fence is chosen among the 63 styles of [Fences, walls and gates](MCP_COMMANDS.md#fences-walls-and-gates), each with its usual height and posts. The line may be deleted once used |
 | | Planting bed in the selected line or room... | The same, for a closed line or a room |
-| **Plan > Electrical and plumbing symbols** | Add a symbol... | On the selected wall at a distance from its start, or at the middle of the selected room, to move as a piece of furniture |
+| **Plan > Building systems** | Device palette... | The outlets, switches, lights, plumbing connections and registers by system, with a search box; **Place in the plan** puts one on the wall under the pointer at each click, with its distances to the ends of the wall. See [Building systems](MCP_COMMANDS.md#building-systems-devices-circuits-and-switches) |
+| | Rough-in of the selected rooms... | Shows the devices the usual rules would place in the rooms, then places them |
+| | Connect the selected switches and lights | The switches turn these lights on; a click on a switch during a virtual visit does it |
+| | Plan preset, Legend of the devices in the plan | An electrical, plumbing or HVAC plan over faded furniture, or a plan without devices; and their legend |
+| | Check the systems, Panel schedule | Advice about the devices, and the breakers with their loads |
+| | Add a symbol... | On the selected wall at a distance from its start, or at the middle of the selected room, to move as a piece of furniture |
 | | Outlets along the walls of the selected rooms... | At a regular distance, leaving doors free |
 | **Plan** | Measure the selection | One piece: the free space on its four sides. Two items: the distance between them. More: the size they take together |
 | **3D view** | Sun and shadows... | The place, the date and the time of the sun with a calendar and sliders, its shadows and the false colors of the light ([Sun at a date and a time](VIEW_3D_NAVIGATION.md#sun-at-a-date-and-a-time)) |

@@ -90,7 +90,7 @@ edition adds* with the same list (in English).
 | | Add room from shape... | [Design tools](DESIGN_TOOLS.md#room-shapes) |
 | | Apply style to rooms... | [Design tools](DESIGN_TOOLS.md#decoration-styles) |
 | | Add room dimensions | [3D view navigation](VIEW_3D_NAVIGATION.md#room-dimensions-in-one-step) |
-| | Garden, Electrical and plumbing symbols, Measure the selection | [Menus for the commands](DESIGN_TOOLS.md#menus-for-the-commands) |
+| | Garden, Building systems, Measure the selection | [Menus for the commands](DESIGN_TOOLS.md#menus-for-the-commands) |
 | **3D view** | Standard views (keys 1 to 9, **3D views** in the tool bar), Zoom in 3D view, Zoom out 3D view, Show whole home in 3D view | [3D view navigation](VIEW_3D_NAVIGATION.md) |
 | | Hide walls in front of the camera (doll house) | [3D view navigation](VIEW_3D_NAVIGATION.md#doll-house-display) |
 | | Sun and shadows... (calendar, sliders of the year and of the day, false colors of the light) | [Sun at a date and a time](VIEW_3D_NAVIGATION.md#sun-at-a-date-and-a-time) |

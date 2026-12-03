@@ -2593,6 +2593,7 @@ a small plate, box or fixture at its real height.
 | `system_schedule` | The panel schedule, or the devices by type, room and circuit |
 | `auto_layout_systems` | Places the devices of a room by the usual rules |
 | `check_systems` | Advice about what was placed |
+| `set_plan_preset` | What the plan shows of the systems, and its legend |
 | `list_devices` | The types of devices |
 
 A device is a symbol that knows its wall, its system and its circuit.
@@ -2687,10 +2688,40 @@ an outlet without GFCI in a wet room (`gfci_missing`), a bedroom without
 smoke detector, a device on a circuit that isn't defined, a circuit over
 80 % of its breaker.
 
+**The plan.**
+- Switch legs are dashed curves from a switch to the lights it controls, and
+  the circuit of a device is written beside it. They are drawn with the
+  devices, on the screen, in `get_plan_image` and in prints.
+- `set_plan_preset` chooses what the plan shows: `architectural` (no device;
+  they stay in the 3D view), `electrical`, `plumbing` or `hvac` (the devices
+  of that trade over furniture faded to 20 %), `everything`, or `none` for
+  the plan as usual. `"legend":true` draws the legend of the devices shown at
+  the right of the plan: their symbol, what they are and their count. Both
+  are kept with the home and can be undone.
+- `get_plan_image` takes `"preset"` and `"systems_legend":true` for one
+  picture, whatever the home is set to. With a `target` or an `area`, the
+  legend is drawn at the right of that part and the picture gets wider.
+
+**In the window.** Plan > Building systems has:
+- *Device palette*: the types by system with their plan symbol and a search
+  box; the cover plate, the style of a switch, the gangs, the height, the
+  circuit and the status of what is placed. *Place in the plan* puts a device
+  at each click on the wall under the pointer. While the pointer moves, the
+  plan shows the device and its distances to the two ends of the wall, and
+  the palette tells the distance to the closest door; a switch near a door
+  jumps to its latch side. Each device placed is one step of Undo.
+- *Rough-in of the selected rooms*: shows what `auto_layout_systems` would
+  place, then places it if you accept.
+- *Connect the selected switches and lights*, *Plan preset*, *Legend of the
+  devices in the plan*, *Check the systems* and *Panel schedule*.
+- During a virtual visit in the 3D view, a click on a switch turns the lights
+  it controls on or off.
+
 **Not there yet.** Wires, pipes and ducts inside the walls, the X-ray 3D
-view, switch legs and circuit tags drawn in the plan, a legend, symbols at a
-fixed paper size, plan presets, layers that can be locked or shown in the
-plan only, counter outlets, and a palette of devices in the window.
+view, home run arrows to the panel, symbols at a fixed paper size, walls
+drawn gray in a system plan, layers that can be locked, counter outlets,
+snapping to stud bays, and 3D thumbnails in the palette (it shows the plan
+symbols).
 
 ### Framing estimate
 

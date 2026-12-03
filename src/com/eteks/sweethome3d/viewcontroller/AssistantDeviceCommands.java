@@ -149,6 +149,10 @@ final class AssistantDeviceCommands {
         + "a window, one hidden behind furniture, a switch far from any door, a room without switch or whose lights no switch "
         + "controls, a wall space farther than 183 cm from an outlet, an outlet without GFCI in a wet room, a bedroom without smoke "
         + "detector, a device on a circuit that isn't defined, a circuit over 80 % of its breaker)\n"
+        + "  {\"action\":\"set_plan_preset\",\"preset\":\"architectural|electrical|plumbing|hvac|everything|none\",\"legend\":true}  "
+        + "(what the plan shows of the building systems: no device, the devices of one trade over faded furniture, or all of them; "
+        + "\"legend\" draws the legend of the devices shown at the right of the plan. Switch legs - dashed curves from a switch to "
+        + "the lights it controls - and the circuit of each device are drawn with the devices)\n"
         + "  {\"action\":\"list_devices\"}  (the types of devices with their system, where each one is fixed and its default height)\n";
   }
 
@@ -179,6 +183,8 @@ final class AssistantDeviceCommands {
         checkSystems(command, notes);
       } else if ("list_devices".equals(action) || "list_symbols".equals(action)) {
         listDevices(notes);
+      } else if ("set_plan_preset".equals(action)) {
+        setPlanPreset(command, tally, notes);
       } else {
         return false;
       }
@@ -188,6 +194,36 @@ final class AssistantDeviceCommands {
       notes.add("Couldn't run " + action + " (" + ex + ")");
     }
     return true;
+  }
+
+  /**
+   * Chooses what the plan shows of the building systems.
+   */
+  private void setPlanPreset(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
+    if (!command.has("preset") && !command.has("legend")) {
+      throw new IOException("give the \"preset\" (" + join(HomeSystems.getPresets(), ", ") + ", or \"none\") or \"legend\":true|false");
+    }
+    List<String> done = new ArrayList<String>();
+    if (command.has("preset")) {
+      String name = command.getString("preset");
+      String preset = HomeSystems.getPreset(name);
+      if (preset == null && name != null && !name.trim().toLowerCase(Locale.ENGLISH).matches("none|default|plain|false|")) {
+        throw new IOException("\"preset\" is one of " + join(HomeSystems.getPresets(), ", ") + ", or \"none\" for the plan as it is drawn without preset");
+      }
+      changeHomeProperty(HomeSystems.PRESET_PROPERTY, preset);
+      done.add(preset == null ? "the plan has no preset: it shows the furniture and every device"
+          : "architectural".equals(preset) ? "the plan shows no device of the building systems (they stay in the 3D view)"
+          : "everything".equals(preset) ? "the plan shows the devices of every system"
+          : "the plan shows the " + preset + " devices over faded furniture, with their switch legs and their circuits");
+    }
+    if (command.has("legend")) {
+      boolean legend = command.getBoolean("legend", true);
+      changeHomeProperty(HomeSystems.LEGEND_PROPERTY, legend ? "true" : null);
+      done.add(legend ? "the legend of the devices is drawn at the right of the plan" : "the legend isn't drawn");
+    }
+    tally [4]++;
+    notes.add("Plan preset: " + join(done, "; ") + ". It is kept with the home; get_plan_image also takes \"preset\" and "
+        + "\"legend\" for one picture");
   }
 
   private static String format(double value) {
