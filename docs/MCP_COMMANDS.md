@@ -128,6 +128,22 @@ The criteria of `where`:
 {"action":"select","where":{"name":"Pine|Oak","bbox":[0,0,2000,1500]}}
 ```
 
+**Trying a command.** `"dry_run":true` on any command changes nothing. A
+command that takes targets answers with the items it would act on, and
+`delete` with the items it would delete.
+
+`delete` is careful with what it is given:
+- A key it doesn't read fails the command and nothing is deleted, so a
+  misspelled `dry_run` can't delete anything.
+- With `where` or `names`, more than 20 items are deleted only with
+  `"confirm":true`. Without it the answer gives their count and the first
+  ones.
+
+```json
+{"action":"delete","where":{"name_regex":"^Cable"},"dry_run":true}
+{"action":"delete","where":{"name_regex":"^Cable"},"confirm":true}
+```
+
 `select` answers with the list of what it selected, with ids: with a `bbox`
 it is the way to see what stands in an area. The `get_home` tool takes the
 same `where`, and `"fields":["name","level","area"]` to list only these of
@@ -179,7 +195,7 @@ removes it.
 | `add_opening` | An opening in a straight wall without a door or a window: `wall`, `from` and `to` (cm from the start of the wall) or `center` and `width`, `bottom` and `top` or `height`, `lining`, `lining_color`. `delete` removes it |
 | `add_header` | A beam over an `opening` (an opening, a door or a window), along a `wall` with `from` and `to`, or between two `points`: `bottom`, `top` or `height`, `thickness`, `bearing`, `color`, `"to_walls":false`. What a wall as thick as the header already closes is left out, and nothing is added where it closes everything, unless `"force":true` |
 | `add_soffit` | A lowered part of a ceiling over `points`, or over a whole `room`: `bottom`, `top`, `color` or `texture` |
-| `add_railing` | A railing along `points` (`[x,y]` or `[x,y,z]`): `height`, `style` (`square`, `turned_balusters`, `cable`, `glass`), `spacing`, `top_rail`, `color`, `level`; `"stairs":"F3"` with `side` follows stairs and goes on along the points |
+| `add_railing` | A railing along `points` (`[x,y]` or `[x,y,z]`): `height`, `style` (`square`, `turned_balusters`, `cable`, `glass`), `spacing`, `top_rail`, `color` (balusters), `rail_color` (the top rail), `post_color` (the posts or newels, the `color` by default), `level`; `"stairs":"F3"` with `side` follows stairs and goes on along the points |
 | `modify_railing` | Builds a railing again with other options: `id`, then any option of `add_railing` |
 
 ```json
@@ -304,7 +320,7 @@ Both find commands change nothing, and `where` limits them to some pieces.
 | Command | What it does |
 | --- | --- |
 | `set_color` | `color` of furniture; of a wall (both sides, or `"part":"left"\|"right"`); of a room (its floor, or `"part":"ceiling"`) |
-| `set_texture` | `texture` of rooms, walls and furniture, with `part` (`floor`, `ceiling`, `left`, `right`). Options: `scale` (2 = twice as large), `angle`, `offset_x`, `offset_y` |
+| `set_texture` | `texture` of rooms, walls and furniture, with `part` (`floor`, `ceiling`, `left`, `right`). Options: `scale` (2 = twice as large), `angle`, `offset_x`, `offset_y`, and `tint` (`"#RRGGBB"`, multiplied with its colors) and `brightness` (0.6 darkens it, 1 leaves it), which make a texture of its own in the catalog. When no texture matches a photo, `import_texture` with a crop of the photo gives the real one |
 | `search_textures` | The best texture matches for `query` |
 | `apply_style` | Colors the floor, the ceiling and the facing wall sides of rooms in a named style; `"textures":false` keeps plain colors |
 | `list_styles` | The styles |
@@ -472,6 +488,14 @@ wall on one side.
   window there.
 - In `modify_roof`, `edges` whose items all give their `index` changes these
   edges only, as `edge` does; a list without numbers gives every edge again.
+- An edge keeps the `eave_height` and the gutter that are its own when
+  `modify_roof` gives a `type` for the whole roof. A list of `edges` without
+  numbers, or new `points`, replaces every edge: the answer then names each
+  edge that has no eave height of its own any more, with the height it had.
+  `describe_item` of a roof lists the eave of each edge that has its own.
+- `set_gutters` on a roof built by `auto_roof` converts it first, as
+  `convert_roof` does, with the same eaves, and says so: an automatic roof has
+  no edges to hang gutters on.
 - `set_gutters` changes the gutters, the fascia and the downspouts of a roof
   without building its shape again: `gutters`, `downspouts` (true, false, or a
   list of `{"edge":N,"at":N}`), `gutter_color`, `fascia`, `fascia_color`, and
@@ -1161,7 +1185,7 @@ with its number and its size.
 | `extrude` | A bar along a `path` of points `[x,y,z]` with a `width` and a `height`, or a `diameter`; `"closed":true` for a loop |
 | `sweep` | A section carried along the **curve** through a `path` of points `[x,y,z]`: smooth, without joints |
 | `lathe` | A `profile` of points `[radius,z]` turned around the vertical |
-| `torus` | A ring: `diameter` of the circle in the middle of its tube, `tube` diameter |
+| `torus` | A ring: `diameter` (or `radius`) of the circle in the middle of its tube, `tube` diameter, and `axis` (`z` lying flat, `x` or `y` standing) |
 | `capsule` | A rod with round ends: `diameter`, `length` |
 | `cushion` | A soft box: `width`, `depth`, `height`, `radius` of its edges, `bulge` (0 to 1) of its top and bottom |
 
@@ -2596,6 +2620,8 @@ a small plate, box or fixture at its real height.
 | `set_plan_preset` | What the plan shows of the systems, and its legend |
 | `add_run`, `route_circuit` | Cables, pipes and ducts inside the walls, and the cables of a circuit |
 | `list_devices` | The types of devices |
+| `import_directory` | Enters the directory of a panel as it reads |
+| `add_bath_accessory` | A towel ring, a towel bar or a robe hook on a wall |
 
 A device is a symbol that knows its wall, its system and its circuit.
 `add_symbol` and `add_device` are the same command, and the symbols of older
@@ -2613,6 +2639,22 @@ homes are devices.
   room at that point: the height the room got with `ceiling_height`, the
   slope of the roof where the ceiling follows it, or the height of the
   level. The answer tells which one was used.
+- A device given by `x` and `y` goes to the selected level if it has a room
+  at that point, else to the only level that has one there (or, for a device
+  of a wall, the only level with a wall in reach). The answer names the
+  level; `level` chooses it.
+- A device that isn't on a wall and is more than 30 cm outside the rooms and
+  the walls of its level gets a warning, as when the pixels of a picture were
+  given for centimeters. `"outside":true` says it is meant.
+- `modify_device` with `x` and `y` moves a device the same way: a device of
+  a wall joins the wall beside the point and reports its `wall`, `side` and
+  `offset`; a device of a ceiling goes under the ceiling at that point. If no
+  wall is in reach the command fails and the device stays where it was.
+- `add_device` and `modify_device` list the keys they didn't read.
+- `"snap":"studs"` puts a device of a wall beside the closest stud, as a box
+  nailed to its side. Studs are counted every 40.64 cm (16 in) from the start
+  of the wall, or every `stud_spacing` cm: where they would be, not where
+  they are.
 - `height` may be negative, down to -300 cm, for a device on the outer side
   of a wall: a hose bib or a weatherproof outlet over a ground lower than
   the floor. `"height_from":"grade"` measures `height` from the ground at
@@ -2633,8 +2675,23 @@ More types than the table above: `gfci_outlet`, `usb_outlet`, `outlet_240`,
 `exhaust_fan`, `doorbell`, `supply_stub` (hot and cold with their shutoffs),
 `cold_stub`, `drain_stub`, `washer_box`, `shower_valve`, `shower_head`,
 `gas_stub`, `main_shutoff`, `cleanout`, `register`, `wall_register`,
-`ceiling_register` and `return_grille`. `list_devices` gives them all with
-their system and their default height.
+`ceiling_register`, `return_grille` and `manifold`. `list_devices` gives them
+all with their system and their default height.
+
+**Heating and cooling equipment.**
+
+| Type | What it is |
+| --- | --- |
+| `ceiling_return` | A return grille of 20 x 14 in under a ceiling. `"type":"return_grille","mount":"ceiling"` is the same |
+| `air_handler` | A cabinet on its side, 125 x 56 x 56 cm; `height` puts it on a platform in an attic |
+| `furnace` | An upright cabinet with its flue |
+| `condenser` | The outdoor unit, on the ground |
+| `attic_ladder` | The hatch of a pull-down stair in a ceiling |
+| `junction_box` | A box with its cover, under a ceiling or at the `height` given |
+
+They take `circuit` as the other devices, so a 2-pole circuit has something
+to feed. `add_run` with the id of an air handler or a furnace starts from its
+supply collar, or from its return with `"system":"hvac.return"`.
 
 **Where they go.**
 - `wall` with `offset` (from the start of the wall, or from its end with
@@ -2675,13 +2732,25 @@ home, which keeps its model and its place.
 
 **Circuits and panels.**
 - `add_panel` adds a panel; `add_circuit` a circuit with its `panel`, its
-  `breaker` (two numbers for two poles), `amps`, `poles`, `afci`, `gfci` and a
-  `description`. `modify_circuit` changes one by its name (`rename` for a new
+  `breaker` (two numbers for two poles, as `[1,3]` or `"1/3"`), `amps`,
+  `poles`, `afci`, `gfci` and a `description`. Several circuits may name the
+  same space. `modify_circuit` changes one by its name (`rename` for a new
   name), `delete_circuit` removes it, `list_circuits` lists them.
 - `system_schedule` with `"type":"panel"` is the panel schedule: breaker,
   circuit, amperes, poles, protection, rooms, count of devices, load in VA and
   the part of the breaker it uses. A circuit over 80 % is told.
   `export_schedule` with the same type writes it as CSV.
+- `system_schedule` with `"type":"directory"` prints a panel as its door
+  does: odd spaces at the left, even ones at the right, free spaces as `-`,
+  and a 2-pole breaker on its two spaces. Circuits that share a space are
+  joined with `&`.
+- `import_directory` enters a directory as it reads, a circuit for each
+  line, named by its space unless `name` is given:
+  `{"action":"import_directory","panel":"Main panel","entries":[{"breaker":25,"label":"up bath & hall & foyer","amps":15},{"breaker":"2/4","label":"Heat upstairs","amps":40}]}`.
+  The label is matched to the rooms by their names, with `up` and `down` for
+  the levels and the usual short words (bath, br, kit). `"assign":true` puts
+  the electrical devices of those rooms that have no circuit on it;
+  `"dry_run":true` lists the result and changes nothing.
 - The load of a device is the one given with `load`, else 180 VA for each
   receptacle and the usual power of the others. It is an estimate, not a load
   calculation.
@@ -2694,7 +2763,10 @@ home, which keeps its model and its place.
 
 **Layout of a room by the usual rules.** `auto_layout_systems` places:
 - outlets so that no point of a wall space 61 cm wide or more is farther than
-  183 cm from one (the 6 ft / 12 ft rule), none in a door. An outlet where a
+  183 cm from one (the 6 ft / 12 ft rule), none in a door. The distance is
+  measured along the walls and goes on around a corner: a short wall beside
+  the outlet of the next wall gets none, and the answer says so.
+  `check_systems` measures `outlet_spacing` the same way. An outlet where a
   counter or a vanity stands goes over it, 107 cm high or 15 cm over its top;
 - in a bathroom, one outlet by each basin and none along the walls;
 - in a bathroom, a kitchen, a laundry or a garage, one GFCI outlet; the
@@ -2728,7 +2800,13 @@ an outlet without GFCI in a wet room (`gfci_missing`), a bedroom without
 smoke detector, a device on a circuit that isn't defined, a circuit whose
 known loads are over 80 % of its breaker, and the runs that cross a door or a
 window (`run_through_opening`), show in a room out of the walls and under the
-ceiling (`run_in_room`) or follow no wall (`run_diagonal`).
+ceiling (`run_in_room`), follow no wall (`run_diagonal`), hang under the
+ceiling of the level below (`run_below_ceiling`), or no longer end at their
+device because it moved (`run_detached`).
+
+`run_diagonal` isn't reported where a run crosses freely: ducts and cables
+over the ceiling of the top level, and drains under the floor of the lowest
+one.
 
 **The plan.**
 - Switch legs are dashed curves from a switch to the lights it controls, and
@@ -2740,6 +2818,12 @@ ceiling (`run_in_room`) or follow no wall (`run_diagonal`).
   the plan as usual. `"legend":true` draws the legend of the devices shown at
   the right of the plan: their symbol, what they are and their count. Both
   are kept with the home and can be undone.
+- In the plan of a trade (`electrical`, `plumbing` or `hvac`) the walls are
+  drawn gray, under the devices and the runs.
+- A symbol keeps a size that is read: one drawn smaller than 14 pixels on the
+  screen, or 5 mm on paper, is drawn at that size, up to three times its
+  real size, growing from the face of its wall. The devices themselves don't
+  change.
 - `get_plan_image` takes `"preset"` and `"systems_legend":true` for one
   picture, whatever the home is set to. With a `target` or an `area`, the
   legend is drawn at the right of that part and the picture gets wider.
@@ -2792,8 +2876,35 @@ ceiling (`run_in_room`) or follow no wall (`run_diagonal`).
     same `run_through_opening`, `run_in_room` and `run_diagonal` that
     `check_systems` reports.
 - A drain falls by `slope` (0.0208 by default, 1/4 in per foot) and ends
-  under its second end. From a `supply_stub`, the hot and the cold run as a
-  pair. `"via":"vent"` goes straight up through the roof.
+  under its second end. `"via":"vent"` goes straight up through the roof.
+- Hot and cold. `"temp":"hot"`, `"cold"` or `"pair"` chooses the line of a
+  supply. Without it, a run that starts or ends at a `water_heater` is hot; at
+  a `supply_stub`, a `shower_valve`, a `washer_box` or a `sink` it is a pair,
+  hot and cold side by side; any other is cold. `"size":"3/4 PEX hot"` is a
+  hot line of 3/4 PEX. The answer tells what was chosen.
+- Under an upper floor, a run with `"via":"floor"` stays inside the floor:
+  between the top of the floor and the ceiling of the room below, the
+  thickness of the floor of the level at least. On the lowest level it goes
+  15 cm under the floor, as in a crawlspace.
+  - A drain whose fall doesn't fit in that depth is laid flatter to stay in
+    the floor, and the answer says how much fall it needs (`drain_fall`):
+    deepen the floor, shorten the drain or add a soffit.
+- Between two levels, a run goes up or down in a riser: a wall of the lower
+  level under a wall of the upper one, the place that makes the run the
+  shortest. It follows the walls of each level to and from it, and the answer
+  names the two walls and the point.
+  - `"riser":[x,y]` or `"riser":"W12"` chooses the place.
+  - An end given by a point is on the level of the other end; `from_level`
+    and `to_level` name another one.
+  - Without a wall that stands on both levels the run goes straight across
+    and the answer says so (`run_no_riser`).
+- A duct over the ceiling of the top level goes straight from its start to
+  over its end, sagging a little, as flex is laid in an attic.
+  `"strategy":"walls"` makes it follow the walls. A `size` with `flex` draws
+  the silver jacket of insulated flex.
+- An end given by a point more than 30 cm outside the rooms and the walls of
+  its level gets a warning (`run_outside`); `"outside":true` says the run
+  goes out.
 - `points` with `[x, y, height]` draws a run that was seen; it is `as_built`,
   and the routed ones are `assumed`.
 - Colors follow the trades: 14 AWG cable white, 12 AWG yellow (chosen from
@@ -2804,19 +2915,60 @@ ceiling (`run_in_room`) or follow no wall (`run_diagonal`).
   panel to the closest device and on to the next closest, each one routed as
   `add_run` does, with the same `keepout` and `strategy`. A cable to a device
   of the level above goes up in a wall. Run again, it replaces the cables it
-  made.
+  made. Its `keepout` and its `strategy` are kept with the circuit and used
+  the next time it is routed. A cable joined straight to a light stays over
+  the ceilings it passes, the one of a vaulted room of the level below too.
 - The plan draws the runs as lines: cables solid, low voltage in dashes and
   dots, cold blue and hot red, drains thick and green, gas in yellow dashes,
   ducts as a double line. A plan preset shows the ones of its trade.
-- In 3D, `get_3d_image` with `"xray_walls":true` draws the walls three
-  quarters transparent for one picture, and Plan > Building systems > X-ray
-  walls in the 3D view does it in the window. The command
-  `{"action":"set_plan_preset","xray_walls":true}` does the same as the menu
-  item, until `"xray_walls":false`: use it if your MCP client refuses
-  `xray_walls` because it still holds the list of tools of an older version.
+- In 3D, `get_3d_image` with `"xray_walls":true` draws an X-ray for one
+  picture: the walls three quarters transparent, no floor, ceiling or roof,
+  and the runs 3.5 cm thick in the color of their trade (`run_width` changes
+  it), so that a cable shows from across the house. The answer has a line
+  that starts with `X-ray (xray_walls)`.
+  - If that line is missing, your MCP client didn't send the option: it
+    still holds the list of tools of an older version. Restart the client, or
+    run `{"action":"set_plan_preset","xray_walls":true}`: every picture is
+    then an X-ray until `"xray_walls":false`.
+  - Plan > Building systems > X-ray walls in the 3D view does it in the
+    window.
+  - `"highlight_circuit":"B-12"` draws the runs of that circuit thick in
+    magenta and the other ones in gray.
+  - `"studs":true` adds the framing of the straight walls: a bottom plate, a
+    double top plate, studs every 40.64 cm (16 in; `stud_spacing` changes it)
+    from the start of each wall, and king studs, a header and a sill at each
+    door and window. It is where studs would be by the usual rules, not
+    where they are.
 - `system_schedule` with `"type":"materials"` lists the devices by type and
   plate and the runs by system and size, with their lengths.
-- A run doesn't follow the walls or the devices that move: route it again.
+- When `modify_device` moves a device, the assumed runs that end at it are
+  routed again with the options they were routed with, and the circuits of a
+  panel with their `keepout`. `"reroute":false` leaves them; `check_systems`
+  then reports them as `run_detached`. Runs given by their `points` are as
+  built and are never moved.
+- When a wall moves, its devices follow it, and their assumed runs are
+  routed again at the next command.
+- `check_home` tests a run against the ceilings of the level below segment
+  by segment, not by its box.
+
+**Bath accessories.**
+
+```json
+{"action":"add_bath_accessory","type":"towel_ring","x":212,"y":8,"towel":"#7FA6C9"}
+{"action":"add_bath_accessory","type":"towel_bar","wall":"W31","offset":140,"length":61,"towel":true}
+{"action":"add_bath_accessory","type":"robe_hook","wall":"W31","offset":40,"height":168}
+```
+
+- `add_bath_accessory` hangs a `towel_ring`, a `towel_bar` (`length` in cm,
+  61 by default) or a `robe_hook` on a wall given by `wall` and `offset`, or
+  by a point `x`,`y` at 30 cm at most from its face.
+- `height` is the height of the mounting plate: 122 cm for a ring and a bar,
+  168 cm for a hook.
+- They are chrome unless a `color` or another `finish` is given. `"towel"`
+  with `true` or a color hangs a hand towel in a ring or a bath towel over a
+  bar.
+- They are pieces of furniture, not devices: `move`, `set_color` and
+  `delete` change them.
 
 **More.**
 - `set_plan_preset` with `"lock":true` keeps the devices and the runs from

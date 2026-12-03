@@ -196,6 +196,22 @@ public class AssistantAutoRoofTest {
    * A converted roof keeps its top and is changed by modify_roof.
    */
   @Test
+  public void testGuttersOnAnAutoRoof() {
+    run("{\"action\":\"auto_roof\",\"type\":\"hip\",\"pitch\":30,\"overhang\":30}");
+    HomePieceOfFurniture roof = getRoof();
+    assertNotNull(roof.getProperty("assistantRoof"));
+    // Without naming the roof: the only one of the home
+    String summary = run("{\"action\":\"set_gutters\",\"gutters\":true,\"downspouts\":true}");
+    roof = getRoof();
+    assertNull(summary, roof.getProperty("assistantRoof"));
+    assertNotNull(summary, roof.getProperty("assistantRoofSpec"));
+    assertTrue(summary, summary.contains("was a roof built by auto_roof"));
+    assertTrue(summary, summary.contains("set_gutters converted it first, as convert_roof does"));
+    assertTrue(summary, summary.contains("Changed the gutters of the roof"));
+    assertTrue(roof.getProperty("assistantRoofSpec"), roof.getProperty("assistantRoofSpec").contains("\"gutters\":true"));
+  }
+
+  @Test
   public void testConvertRoof() {
     run("{\"action\":\"auto_roof\",\"type\":\"gable\",\"pitch\":35,\"overhang\":20,\"color\":\"#804020\"}");
     HomePieceOfFurniture roof = getRoof();

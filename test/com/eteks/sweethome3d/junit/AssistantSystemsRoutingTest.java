@@ -1,0 +1,567 @@
+/*
+ * AssistantDeviceCommandsTest.java 3 dec. 2026
+ *
+ * Sweet Home 3D, Copyright (c) 2026 Space Mushrooms <info@sweethome3d.com>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ */
+package com.eteks.sweethome3d.junit;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+
+import com.eteks.sweethome3d.model.Content;
+import com.eteks.sweethome3d.model.Home;
+import com.eteks.sweethome3d.model.HomeLight;
+import com.eteks.sweethome3d.model.HomePieceOfFurniture;
+import com.eteks.sweethome3d.model.Level;
+import com.eteks.sweethome3d.model.Room;
+import com.eteks.sweethome3d.model.UserPreferences;
+import com.eteks.sweethome3d.model.Wall;
+import com.eteks.sweethome3d.swing.SwingViewFactory;
+import com.eteks.sweethome3d.viewcontroller.AssistantCommandExecutor;
+import com.eteks.sweethome3d.viewcontroller.AssistantCommandParser;
+import com.eteks.sweethome3d.viewcontroller.HomeAssistantContext;
+import com.eteks.sweethome3d.viewcontroller.HomeController;
+import com.eteks.sweethome3d.viewcontroller.HomeItemIds;
+import com.eteks.sweethome3d.viewcontroller.HomeItemTags;
+
+/**
+ * Tests what a second real house asked of the building systems (#314, #315): a delete that can be tried,
+ * devices on the level of their point, runs inside an upper floor, risers between levels, hot lines,
+ * equipment of the heating, the directory of a panel and runs that follow a device that moves.
+ */
+public class AssistantSystemsRoutingTest {
+  private Home                     home;
+  private UserPreferences          preferences;
+  private HomeController           homeController;
+  private AssistantCommandExecutor executor;
+  private String                   previousNo3D;
+
+  @Before
+  public void setUp() throws Exception {
+    this.previousNo3D = System.getProperty("com.eteks.sweethome3d.no3D");
+    System.setProperty("com.eteks.sweethome3d.no3D", "true");
+    this.home = new Home(250);
+    this.preferences = AssistantCannedProtocolTest.createCatalogPreferences();
+    Content dummy = new com.eteks.sweethome3d.tools.URLContent(new File("dummy.png").toURI().toURL());
+    // A door of 90 x 205 cm hinged at its left
+    this.preferences.getFurnitureCatalog().add(new com.eteks.sweethome3d.model.FurnitureCategory("Test openings"),
+        new com.eteks.sweethome3d.model.CatalogDoorOrWindow(null, "Zz door", null, dummy, dummy, 90, 10, 205, 0, true,
+            1, 0, new com.eteks.sweethome3d.model.Sash [] {new com.eteks.sweethome3d.model.Sash(0.05f, 0.5f, 0.9f, 0, 1.5f)},
+            null, null, true, null, null));
+    // A window of 120 x 120 cm, 90 cm above the floor
+    this.preferences.getFurnitureCatalog().add(new com.eteks.sweethome3d.model.FurnitureCategory("Test openings"),
+        new com.eteks.sweethome3d.model.CatalogDoorOrWindow(null, "Zz window", null, dummy, dummy, 120, 10, 120, 90, true,
+            1, 0, new com.eteks.sweethome3d.model.Sash [0], null, null, true, null, null));
+    this.homeController = new HomeController(this.home, this.preferences, new SwingViewFactory());
+    this.homeController.getView();
+    this.executor = new AssistantCommandExecutor(this.home, this.preferences, this.homeController);
+  }
+
+  @After
+  public void tearDown() {
+    if (this.previousNo3D == null) {
+      System.clearProperty("com.eteks.sweethome3d.no3D");
+    } else {
+      System.setProperty("com.eteks.sweethome3d.no3D", this.previousNo3D);
+    }
+  }
+
+  private String run(String commands) {
+    return this.executor.execute(AssistantCommandParser.parse("{\"commands\":[" + commands + "]}").getCommands());
+  }
+
+  private String id(Object item) {
+    HomeItemIds.ensureIds(this.home);
+    return HomeItemIds.getId(item);
+  }
+
+  private Wall wall(int index) {
+    return new ArrayList<Wall>(this.home.getWalls()).get(index);
+  }
+
+  private List<HomePieceOfFurniture> getDevices(String type) {
+    List<HomePieceOfFurniture> devices = new ArrayList<HomePieceOfFurniture>();
+    for (HomePieceOfFurniture piece : this.home.getFurniture()) {
+      if (type.equals(piece.getProperty("symbolType"))) {
+        devices.add(piece);
+      }
+    }
+    return devices;
+  }
+
+  /**
+   * A bedroom of 5 m x 4 m inside walls 10 cm thick: its top wall goes from (-5, -5) to (505, -5),
+   * and a door stands in it, centered 100 cm from the left corner of the room.
+   */
+  private Room addBedroom() {
+    run("{\"action\":\"add_rectangular_room\",\"name\":\"Master Bedroom\",\"x\":0,\"y\":0,\"width\":500,\"depth\":400,"
+        + "\"thickness\":10,\"height\":250},"
+        + "{\"action\":\"add_door_or_window\",\"name\":\"Zz door\",\"x\":100,\"y\":-5}");
+    return this.home.getRooms().get(this.home.getRooms().size() - 1);
+  }
+
+  private HomePieceOfFurniture last() {
+    return this.home.getFurniture().get(this.home.getFurniture().size() - 1);
+  }
+
+  private static String box(String name, double x, double y, double elevation, double width, double depth, double height) {
+    return "{\"action\":\"create_furniture\",\"name\":\"" + name + "\",\"x\":" + x + ",\"y\":" + y + ",\"elevation\":" + elevation
+        + ",\"parts\":[{\"shape\":\"box\",\"x\":0,\"y\":0,\"z\":0,\"width\":" + width + ",\"depth\":" + depth + ",\"height\":" + height + "}]}";
+  }
+
+  private static List<double []> getPoints(HomePieceOfFurniture run) {
+    List<double []> points = new ArrayList<double []>();
+    String text = run.getProperty("systemsRun");
+    text = text.substring(text.indexOf("\"points\""), text.indexOf("\"length\""));
+    java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("\\[(-?[0-9.]+),(-?[0-9.]+),(-?[0-9.]+)\\]").matcher(text);
+    while (matcher.find()) {
+      points.add(new double [] {Double.parseDouble(matcher.group(1)), Double.parseDouble(matcher.group(2)), Double.parseDouble(matcher.group(3))});
+    }
+    return points;
+  }
+
+  private List<HomePieceOfFurniture> getRuns() {
+    List<HomePieceOfFurniture> runs = new ArrayList<HomePieceOfFurniture>();
+    for (HomePieceOfFurniture piece : this.home.getFurniture()) {
+      if (piece.getProperty("systemsRun") != null) {
+        runs.add(piece);
+      }
+    }
+    return runs;
+  }
+
+  /**
+   * A second level 262 cm above the first one, with a floor 12 cm thick and a room over the bedroom.
+   */
+  private Level addUpperLevel() {
+    run("{\"action\":\"add_level\",\"name\":\"Up\",\"elevation\":262,\"height\":250},"
+        + "{\"action\":\"add_rectangular_room\",\"name\":\"Upper Bath\",\"level\":\"Up\",\"x\":0,\"y\":0,\"width\":500,\"depth\":400,"
+        + "\"thickness\":10,\"height\":250}");
+    Level up = this.home.getLevels().get(1);
+    up.setFloorThickness(12);
+    return up;
+  }
+
+  /**
+   * A delete with dry_run lists and deletes nothing, a key it doesn't read fails it, and many items ask
+   * to be confirmed (#315, 1).
+   */
+  @Test
+  public void testDeleteCanBeTried() {
+    StringBuilder boxes = new StringBuilder();
+    for (int i = 0; i < 24; i++) {
+      boxes.append(i > 0 ? "," : "").append(box("Cable " + i, 50 + i * 20, 100, 0, 10, 10, 10));
+    }
+    run(boxes.toString());
+    assertEquals(24, this.home.getFurniture().size());
+    String where = "\"where\":{\"name_regex\":\"^Cable\"}";
+    String summary = run("{\"action\":\"delete\"," + where + ",\"dry_run\":true}");
+    assertEquals(summary, 24, this.home.getFurniture().size());
+    assertTrue(summary, summary.contains("Dry run of delete: it would delete 24 items"));
+    assertTrue(summary, summary.contains("Nothing was deleted"));
+    // A key that delete doesn't read
+    summary = run("{\"action\":\"delete\"," + where + ",\"dryrun\":true}");
+    assertEquals(summary, 24, this.home.getFurniture().size());
+    assertTrue(summary, summary.contains("doesn't read the key [dryrun]"));
+    // More than 20 items by where
+    summary = run("{\"action\":\"delete\"," + where + "}");
+    assertEquals(summary, 24, this.home.getFurniture().size());
+    assertTrue(summary, summary.contains("matches 24 items"));
+    assertTrue(summary, summary.contains("\"confirm\":true"));
+    summary = run("{\"action\":\"delete\"," + where + ",\"confirm\":true}");
+    assertEquals(summary, 0, this.home.getFurniture().size());
+    // An other command with dry_run changes nothing either
+    run(box("Crate", 100, 100, 0, 10, 10, 10));
+    summary = run("{\"action\":\"move\",\"id\":\"" + id(last()) + "\",\"x\":300,\"dry_run\":true}");
+    assertEquals(summary, 100, last().getX(), 0.01);
+    assertTrue(summary, summary.contains("Dry run of move"));
+  }
+
+  /**
+   * A device given by a point goes to the level that has a room there (#315, 2), and modify_device
+   * moves a device to a point or tells why it doesn't (#315, 3).
+   */
+  @Test
+  public void testDevicesByPoint() {
+    addBedroom();
+    run("{\"action\":\"add_level\",\"name\":\"Up\",\"elevation\":262,\"height\":250},"
+        + "{\"action\":\"add_rectangular_room\",\"name\":\"Vestibule\",\"level\":\"Up\",\"x\":600,\"y\":0,\"width\":300,\"depth\":300,"
+        + "\"thickness\":10,\"height\":230}");
+    Level ground = this.home.getLevels().get(0);
+    Level up = this.home.getLevels().get(1);
+    this.home.setSelectedLevel(ground);
+    String summary = run("{\"action\":\"add_device\",\"type\":\"ceiling_light\",\"x\":750,\"y\":150}");
+    HomePieceOfFurniture light = getDevices("ceiling_light").get(0);
+    assertSame(summary, up, light.getLevel());
+    assertTrue(summary, summary.contains("It went to the level Up, the only one that has a room at that point"));
+    assertEquals(summary, 250, light.getElevation() + light.getHeight(), 0.1);
+    // A wall device beside a wall of the other level only
+    summary = run("{\"action\":\"add_device\",\"type\":\"outlet\",\"x\":750,\"y\":8}");
+    HomePieceOfFurniture outlet = getDevices("outlet").get(0);
+    assertSame(summary, up, outlet.getLevel());
+    assertNotNull(summary, outlet.getProperty("deviceHost"));
+    // On the selected level where it has a room
+    summary = run("{\"action\":\"add_device\",\"type\":\"ceiling_light\",\"x\":250,\"y\":200}");
+    assertSame(summary, ground, getDevices("ceiling_light").get(1).getLevel());
+    // Outside the building
+    summary = run("{\"action\":\"add_device\",\"type\":\"floor_drain\",\"x\":250,\"y\":900}");
+    assertTrue(summary, summary.contains("cm outside the rooms and the walls"));
+
+    // modify_device with a point: along its wall, to an other wall, or nowhere
+    String host = outlet.getProperty("deviceHost");
+    summary = run("{\"action\":\"modify_device\",\"ids\":[\"" + id(outlet) + "\"],\"x\":892,\"y\":150}");
+    assertTrue(summary, summary.contains("Modified the device"));
+    assertTrue(summary, !host.equals(outlet.getProperty("deviceHost")));
+    assertEquals(summary, 150, outlet.getY(), 0.5);
+    assertTrue(summary, outlet.getX() > 880 && outlet.getX() < 900);
+    float x = outlet.getX();
+    summary = run("{\"action\":\"modify_device\",\"ids\":[\"" + id(outlet) + "\"],\"x\":750,\"y\":150}");
+    assertTrue(summary, summary.contains("wasn't moved"));
+    assertTrue(summary, !summary.contains("Modified the device"));
+    assertEquals(summary, x, outlet.getX(), 0.01);
+    // A ceiling device under the ceiling of the point
+    summary = run("{\"action\":\"modify_device\",\"ids\":[\"" + id(light) + "\"],\"x\":700,\"y\":100}");
+    assertEquals(summary, 700, light.getX(), 0.01);
+    assertEquals(summary, 100, light.getY(), 0.01);
+    assertEquals(summary, 250, light.getElevation() + light.getHeight(), 0.1);
+    // A key that isn't read is told
+    summary = run("{\"action\":\"modify_device\",\"ids\":[\"" + id(light) + "\"],\"xx\":700}");
+    assertTrue(summary, summary.contains("ignored the key [xx]"));
+  }
+
+  /**
+   * A return grille in a ceiling, the equipment of the heating, an attic ladder and a junction box are
+   * devices, and a flex duct goes straight across an attic from the air handler (#315, 4 and 5).
+   */
+  @Test
+  public void testHeatingEquipment() {
+    Room bedroom = addBedroom();
+    String summary = run("{\"action\":\"add_device\",\"type\":\"return_grille\",\"mount\":\"ceiling\",\"x\":250,\"y\":200},"
+        + "{\"action\":\"add_device\",\"type\":\"air_handler\",\"x\":120,\"y\":120,\"height\":262,\"circuit\":\"Heat\"},"
+        + "{\"action\":\"add_device\",\"type\":\"attic_ladder\",\"x\":400,\"y\":120},"
+        + "{\"action\":\"add_device\",\"type\":\"junction_box\",\"x\":300,\"y\":300},"
+        + "{\"action\":\"add_device\",\"type\":\"furnace\",\"x\":60,\"y\":350},"
+        + "{\"action\":\"add_device\",\"type\":\"condenser\",\"x\":700,\"y\":200},"
+        + "{\"action\":\"add_device\",\"type\":\"ceiling_register\",\"x\":420,\"y\":330}");
+    assertEquals(summary, 1, getDevices("ceiling_return").size());
+    HomePieceOfFurniture grille = getDevices("ceiling_return").get(0);
+    assertEquals(summary, 250, grille.getElevation() + grille.getHeight(), 0.1);
+    assertTrue(summary, HomeItemTags.hasTag(grille, "hvac.return"));
+    HomePieceOfFurniture handler = getDevices("air_handler").get(0);
+    assertEquals(summary, 262, handler.getElevation(), 0.1);
+    assertTrue(summary, HomeItemTags.hasTag(handler, "hvac.equipment"));
+    assertEquals(summary, "Heat", handler.getProperty("symbolCircuit"));
+    assertEquals(summary, 1, getDevices("attic_ladder").size());
+    assertEquals(summary, 1, getDevices("junction_box").size());
+    assertEquals(summary, 1, getDevices("furnace").size());
+    assertEquals(summary, 1, getDevices("condenser").size());
+    // The condenser stands outdoors without a warning
+    assertTrue(summary, !summary.contains("outside the rooms"));
+    summary = run("{\"action\":\"system_schedule\",\"type\":\"devices\"}");
+    assertTrue(summary, summary.contains("ceiling_return"));
+
+    HomePieceOfFurniture register = getDevices("ceiling_register").get(0);
+    summary = run("{\"action\":\"add_run\",\"from\":\"" + id(handler) + "\",\"to\":\"" + id(register)
+        + "\",\"size\":\"6 in insulated flex\"}");
+    assertTrue(summary, summary.contains("straight across the attic"));
+    assertTrue(summary, summary.contains("hvac.supply"));
+    assertTrue(summary, !summary.contains("run_diagonal"));
+    HomePieceOfFurniture duct = getRuns().get(0);
+    assertTrue(duct.getName(), duct.getName().startsWith("Flex duct"));
+    List<double []> points = getPoints(duct);
+    // From the supply end of the air handler to the register, over the ceiling
+    assertEquals(summary, handler.getX() + handler.getWidth() / 2 - 2, points.get(0) [0], 0.2);
+    assertEquals(summary, 420, points.get(points.size() - 1) [0], 0.2);
+    for (double [] point : points.subList(0, points.size() - 1)) {
+      assertTrue(summary, point [2] >= 259);
+    }
+    summary = run("{\"action\":\"check_systems\"}");
+    assertTrue(summary, !summary.contains("run_diagonal"));
+    assertTrue(summary, !summary.contains("run_in_room"));
+    assertNotNull(bedroom);
+  }
+
+  /**
+   * A run under an upper floor stays inside it, and a drain that can't get its fall there is told (#314, 1).
+   */
+  @Test
+  public void testRunsInsideAnUpperFloor() {
+    addBedroom();
+    addUpperLevel();
+    Wall upperTop = wall(4);
+    String summary = run("{\"action\":\"add_device\",\"type\":\"cold_stub\",\"wall\":\"" + id(upperTop) + "\",\"offset\":100,\"side\":\"right\"},"
+        + "{\"action\":\"add_device\",\"type\":\"drain_stub\",\"wall\":\"" + id(upperTop) + "\",\"offset\":150,\"side\":\"right\"}");
+    HomePieceOfFurniture stub = getDevices("cold_stub").get(0);
+    HomePieceOfFurniture drain = getDevices("drain_stub").get(0);
+    assertSame(summary, this.home.getLevels().get(1), stub.getLevel());
+    summary = run("{\"action\":\"add_run\",\"from\":\"" + id(stub) + "\",\"to\":[400,405],\"via\":\"floor\"}");
+    assertTrue(summary, summary.contains("inside the floor of 12 cm"));
+    for (double [] point : getPoints(getRuns().get(0))) {
+      assertTrue(summary, point [2] >= -11);
+    }
+    // A short drain gets its fall
+    summary = run("{\"action\":\"add_run\",\"from\":\"" + id(drain) + "\",\"to\":[250,-5],\"via\":\"floor\",\"size\":\"2 in PVC\"}");
+    assertTrue(summary, !summary.contains("drain_fall"));
+    // A long one doesn't: it stays in the floor, and it is told
+    summary = run("{\"action\":\"add_run\",\"from\":\"" + id(drain) + "\",\"to\":[250,405],\"via\":\"floor\",\"size\":\"2 in PVC\"}");
+    assertTrue(summary, summary.contains("[drain_fall] the drain needs"));
+    for (HomePieceOfFurniture run : getRuns()) {
+      for (double [] point : getPoints(run)) {
+        assertTrue(run.getProperty("systemsRun"), point [2] >= -12.01);
+      }
+    }
+    summary = run("{\"action\":\"check_home\"}");
+    assertTrue(summary, !summary.contains("furniture_through_ceiling"));
+    summary = run("{\"action\":\"check_systems\"}");
+    assertTrue(summary, !summary.contains("run_below_ceiling"));
+    // A run given by its points under the ceiling below is reported, by its way and not by its box
+    run("{\"action\":\"add_run\",\"system\":\"electrical.power\",\"level\":\"Up\",\"points\":[[100,100,-40],[400,100,-40]]}");
+    summary = run("{\"action\":\"check_systems\"}");
+    assertTrue(summary, summary.contains("run_below_ceiling"));
+  }
+
+  /**
+   * A run between two levels goes up or down in a wall that stands on both, and names it (#314, 2).
+   */
+  @Test
+  public void testRunBetweenLevelsFindsARiser() {
+    addBedroom();
+    addUpperLevel();
+    String summary = run("{\"action\":\"add_device\",\"type\":\"cold_stub\",\"wall\":\"" + id(wall(4)) + "\",\"offset\":350,\"side\":\"right\"},"
+        + "{\"action\":\"add_device\",\"type\":\"main_shutoff\",\"wall\":\"" + id(wall(2)) + "\",\"offset\":100,\"side\":\"left\"}");
+    HomePieceOfFurniture stub = getDevices("cold_stub").get(0);
+    HomePieceOfFurniture shutoff = getDevices("main_shutoff").get(0);
+    assertSame(summary, this.home.getLevels().get(0), shutoff.getLevel());
+    summary = run("{\"action\":\"add_run\",\"from\":\"" + id(stub) + "\",\"to\":\"" + id(shutoff) + "\"}");
+    assertTrue(summary, summary.contains("down from the level Up to the level"));
+    assertTrue(summary, summary.contains("that stands over the wall"));
+    assertTrue(summary, !summary.contains("run_in_room"));
+    assertTrue(summary, !summary.contains("don't join"));
+    HomePieceOfFurniture pipe = getRuns().get(0);
+    assertSame(this.home.getLevels().get(0), pipe.getLevel());
+    List<double []> points = getPoints(pipe);
+    boolean riser = false;
+    for (int i = 1; i < points.size(); i++) {
+      double [] start = points.get(i - 1);
+      double [] end = points.get(i);
+      // Every part is in the line of a wall
+      boolean inWall = Math.abs(start [0] + 5) < 1.5 && Math.abs(end [0] + 5) < 1.5 || Math.abs(start [0] - 505) < 1.5 && Math.abs(end [0] - 505) < 1.5
+          || Math.abs(start [1] + 5) < 1.5 && Math.abs(end [1] + 5) < 1.5 || Math.abs(start [1] - 405) < 1.5 && Math.abs(end [1] - 405) < 1.5;
+      assertTrue(pipe.getProperty("systemsRun"), inWall);
+      riser |= Math.hypot(end [0] - start [0], end [1] - start [1]) < 3 && start [2] > 240 && end [2] < 0;
+    }
+    assertTrue(pipe.getProperty("systemsRun"), riser);
+    // A riser that is chosen
+    summary = run("{\"action\":\"add_run\",\"from\":\"" + id(stub) + "\",\"to\":\"" + id(shutoff) + "\",\"riser\":[505,200]}");
+    assertTrue(summary, summary.contains("at (505, 200)"));
+    summary = run("{\"action\":\"add_run\",\"from\":\"" + id(stub) + "\",\"to\":\"" + id(shutoff) + "\",\"riser\":[250,200]}");
+    assertTrue(summary, summary.contains("\"riser\": no wall"));
+  }
+
+  /**
+   * A run from a water heater is hot, a shower valve gets a pair, "temp" tells otherwise, and a point
+   * outside the building is told (#314, 3 and 5).
+   */
+  @Test
+  public void testHotLinesAndEndsOutside() {
+    addBedroom();
+    String summary = run("{\"action\":\"add_device\",\"type\":\"water_heater\",\"x\":60,\"y\":340},"
+        + "{\"action\":\"add_device\",\"type\":\"shower_valve\",\"wall\":\"" + id(wall(1)) + "\",\"offset\":200,\"side\":\"right\"},"
+        + "{\"action\":\"add_device\",\"type\":\"cold_stub\",\"wall\":\"" + id(wall(2)) + "\",\"offset\":200,\"side\":\"right\"}");
+    HomePieceOfFurniture heater = getDevices("water_heater").get(0);
+    HomePieceOfFurniture valve = getDevices("shower_valve").get(0);
+    HomePieceOfFurniture stub = getDevices("cold_stub").get(0);
+    summary = run("{\"action\":\"add_run\",\"from\":\"" + id(heater) + "\",\"to\":[300,405],\"system\":\"plumbing.supply\"}");
+    assertTrue(summary, summary.contains("\"Hot supply"));
+    assertTrue(summary, summary.contains("a hot line, as it leaves the water heater"));
+    summary = run("{\"action\":\"add_run\",\"from\":[300,405],\"to\":\"" + id(valve) + "\",\"system\":\"plumbing.supply\"}");
+    assertTrue(summary, summary.contains("\"Hot supply") && summary.contains("\"Cold supply"));
+    assertTrue(summary, summary.contains("a hot and a cold line"));
+    summary = run("{\"action\":\"add_run\",\"from\":\"" + id(stub) + "\",\"to\":[300,405],\"size\":\"3/4 PEX hot\"}");
+    assertTrue(summary, summary.contains("\"Hot supply 3/4 PEX\""));
+    summary = run("{\"action\":\"add_run\",\"from\":\"" + id(stub) + "\",\"to\":[300,405],\"temp\":\"pair\"}");
+    assertTrue(summary, summary.contains("\"Hot supply") && summary.contains("\"Cold supply"));
+    summary = run("{\"action\":\"system_schedule\",\"type\":\"materials\"}");
+    assertTrue(summary, summary.contains("Pipe, hot"));
+    assertTrue(summary, summary.contains("Pipe, cold"));
+    assertTrue(summary, summary.contains("Water heater"));
+    // An end in the yard
+    int runs = getRuns().size();
+    summary = run("{\"action\":\"add_run\",\"from\":\"" + id(stub) + "\",\"to\":[245,1300]}");
+    assertTrue(summary, summary.contains("[run_outside] the end [245,1300] is 890 cm outside"));
+    assertEquals(summary, runs + 1, getRuns().size());
+    summary = run("{\"action\":\"add_run\",\"from\":\"" + id(stub) + "\",\"to\":[245,1300],\"outside\":true}");
+    assertTrue(summary, !summary.contains("run_outside"));
+  }
+
+  /**
+   * Moving a panel routes again the cables that start from it, with the keepout of their circuit (#315, 7).
+   */
+  @Test
+  public void testRunsFollowAPanelThatMoves() {
+    addBedroom();
+    String summary = run("{\"action\":\"add_panel\",\"wall\":\"" + id(wall(2)) + "\",\"offset\":100,\"label\":\"Main panel\"},"
+        + "{\"action\":\"add_circuit\",\"name\":\"A\",\"panel\":\"Main panel\",\"amps\":15},"
+        + "{\"action\":\"add_device\",\"type\":\"outlet\",\"x\":200,\"y\":8,\"circuit\":\"A\"},"
+        + "{\"action\":\"add_device\",\"type\":\"outlet\",\"x\":492,\"y\":300,\"circuit\":\"A\"},"
+        + "{\"action\":\"add_device\",\"type\":\"cold_stub\",\"wall\":\"" + id(wall(1)) + "\",\"offset\":100,\"side\":\"right\"}");
+    HomePieceOfFurniture panel = getDevices("panel").get(0);
+    HomePieceOfFurniture stub = getDevices("cold_stub").get(0);
+    summary = run("{\"action\":\"route_circuit\",\"circuit\":\"A\",\"keepout\":[[100,100,400,300]]},"
+        + "{\"action\":\"add_run\",\"from\":\"" + id(stub) + "\",\"to\":[100,405]}");
+    assertTrue(summary, summary.contains("Routed the circuit \"A\": 2 cables"));
+    assertEquals(summary, 3, getRuns().size());
+    assertTrue(this.home.getProperty("assistantCircuits"), this.home.getProperty("assistantCircuits").contains("keepout"));
+    // Left where they were, the cables are reported
+    summary = run("{\"action\":\"modify_device\",\"ids\":[\"" + id(panel) + "\"],\"wall\":\"" + id(wall(3)) + "\",\"offset\":200,\"reroute\":false}");
+    assertTrue(summary, summary.contains("still end") || summary.contains("still ends"));
+    summary = run("{\"action\":\"check_systems\"}");
+    assertTrue(summary, summary.contains("[run_detached]"));
+    // Routed again
+    summary = run("{\"action\":\"modify_device\",\"ids\":[\"" + id(panel) + "\"],\"wall\":\"" + id(wall(0)) + "\",\"offset\":400}");
+    assertTrue(summary, summary.contains("were routed again with the options they had"));
+    assertTrue(summary, summary.contains("the circuit A"));
+    assertEquals(summary, 3, getRuns().size());
+    summary = run("{\"action\":\"check_systems\"}");
+    assertTrue(summary, !summary.contains("[run_detached]"));
+    boolean fromPanel = false;
+    for (HomePieceOfFurniture run : getRuns()) {
+      List<double []> points = getPoints(run);
+      fromPanel |= Math.hypot(points.get(0) [0] - 395, points.get(0) [1] + 5) < 2
+          || Math.hypot(points.get(points.size() - 1) [0] - 395, points.get(points.size() - 1) [1] + 5) < 2;
+    }
+    assertTrue(summary, fromPanel);
+    // A device with a run of add_run takes it along
+    float y = stub.getY();
+    summary = run("{\"action\":\"modify_device\",\"ids\":[\"" + id(stub) + "\"],\"offset\":250}");
+    assertTrue(summary, y != stub.getY());
+    assertTrue(summary, summary.contains("were routed again with the options they had: 1 run"));
+    summary = run("{\"action\":\"check_systems\"}");
+    assertTrue(summary, !summary.contains("[run_detached]"));
+  }
+
+  /**
+   * The runs of a device follow it when its wall moves, a device goes beside a stud, and an X-ray
+   * picture can show the framing of the walls and the runs of one circuit (#310).
+   */
+  @Test
+  public void testRunsFollowWallsAndFraming() {
+    addBedroom();
+    Wall right = wall(1);
+    String summary = run("{\"action\":\"add_device\",\"type\":\"cold_stub\",\"wall\":\"" + id(right) + "\",\"offset\":200,\"side\":\"right\"}");
+    HomePieceOfFurniture stub = getDevices("cold_stub").get(0);
+    summary = run("{\"action\":\"add_run\",\"from\":\"" + id(stub) + "\",\"to\":[100,405],\"circuit\":\"W\"}");
+    assertEquals(summary, 1, getRuns().size());
+    double startX = getPoints(getRuns().get(0)).get(0) [0];
+    // The wall moves 60 cm to the right by hand: at the next command the stub follows it, and its pipe too
+    right.setXStart(right.getXStart() + 60);
+    right.setXEnd(right.getXEnd() + 60);
+    summary = run("{\"action\":\"check_systems\"}");
+    assertTrue(summary, summary.contains("1 device followed its wall"));
+    assertTrue(summary, summary.contains("were routed again with the options they had: 1 run"));
+    assertTrue(summary, !summary.contains("[run_detached]"));
+    assertEquals(summary, 1, getRuns().size());
+    assertEquals(summary, startX + 60, getPoints(getRuns().get(0)).get(0) [0], 0.5);
+
+    // Beside a stud, counted from the start of the wall
+    summary = run("{\"action\":\"add_device\",\"type\":\"outlet\",\"wall\":\"" + id(wall(0)) + "\",\"offset\":200,\"snap\":\"studs\"}");
+    assertTrue(summary, summary.contains("beside the stud"));
+    HomePieceOfFurniture outlet = getDevices("outlet").get(0);
+    // The stud the closest to 200 cm is the 5th one, at 5 x 40.64 + 1.9 = 205.1 cm
+    double offset = Double.parseDouble(outlet.getProperty("deviceHost").split(";") [2]);
+    assertEquals(summary, 205.1 - 1.9 - 6, offset, 0.1);
+
+    // The framing of the walls, for an X-ray picture: the wall with the door has a header
+    List<HomePieceOfFurniture> framing = this.executor.getPictureFraming(40.64);
+    assertEquals(4, framing.size());
+    for (HomePieceOfFurniture frame : framing) {
+      assertEquals(250, frame.getHeight(), 0.5);
+      assertTrue(frame.getName(), frame.getWidth() > 400);
+    }
+    // The run of a circuit drawn thick, the other ones thin and gray
+    Object [] drawn = this.executor.getPictureRun(getRuns().get(0), 3.5, "W");
+    assertNotNull(drawn);
+    assertEquals(Boolean.TRUE, drawn [2]);
+    assertEquals(Boolean.FALSE, this.executor.getPictureRun(getRuns().get(0), 3.5, "Other") [2]);
+    assertNull(this.executor.getPictureRun(outlet, 3.5, null));
+  }
+
+  /**
+   * Wall space continues around a corner: a short wall beside the outlet of the next wall gets none (#310).
+   */
+  @Test
+  public void testOutletSpacingAroundCorners() {
+    run("{\"action\":\"add_rectangular_room\",\"name\":\"Den\",\"x\":0,\"y\":0,\"width\":160,\"depth\":70,"
+        + "\"thickness\":10,\"height\":250}");
+    Room den = this.home.getRooms().get(0);
+    String summary = run("{\"action\":\"auto_layout_systems\",\"room\":\"" + id(den) + "\",\"systems\":[\"electrical\"]}");
+    // An outlet in the middle of each long wall; the middle of a short wall is 35 + 75 cm from one along the walls
+    assertEquals(summary, 2, getDevices("outlet").size());
+    assertTrue(summary, summary.contains("gets no outlet: every point of it is 110 cm at most along the walls from an outlet, around the corner"));
+    for (HomePieceOfFurniture outlet : getDevices("outlet")) {
+      assertEquals(summary, 80, outlet.getX(), 1);
+    }
+    summary = run("{\"action\":\"check_systems\"}");
+    assertTrue(summary, !summary.contains("outlet_spacing"));
+    // Without one of them, its long wall is two corners away from the other one
+    run("{\"action\":\"delete\",\"ids\":[\"" + id(getDevices("outlet").get(0)) + "\"]}");
+    summary = run("{\"action\":\"check_systems\"}");
+    assertTrue(summary, summary.contains("outlet_spacing"));
+  }
+
+  /**
+   * A breaker with two poles is written "1/3", the directory of a panel prints its spaces in two
+   * columns, and a directory is entered as it reads (#315, 8).
+   */
+  @Test
+  public void testPanelDirectory() {
+    addBedroom();
+    String summary = run("{\"action\":\"add_panel\",\"wall\":\"" + id(wall(2)) + "\",\"offset\":100,\"label\":\"Main panel\",\"amps\":200,\"spaces\":40},"
+        + "{\"action\":\"add_device\",\"type\":\"outlet\",\"x\":200,\"y\":8},"
+        + "{\"action\":\"add_circuit\",\"name\":\"Range\",\"panel\":\"Main panel\",\"breaker\":\"1/3\",\"amps\":40}");
+    assertTrue(summary, summary.contains("1/3"));
+    assertTrue(this.home.getProperty("assistantCircuits"), this.home.getProperty("assistantCircuits").contains("\"poles\":2"));
+    summary = run("{\"action\":\"import_directory\",\"dry_run\":true,\"entries\":[{\"breaker\":25,\"label\":\"master bed & hall\"}]}");
+    assertTrue(summary, summary.contains("Dry run of import_directory"));
+    assertTrue(this.home.getProperty("assistantCircuits"), !this.home.getProperty("assistantCircuits").contains("master bed"));
+    summary = run("{\"action\":\"import_directory\",\"assign\":true,\"entries\":[{\"breaker\":25,\"label\":\"master bed & hall\"},"
+        + "{\"breaker\":25,\"name\":\"25b\",\"label\":\"foyer\"},{\"breaker\":\"2/4\",\"label\":\"Heat upstairs\",\"amps\":40},"
+        + "{\"breaker\":6,\"label\":\"spare\"}]}");
+    assertTrue(summary, summary.contains("4 circuits added"));
+    assertTrue(summary, summary.contains("\"Master Bedroom\""));
+    assertEquals(summary, "25", getDevices("outlet").get(0).getProperty("symbolCircuit"));
+    summary = run("{\"action\":\"system_schedule\",\"type\":\"directory\"}");
+    assertTrue(summary, summary.contains("Panel directory"));
+    assertTrue(summary, summary.contains("40 spaces, 6 used, 34 free"));
+    // Odd spaces at the left, even ones at the right
+    assertTrue(summary, summary.contains("Main panel | 1 | Range (2-pole 1/3) | 40 | 2 | Heat upstairs [2/4] (2-pole 2/4) | 40"));
+    assertTrue(summary, summary.contains("Main panel | 25 | master bed & hall [25] & foyer [25b] | 15 | 26 | - | -"));
+    assertTrue(summary, summary.contains("Main panel | 39 | - | - | 40 | - | -"));
+    assertEquals(summary, 20, summary.split("\nMain panel \\| ").length - 1);
+  }
+}

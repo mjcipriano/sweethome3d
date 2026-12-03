@@ -101,6 +101,42 @@ final class HomeVisualSweep {
         || HomeItemTags.hasTag(piece, "roof");
   }
 
+  /**
+   * Returns the wall of the level of a room that the look from <code>eye</code> to <code>point</code>
+   * passes over, between its top and the ceiling of the room, or <code>null</code>.
+   */
+  private static Wall getWallLookedOver(Home home, Room room, double [] eye, float [] point, float floor, double ceiling) {
+    for (Wall wall : home.getWalls()) {
+      if (wall.getLevel() != room.getLevel() || !HomeQuantities.isStraight(wall)) {
+        continue;
+      }
+      double height = wall.getHeight() != null ? wall.getHeight() : home.getWallHeight();
+      double top = floor + Math.max(height, wall.getHeightAtEnd() != null ? wall.getHeightAtEnd() : 0);
+      if (top >= ceiling - 2 || top < floor + 50) {
+        continue;
+      }
+      double lookX = point [0] - eye [0];
+      double lookY = point [1] - eye [1];
+      double wallX = wall.getXEnd() - wall.getXStart();
+      double wallY = wall.getYEnd() - wall.getYStart();
+      double determinant = lookX * wallY - lookY * wallX;
+      if (Math.abs(determinant) < 1E-6) {
+        continue;
+      }
+      double along = ((wall.getXStart() - eye [0]) * wallY - (wall.getYStart() - eye [1]) * wallX) / determinant;
+      double alongWall = ((wall.getXStart() - eye [0]) * lookY - (wall.getYStart() - eye [1]) * lookX) / determinant;
+      if (along <= 0.02 || along >= 0.995 || alongWall < 0 || alongWall > 1) {
+        continue;
+      }
+      double z = eye [2] + (point [2] - eye [2]) * along;
+      if (z > top + 0.5 && z < ceiling - 0.3
+          && room.containsPoint((float)(eye [0] + lookX * along), (float)(eye [1] + lookY * along), wall.getThickness() / 2 + 5)) {
+        return wall;
+      }
+    }
+    return null;
+  }
+
   private static List<int []> getGrid(int width, int height, int columns, int rows, boolean staggered) {
     List<int []> pixels = new ArrayList<int []>();
     for (int row = 0; row < rows; row++) {
@@ -887,6 +923,18 @@ final class HomeVisualSweep {
       for (HomeMCPHandler.IdentifiedItem identified : items) {
         Object item = identified.getItem();
         float [] point = identified.getPoint();
+        if (point != null && cameraKnown && (room.isCeilingVisible() || !Double.isNaN(ownCeiling))) {
+          // What is seen over a wall that stops under the ceiling of the room
+          Wall lowWall = getWallLookedOver(home, room, eyePoint, point, floor, ceiling);
+          if (lowWall != null) {
+            double top = floor + Math.max(lowWall.getHeight() != null ? lowWall.getHeight() : home.getWallHeight(),
+                lowWall.getHeightAtEnd() != null ? lowWall.getHeightAtEnd() : 0);
+            String wallId = HomeItemIds.getId(lowWall);
+            add(findings, prefix + "over" + wallId, prefix + "the top of the wall " + wallId + " shows, " + Math.max(1, Math.round(ceiling - top))
+                + " cm under the ceiling of the room: the look passes over it to what is behind (modify_wall with \"height\":"
+                + Math.round(ceiling - floor) + " raises it to the ceiling)", point, grid.size());
+          }
+        }
         if (item == null || point == null) {
           // Through a window or a door the sky shows; over the head of who stands in a room with a ceiling, it doesn't
           if (view == 4 && !Double.isNaN(ownCeiling)) {
@@ -982,7 +1030,7 @@ final class HomeVisualSweep {
       count++;
     }
     if (count == 0) {
-      text.append("\nNothing shows where it shouldn't: no sky, roof nor floor underside seen from a room with a ceiling, ")
+      text.append("\nNothing shows where it shouldn't: no sky, roof, wall top nor floor underside seen from a room with a ceiling, ")
           .append("nothing of the outside seen where no door nor window opens, no room seen through a floor or from above the home.");
     } else {
       text.append("\n").append(count).append(count == 1 ? " finding" : " findings")

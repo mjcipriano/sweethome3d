@@ -44,7 +44,7 @@ class AssistantRailingCommands {
 
   static final List<String> STYLES = Arrays.asList("square", "turned_balusters", "cable", "glass");
   private static final List<String> KEYS = Arrays.asList("action", "id", "railing", "points", "closed", "level", "height", "style",
-      "spacing", "top_rail", "bottom_rail", "color", "rail_color", "post_spacing", "post_size", "base", "stairs", "side",
+      "spacing", "top_rail", "bottom_rail", "color", "rail_color", "post_color", "post_spacing", "post_size", "base", "stairs", "side",
       "name", "rebuild");
   private static final int   MAX_POINTS = 200;
   private static final float MAX_LENGTH = 20000;
@@ -85,7 +85,7 @@ class AssistantRailingCommands {
     return "  {\"action\":\"add_railing\",\"points\":[[x,y],[x,y],...],\"height\":91,\"style\":\"square|turned_balusters|cable|glass\","
         + "\"spacing\":12,\"top_rail\":\"square|round|flat|none\",\"color\":\"#RRGGBB\"}  "
         + "(a railing along a line of points, for an overlook, a balcony, a landing or a deck: posts at each point and every "
-        + "\"post_spacing\" cm, a top rail of \"rail_color\", and balusters repeated every \"spacing\" cm at most, whatever the length, "
+        + "\"post_spacing\" cm in \"post_color\" (the \"color\" of the balusters by default), a top rail of \"rail_color\", and balusters repeated every \"spacing\" cm at most, whatever the length, "
         + "or cables, or glass panels. A point [x,y,z] gives the height z of the floor under the railing, measured from the floor of "
         + "the level: the rails then follow the pitch between two points while the balusters stay upright; \"base\" is the height "
         + "of the first point. \"stairs\":\"F3\" with \"side\":\"left|right\" follows that side of stairs made by add_stairs from their "
@@ -200,6 +200,10 @@ class AssistantRailingCommands {
     if (spec.get("rail_color") != null && railColor == null) {
       throw new IOException("\"" + spec.get("rail_color") + "\" isn't a color: give \"#RRGGBB\"");
     }
+    Integer postColor = spec.get("post_color") != null ? AssistantCommandExecutor.parseColor(spec.get("post_color").toString()) : null;
+    if (spec.get("post_color") != null && postColor == null) {
+      throw new IOException("\"" + spec.get("post_color") + "\" isn't a color: give \"#RRGGBB\"");
+    }
     int mainColor = color != null ? color.intValue()
         : "cable".equals(style) || "glass".equals(style) ? 0x3C3F43 : 0xF2F0EB;
     String topRail = spec.get("top_rail") != null ? spec.get("top_rail").toString().trim().toLowerCase(Locale.ENGLISH) : "";
@@ -217,6 +221,8 @@ class AssistantRailingCommands {
     AssistantMeshBuilder.Material material = mesh.getMaterial(mainColor);
     AssistantMeshBuilder.Material railMaterial = mesh.getMaterial(railColor != null ? railColor.intValue()
         : "square".equals(style) || "turned_balusters".equals(style) ? 0x6B4A2F : mainColor);
+    // The posts, or newels: the color of the balusters unless they get their own
+    AssistantMeshBuilder.Material postMaterial = postColor != null ? mesh.getMaterial(postColor.intValue()) : material;
     AssistantMeshBuilder.Material cableMaterial = mesh.getMaterial(0xA9ACB0);
     AssistantMeshBuilder.Material glassMaterial = mesh.getMaterial(0xBFD8E0, 0.3f);
     // The top rail: its width, its thickness, and the height of its top above the floor
@@ -257,7 +263,7 @@ class AssistantRailingCommands {
       float [] post = posts.get(i);
       float half = postSize / 2;
       mesh.addBox(post [0] - half, post [2], post [1] - half, post [0] + half, post [2] + height + (noTopRail ? 0 : 1.5f),
-          post [1] + half, material);
+          post [1] + half, postMaterial);
     }
     // Between two posts: the rails and what fills the railing
     for (int i = 0; i + 1 < posts.size(); i++) {

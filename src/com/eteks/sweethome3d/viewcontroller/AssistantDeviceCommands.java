@@ -125,12 +125,20 @@ final class AssistantDeviceCommands {
         + "\"x\" and \"y\" hangs under the ceiling of its room at that point - its own height, or the slope of the roof it follows - "
         + "and the answer tells which. \"height\" may be negative, down to -300, on the outer side of a wall, for a hose bib or an "
         + "outlet over a ground lower than the floor; \"height_from\":\"grade\" measures it from the ground. \"gfci\":\"load\" "
-        + "marks an outlet protected from the load side of a GFCI before it. Types and default heights: "
+        + "marks an outlet protected from the load side of a GFCI before it. A device given by \"x\" and \"y\" goes to the "
+        + "selected level if it has a room there, else to the only level that has one, and the answer names it; out of "
+        + "the rooms and the walls of its level it gets a warning unless \"outside\":true. \"snap\":\"studs\" puts a device of "
+        + "a wall beside the closest stud, counted every \"stud_spacing\" cm (40.64 by default) from the start of the wall. Equipment: ceiling_return (or "
+        + "return_grille with \"mount\":\"ceiling\"), air_handler, furnace, condenser, attic_ladder, junction_box, manifold. "
+        + "Types and default heights: "
         + "list_devices. It has the tags of its trade and of its system, as electrical and electrical.power, which hide_layer, "
         + "show_layer and select_layer take. add_symbol is the same command)\n"
         + "  {\"action\":\"modify_device\",\"ids\":[\"F12\"],\"offset\":150,\"height\":110,\"side\":\"right\",\"wall\":\"W4\",\"gang\":2,"
         + "\"style\":\"rocker\",\"plate\":\"brass\",\"type\":\"gfci_outlet\",\"circuit\":\"B-12\",\"status\":\"proposed\",\"load\":N}  "
-        + "(moves a device along its wall or to another one, or changes its look, its type, its circuit and what is kept about it)\n"
+        + "(moves a device along its wall or to another one, or changes its look, its type, its circuit and what is kept about it. "
+        + "\"x\" and \"y\" move it as add_device places it: on the wall beside the point, or under the ceiling there; the "
+        + "command fails if no wall is in reach. The assumed runs that end at a device that moves are routed again with the "
+        + "options they had, unless \"reroute\":false)\n"
         + "  {\"action\":\"adopt_device\",\"id\":\"F1390\",\"type\":\"switch\",\"gang\":2,\"plate\":\"brass\",\"circuit\":\"B-12\"}  "
         + "(makes a piece of the catalog or built by hand a device: it keeps its model and its place, gets its type, its tags and "
         + "its circuit, and follows the wall it stands against)\n"
@@ -140,16 +148,22 @@ final class AssistantDeviceCommands {
         + "its lever moves and the lights it controls get their power back or none, as photos show them)\n"
         + "  {\"action\":\"add_circuit\",\"name\":\"B-12\",\"panel\":\"F40\",\"breaker\":12,\"amps\":20,\"poles\":1,\"afci\":true,\"gfci\":false,"
         + "\"description\":\"Master bedroom outlets\",\"devices\":[\"F12\",\"F13\"]}  (a circuit of the home, with the breaker that feeds "
-        + "it; \"devices\" puts devices on it. modify_circuit changes it by its name, with \"rename\" for a new name; delete_circuit "
+        + "it; \"devices\" puts devices on it. \"breaker\":\"1/3\" or [1,3] is a breaker with two poles, and several circuits "
+        + "may name the same space. modify_circuit changes it by its name, with \"rename\" for a new name; delete_circuit "
         + "removes it and leaves its devices without circuit; list_circuits lists them)\n"
+        + "  {\"action\":\"import_directory\",\"panel\":\"F40\",\"entries\":[{\"breaker\":25,\"label\":\"up bath & hall & foyer\","
+        + "\"amps\":15},{\"breaker\":\"2/4\",\"label\":\"Heat upstairs\",\"amps\":40}],\"assign\":true,\"dry_run\":true}  (enters "
+        + "the directory of a panel as it reads: a circuit for each line, named by its space, with the rooms its label names; "
+        + "\"assign\" puts on it the electrical devices of those rooms that have no circuit)\n"
         + "  {\"action\":\"add_panel\",\"wall\":\"W9\",\"offset\":60,\"label\":\"Main panel\",\"amps\":200,\"spaces\":40}  (an electrical panel, "
         + "a device of type panel that circuits name with \"panel\")\n"
-        + "  {\"action\":\"system_schedule\",\"type\":\"panel|devices\",\"level\":\"<level>\"}  (panel: for each panel its breakers with "
+        + "  {\"action\":\"system_schedule\",\"type\":\"panel|directory|devices\",\"level\":\"<level>\"}  (directory: the spaces "
+        + "of each panel in two columns, odd at the left and even at the right, with the free ones, as on its door; panel: for each panel its breakers with "
         + "their circuit, amperes, poles, protection, rooms, count of devices, load in VA and part of their capacity, a circuit over "
         + "80 % being told; devices: the symbols by type, room and circuit. export_schedule writes them as CSV with the same type)\n"
         + "  {\"action\":\"auto_layout_systems\",\"room\":\"R10\",\"dry_run\":true,\"circuit\":\"B-12\",\"systems\":[\"electrical\",\"plumbing\"]}  "
         + "(places the devices of a room by the usual rules, at the heights of the types or the ones of \"heights\":\"us|ada|metric\": outlets so that no point of a wall space 61 cm wide or more is more than "
-        + "183 cm from one, raised over the counter or the vanity that stands there, and one every 122 cm over the counters of a kitchen; "
+        + "183 cm from one along the walls, around a corner too, raised over the counter or the vanity that stands there, and one every 122 cm over the counters of a kitchen; "
         + "in a bathroom, one by each basin and none along the walls; in a wet room one GFCI outlet, the others marked as protected "
         + "from its load side; a 240 V outlet behind an electric dryer or a range; a switch at the latch side of each door, "
         + "three-way when the room has two doors or more, none if the room has switches; a ceiling light, or a grid of recessed "
@@ -164,7 +178,9 @@ final class AssistantDeviceCommands {
         + "detector, a device on a circuit that isn't defined, a circuit whose known loads - the ones given with \"load\", its lights "
         + "and its fixed devices - are over 80 % of its breaker, with what the figure is made of (receptacles at a nominal 180 VA "
         + "are an info, circuit_load_nominal, not an overload), and the runs that cross a door or a window (run_through_opening), "
-        + "show in a room out of the walls (run_in_room) or follow no wall (run_diagonal))\n"
+        + "show in a room out of the walls (run_in_room), follow no wall (run_diagonal, not for ducts and cables over the "
+        + "ceiling of the top level nor drains under the lowest floor), hang under the ceiling of the level below "
+        + "(run_below_ceiling) or no longer end at their device, which moved (run_detached))\n"
         + "  {\"action\":\"set_plan_preset\",\"preset\":\"architectural|electrical|plumbing|hvac|everything|none\",\"legend\":true}  "
         + "(what the plan shows of the building systems: no device, the devices of one trade over faded furniture, or all of them; "
         + "\"legend\" draws the legend of the devices shown at the right of the plan; \"lock\":true keeps the devices and "
@@ -179,14 +195,27 @@ final class AssistantDeviceCommands {
         + "ceiling, is joined straight from the closest wall. \"keepout\":[\"Garage\",[x1,y1,x2,y2]] lists the rooms and the "
         + "boxes it stays out of, and pipes avoid the walls of a garage; \"strategy\":\"direct\" goes straight across along x "
         + "then y as before. The answer tells a door or a window it crosses and a part that shows in a room. A drain falls by \"slope\" "
-        + "(0.0208, 1/4 in per foot) and ends under its second end; from a supply_stub the hot and the cold run as a pair; "
+        + "(0.0208, 1/4 in per foot) and ends under its second end. \"temp\":\"hot|cold|pair\" chooses the line of a supply: "
+        + "without it a run from or to a water_heater is hot, one from or to a supply_stub, a shower_valve, a washer_box or a "
+        + "sink is a pair, any other is cold. Under an upper floor \"via\":\"floor\" stays inside the floor, over the ceiling "
+        + "below, and a drain that can't get its fall there is laid flatter and told (drain_fall). Between two levels the run "
+        + "goes up or down in a wall that stands on both, the one that makes it the shortest, named in the answer; "
+        + "\"riser\":[x,y] or \"riser\":\"W#\" chooses it, and \"from_level\" and \"to_level\" give the level of an end that is "
+        + "a point. A duct over the ceiling of the top level goes straight across the attic, and \"flex\" in its size draws "
+        + "insulated flex. An end out of the rooms and the walls of its level is told unless \"outside\":true; "
         + "\"via\":\"vent\" goes straight up through the roof. \"points\":[[x,y,height],...] draws a run that was seen, as built. "
         + "Colors follow the trades: 14 AWG cable white, 12 AWG yellow, hot red, cold blue, PVC white, gas yellow, ducts "
         + "galvanized. route_circuit with \"circuit\" joins the devices of a circuit by assumed cables from its panel, the same "
         + "way, with \"keepout\" and \"strategy\", and up in a wall to the devices of the level above. "
-        + "The plan draws the runs as lines, get_3d_image with \"xray_walls\":true shows them through the walls, and "
+        + "The plan draws the runs as lines, the get_3d_image tool with \"xray_walls\":true (or set_plan_preset with "
+        + "\"xray_walls\":true for every picture) shows them through the walls, and "
         + "system_schedule with \"type\":\"materials\" sums their lengths)\n"
-        + "  {\"action\":\"list_devices\"}  (the types of devices with their system, where each one is fixed and its default height)\n";
+        + "  {\"action\":\"list_devices\"}  (the types of devices with their system, where each one is fixed and its default height)\n"
+        + "  {\"action\":\"add_bath_accessory\",\"type\":\"towel_ring|towel_bar|robe_hook\",\"wall\":\"W3\",\"offset\":120,"
+        + "\"side\":\"left|right\",\"height\":122,\"towel\":\"#7FA6C9\",\"color\":\"#RRGGBB\",\"finish\":\"chrome\",\"length\":61}  "
+        + "(a towel ring, a towel bar of \"length\" cm or a robe hook on a wall, its mounting plate at \"height\"; with \"x\" and \"y\" "
+        + "in place of \"wall\" it joins the wall beside that point. Chrome unless a \"color\" or an other \"finish\" is given; "
+        + "\"towel\":true or a color hangs a towel on a ring or a bar. It is a piece of furniture, not a device)\n";
   }
 
   /**
@@ -210,6 +239,10 @@ final class AssistantDeviceCommands {
         changeCircuit(action, command, tally, notes);
       } else if ("list_circuits".equals(action)) {
         notes.add(describeCircuits());
+      } else if ("import_directory".equals(action)) {
+        importDirectory(command, tally, notes);
+      } else if ("add_bath_accessory".equals(action) || "add_accessory".equals(action)) {
+        addAccessory(command, tally, notes);
       } else if ("auto_layout_systems".equals(action)) {
         layoutRoom(command, tally, notes);
       } else if ("check_systems".equals(action)) {
@@ -792,6 +825,22 @@ final class AssistantDeviceCommands {
   private AssistantSymbols.Type getType(AssistantCommand command, String defaultType) throws IOException {
     String name = command.getString("type") != null ? command.getString("type") : defaultType;
     AssistantSymbols.Type type = AssistantSymbols.getType(name);
+    if (type != null && command.getString("mount") != null) {
+      // A return grille in a ceiling
+      String mount = command.getString("mount").trim().toLowerCase(Locale.ENGLISH);
+      AssistantSymbols.Type mounted = mount.equals("ceiling") && type.name.equals("return_grille") ? AssistantSymbols.getType("ceiling_return")
+          : mount.equals("ceiling") && type.name.matches("register|wall_register") ? AssistantSymbols.getType("ceiling_register")
+          : mount.equals("wall") && type.name.equals("ceiling_return") ? AssistantSymbols.getType("return_grille")
+          : mount.equals("wall") && type.name.matches("register|ceiling_register") ? AssistantSymbols.getType("wall_register")
+          : mount.equals("floor") && type.name.matches("wall_register|ceiling_register") ? AssistantSymbols.getType("register")
+          : type;
+      if (!mount.matches("wall|ceiling|floor")
+          || mounted.mount != (mount.equals("wall") ? AssistantSymbols.WALL : mount.equals("ceiling") ? AssistantSymbols.CEILING : AssistantSymbols.FLOOR)) {
+        throw new IOException("\"mount\" is wall, ceiling or floor, for a return grille (wall or ceiling) and a register: a "
+            + type.name + " is fixed " + describeMount(type));
+      }
+      type = mounted;
+    }
     if (type == null) {
       throw new IOException((name == null ? "\"type\" is required" : "unknown type \"" + name + "\"") + "; types: "
           + AssistantSymbols.describeTypes());
@@ -1018,7 +1067,83 @@ final class AssistantDeviceCommands {
     }
   }
 
+  private static final List<String> ADD_DEVICE_KEYS = Arrays.asList("action", "type", "wall", "offset", "from", "side", "height",
+      "elevation", "height_from", "gang", "style", "plate", "circuit", "controls", "status", "source", "load", "watts", "gfci",
+      "label", "beside", "distance", "x", "y", "free", "angle", "level", "notes", "amps", "spaces", "mount", "outside", "snap",
+      "stud_spacing");
+  private static final List<String> MODIFY_DEVICE_KEYS = Arrays.asList("action", "id", "ids", "target", "where", "names", "type",
+      "wall", "offset", "from", "side", "height", "elevation", "height_from", "gang", "style", "plate", "circuit", "controls",
+      "status", "source", "load", "watts", "gfci", "label", "beside", "distance", "x", "y", "free", "level", "notes", "amps",
+      "spaces", "mount", "reroute", "outside");
+
+  /**
+   * Returns the level of a device given by a point: the one a command names, the selected one if a
+   * room of it is at that point, or the only level that has a room there.
+   * @param reason gets what to tell about the choice
+   */
+  private Level getPointLevel(AssistantCommand command, double x, double y, List<String> notes, String [] reason) throws IOException {
+    Level level = this.executor.getShapeCommands().getLevel(command, command.getAction(), notes);
+    if (command.getString("level") != null || Double.isNaN(x) || Double.isNaN(y)) {
+      return level;
+    }
+    List<Level> levels = new ArrayList<Level>();
+    for (Room room : this.home.getRooms()) {
+      if (room.getPointCount() >= 3 && !HomeCeilingGaps.isCeilingOnly(room) && room.containsPoint((float)x, (float)y, 0)
+          && !levels.contains(room.getLevel())) {
+        levels.add(room.getLevel());
+      }
+    }
+    if (levels.contains(level)) {
+      levels.remove(level);
+      if (!levels.isEmpty() && levels.get(0) != null) {
+        reason [0] = ". A room of the level " + levels.get(0).getName() + " is at that point too: \"level\":\""
+            + levels.get(0).getName() + "\" puts it there";
+      }
+      return level;
+    } else if (levels.size() == 1 && levels.get(0) != null) {
+      reason [0] = ". It went to the level " + levels.get(0).getName() + ", the only one that has a room at that point"
+          + (level != null ? " (the selected level is " + level.getName() + ")" : "") + ": \"level\" puts it on an other one";
+      return levels.get(0);
+    }
+    return level;
+  }
+
+  /**
+   * Returns the distance from a point to the rooms and the walls of a level, 0 if it is in one of them
+   * or if the level has no room.
+   */
+  double getDistanceOutside(Level level, double x, double y) {
+    double distance = Double.MAX_VALUE;
+    for (Room room : this.home.getRooms()) {
+      if (room.getLevel() == level && room.getPointCount() >= 3) {
+        if (room.containsPoint((float)x, (float)y, 0)) {
+          return 0;
+        }
+        float [][] points = room.getPoints();
+        for (int i = 0; i < points.length; i++) {
+          float [] next = points [(i + 1) % points.length];
+          distance = Math.min(distance, java.awt.geom.Line2D.ptSegDist(points [i][0], points [i][1], next [0], next [1], x, y));
+        }
+      }
+    }
+    if (distance == Double.MAX_VALUE) {
+      return 0;
+    }
+    for (Wall wall : this.home.getWalls()) {
+      if (wall.getLevel() == level) {
+        double wallDistance = java.awt.geom.Line2D.ptSegDist(wall.getXStart(), wall.getYStart(), wall.getXEnd(), wall.getYEnd(), x, y)
+            - wall.getThickness() / 2;
+        if (wallDistance <= 1) {
+          return 0;
+        }
+        distance = Math.min(distance, wallDistance);
+      }
+    }
+    return distance;
+  }
+
   private void addDevice(AssistantCommand command, String defaultType, int [] tally, List<String> notes) throws IOException {
+    this.executor.warnUnknownKeys(command, ADD_DEVICE_KEYS);
     AssistantSymbols.Type type = getType(command, defaultType);
     AssistantDevices.Options options = getOptions(command, type, null);
     double x = command.getDouble("x", Double.NaN);
@@ -1033,11 +1158,29 @@ final class AssistantDeviceCommands {
     // A device of a wall given by a point joins the wall beside that point
     Wall nearWall = null;
     String nearReason = "";
+    String [] levelReason = {""};
     boolean free = command.getBoolean("free", false);
     if (command.getString("wall") == null && command.getString("beside") == null && type.mount == AssistantSymbols.WALL && !free
         && !Double.isNaN(x) && !Double.isNaN(y) && AssistantCommandExecutor.coordinateSane(x) && AssistantCommandExecutor.coordinateSane(y)) {
-      Level pointLevel = this.executor.getShapeCommands().getLevel(command, command.getAction(), notes);
+      Level pointLevel = getPointLevel(command, x, y, notes, levelReason);
       Object [] near = getWallNear(pointLevel, x, y);
+      if (near == null && command.getString("level") == null) {
+        // The only other level that has a wall there
+        Level found = null;
+        int count = 0;
+        for (Level other : this.home.getLevels()) {
+          if (other != pointLevel && other.isViewable() && getWallNear(other, x, y) != null) {
+            found = other;
+            count++;
+          }
+        }
+        if (count == 1) {
+          levelReason [0] = ". It went to the level " + found.getName() + ", the only one that has a wall at that point"
+              + (pointLevel != null ? " (the selected level is " + pointLevel.getName() + ")" : "") + ": \"level\" puts it on an other one";
+          pointLevel = found;
+          near = getWallNear(pointLevel, x, y);
+        }
+      }
       if (near != null) {
         nearWall = (Wall)near [0];
         nearReason = ", the wall the closest to (" + format(x) + ", " + format(y) + ")";
@@ -1090,6 +1233,29 @@ final class AssistantDeviceCommands {
           }
         }
       }
+      if (command.getString("snap") != null) {
+        // Beside a stud: a box is nailed to the side of one, and studs are counted from the start of the wall
+        String snap = command.getString("snap").trim().toLowerCase(Locale.ENGLISH);
+        if (!snap.matches("studs?|stud_bays?")) {
+          throw new IOException("\"snap\" is \"studs\": the device goes beside the closest stud, counted every \"stud_spacing\" cm "
+              + "(40.64, 16 in, by default) from the start of the wall");
+        }
+        double spacing = command.getDouble("stud_spacing", STUD_SPACING);
+        if (!(spacing >= 20 && spacing <= 122)) {
+          throw new IOException("\"stud_spacing\" goes from 20 to 122 cm: 40.64 for 16 in, 61 for 24 in");
+        }
+        double stud = Math.rint((offset - STUD_WIDTH / 2) / spacing) * spacing + STUD_WIDTH / 2;
+        double beside = STUD_WIDTH / 2 + Math.min(type.width, 12) / 2;
+        double snapped = offset >= stud ? stud + beside : stud - beside;
+        if (snapped < 0 || snapped > length) {
+          snapped = offset >= stud ? stud - beside : stud + beside;
+        }
+        if (snapped >= 0 && snapped <= length) {
+          offset = snapped;
+          offsetReason += ", beside the stud " + format(Math.max(0, stud)) + " cm from the start of the wall (studs counted every "
+              + format(spacing) + " cm from there: where they would be, not where they are)";
+        }
+      }
       String side = command.getString("side");
       boolean left;
       String sideReason = "";
@@ -1134,9 +1300,15 @@ final class AssistantDeviceCommands {
           || Double.isNaN(x) || Double.isNaN(y)) {
         throw new IOException("give \"wall\":\"W#\" and \"offset\", or \"x\" and \"y\"");
       }
-      Level level = this.executor.getShapeCommands().getLevel(command, command.getAction(), notes);
+      Level level = getPointLevel(command, x, y, notes, levelReason);
       height = getHeight(command, level, new double [] {x, y}, heightReason);
       checkHeight(height, type, null, 0, false);
+      double outside = getDistanceOutside(level, x, y);
+      if (outside > WALL_REACH && !command.getBoolean("outside", false) && !"condenser".equals(type.name)) {
+        levelReason [0] += ". Warning: (" + format(x) + ", " + format(y) + ") is " + format(Math.round(outside))
+            + " cm outside the rooms and the walls of " + (level != null ? "the level " + level.getName() : "the home")
+            + ": check the point (the pixels of a picture aren't centimeters), or give \"outside\":true if it is meant";
+      }
       String [] ceilingSource = {null};
       double ceiling = getCeilingHeightAt(level, x, y, ceilingSource);
       piece = createDevice(type, options, level, x, y, Math.toRadians(command.getDouble("angle", 0)), height,
@@ -1161,7 +1333,7 @@ final class AssistantDeviceCommands {
             ? ", circuit \"" + piece.getProperty(AssistantScheduleCommands.SYMBOL_CIRCUIT_PROPERTY) + "\"" : "")
         + (AssistantDevices.hasPlate(type) && (command.has("plate") || command.has("gang") || command.has("style"))
             ? ": " + describeKind(type, piece) : "")
-        + controls + describeUnknownCircuit(piece));
+        + controls + describeUnknownCircuit(piece) + levelReason [0]);
   }
 
   /**
@@ -1209,10 +1381,13 @@ final class AssistantDeviceCommands {
     if (pieces.isEmpty()) {
       throw new IOException("give the devices with \"id\" or \"ids\"");
     }
-    boolean moved = command.has("offset") || command.has("side") || command.has("wall") || command.has("beside");
-    if (moved && pieces.size() > 1) {
-      throw new IOException("\"wall\", \"offset\", \"side\" and \"beside\" move one device, not " + pieces.size());
+    this.executor.warnUnknownKeys(command, MODIFY_DEVICE_KEYS);
+    boolean movedOnWall = command.has("offset") || command.has("side") || command.has("wall") || command.has("beside");
+    final boolean pointGiven = command.has("x") || command.has("y");
+    if ((movedOnWall || pointGiven) && pieces.size() > 1) {
+      throw new IOException("\"wall\", \"offset\", \"side\", \"beside\", \"x\" and \"y\" move one device, not " + pieces.size());
     }
+    List<String> rerouted = new ArrayList<String>();
     getStatus(command);
     List<String> done = new ArrayList<String>();
     for (final HomePieceOfFurniture piece : pieces) {
@@ -1232,6 +1407,45 @@ final class AssistantDeviceCommands {
       double offset = host != null && wall != null ? Double.parseDouble(host [2]) : Double.NaN;
       boolean left = host == null || "left".equals(host [1]);
       String place = "";
+      boolean moved = movedOnWall;
+      double [] newPoint = null;
+      Level newLevel = command.getString("level") != null
+          ? this.executor.getShapeCommands().getLevel(command, command.getAction(), notes) : piece.getLevel();
+      double newCeiling = Double.NaN;
+      if (pointGiven) {
+        double x = command.getDouble("x", piece.getX());
+        double y = command.getDouble("y", piece.getY());
+        if (!AssistantCommandExecutor.coordinateSane(x) || !AssistantCommandExecutor.coordinateSane(y)) {
+          throw new IOException("\"x\" or \"y\" is out of range");
+        }
+        if (type.mount == AssistantSymbols.WALL && !command.getBoolean("free", false) && !movedOnWall) {
+          // As add_device does: on the wall beside the point, at the side of the point
+          Object [] near = getWallNear(newLevel, x, y);
+          if (near == null) {
+            throw new IOException("no straight wall has a face at less than " + format(WALL_REACH) + " cm from (" + format(x)
+                + ", " + format(y) + ")" + (newLevel != null ? " on the level " + newLevel.getName() : "") + ": " + describe(piece)
+                + " wasn't moved. Give \"wall\" with \"offset\", a point closer to its wall, or \"free\":true to leave it on no wall");
+          }
+          wall = (Wall)near [0];
+          offset = ((Double)near [1]).doubleValue();
+          if (Math.abs(((Double)near [2]).doubleValue()) > 0.5) {
+            left = ((Double)near [2]).doubleValue() > 0;
+          }
+          moved = true;
+        } else if (!movedOnWall) {
+          newPoint = new double [] {x, y};
+          if (type.mount == AssistantSymbols.CEILING && Double.isNaN(height)) {
+            String [] ceilingSource = {null};
+            newCeiling = getCeilingHeightAt(newLevel, x, y, ceilingSource);
+            heightReason [0] = ", its top " + format(newCeiling) + " cm above the floor, " + ceilingSource [0];
+          }
+          place = ", at (" + format(x) + ", " + format(y) + ")"
+              + (type.mount == AssistantSymbols.WALL ? ", on no wall: it follows none" : "");
+        }
+      } else if (command.getString("level") != null && newLevel != piece.getLevel() && !movedOnWall) {
+        newPoint = new double [] {piece.getX(), piece.getY()};
+        place = ", on the level " + (newLevel != null ? newLevel.getName() : "");
+      }
       if (moved) {
         if (command.getString("wall") != null) {
           Wall newWall = getWall(command.getString("wall"));
@@ -1280,12 +1494,17 @@ final class AssistantDeviceCommands {
       final double newOffset = offset;
       final boolean newLeft = left;
       final boolean move = moved;
+      final double [] movedPoint = newPoint;
+      final Level movedLevel = newLevel;
+      final double movedCeiling = newCeiling;
+      final float [] oldPlace = {piece.getX(), piece.getY(), piece.getElevation()};
+      final Level oldLevel = piece.getLevel();
       final IOException [] failure = {null};
       change(piece, new Runnable() {
           public void run() {
             try {
               double center = piece.getElevation() + piece.getHeight() / 2;
-              double top = piece.getElevation() + piece.getHeight();
+              double top = !Double.isNaN(movedCeiling) ? movedCeiling : piece.getElevation() + piece.getHeight();
               if (model != null) {
                 AssistantGeneratedModel generatedModel = (AssistantGeneratedModel)model [0];
                 piece.setModel(generatedModel.getModel());
@@ -1329,6 +1548,15 @@ final class AssistantDeviceCommands {
                   piece.setLevel(newWall.getLevel());
                 }
                 piece.setProperty(HOST_PROPERTY, formatHost(newWall, newLeft, newOffset));
+              } else if (movedPoint != null) {
+                piece.setX((float)movedPoint [0]);
+                piece.setY((float)movedPoint [1]);
+                if (piece.getLevel() != movedLevel) {
+                  piece.setLevel(movedLevel);
+                }
+                if (type.mount == AssistantSymbols.WALL) {
+                  piece.setProperty(HOST_PROPERTY, null);
+                }
               }
               if (command.has("circuit")) {
                 piece.setProperty(AssistantScheduleCommands.SYMBOL_CIRCUIT_PROPERTY, command.getString("circuit") != null
@@ -1349,12 +1577,22 @@ final class AssistantDeviceCommands {
       }
       tally [4]++;
       done.add(describe(piece) + " (" + describeKind(type, piece) + place
-          + (Double.isNaN(height) ? "" : ", " + describeHeight(type, piece) + heightReason [0]) + ")" + describeUnknownCircuit(piece));
+          + (Double.isNaN(height) ? heightReason [0] : ", " + describeHeight(type, piece) + heightReason [0]) + ")"
+          + describeUnknownCircuit(piece));
+      if (Math.abs(piece.getX() - oldPlace [0]) + Math.abs(piece.getY() - oldPlace [1]) + Math.abs(piece.getElevation() - oldPlace [2]) > 0.5
+          || piece.getLevel() != oldLevel) {
+        // The runs that end at it
+        String runs = rerouteRuns(piece, command.getBoolean("reroute", true), tally, notes);
+        if (runs != null) {
+          rerouted.add(runs);
+        }
+      }
     }
     if (command.has("controls")) {
       done.add(setControls(pieces, command.getStringList("controls"), true, notes));
     }
-    notes.add("Modified the " + (done.size() == 1 ? "device " : "devices ") + join(done, ", "));
+    notes.add("Modified the " + (done.size() == 1 ? "device " : "devices ") + join(done, ", ")
+        + (rerouted.isEmpty() ? "" : ". " + join(rerouted, ". ")));
   }
 
   private static String describeMount(AssistantSymbols.Type type) {
@@ -1773,11 +2011,19 @@ final class AssistantDeviceCommands {
     if (command.has("breaker")) {
       Object breaker = command.getParameters().get("breaker");
       List<Object> breakers = new ArrayList<Object>();
+      if (breaker instanceof String && ((String)breaker).trim().matches("\\d+(\\s*[/,&+-]\\s*\\d+)?")) {
+        // "1/3": the two spaces of a breaker with two poles, as a directory writes them
+        List<Object> numbers = new ArrayList<Object>();
+        for (String number : ((String)breaker).trim().split("\\s*[/,&+-]\\s*")) {
+          numbers.add(Integer.valueOf(number));
+        }
+        breaker = numbers;
+      }
       for (Object value : breaker instanceof List ? (List<?>)breaker : Collections.singletonList(breaker)) {
         if (!(value instanceof Number) || ((Number)value).doubleValue() < 1 || ((Number)value).doubleValue() > 200
             || ((Number)value).doubleValue() != Math.rint(((Number)value).doubleValue())) {
           throw new IOException("\"breaker\" is the number of the space of the breaker in its panel, or two numbers for a "
-              + "breaker with two poles, as [14,16]");
+              + "breaker with two poles, as [14,16] or \"14/16\"");
         }
         breakers.add(Integer.valueOf(((Number)value).intValue()));
       }
@@ -2122,6 +2368,290 @@ final class AssistantDeviceCommands {
     return table;
   }
 
+  /**
+   * Returns the directory of the panels as it is written on their door: the odd spaces at the left,
+   * the even ones at the right, with the spaces that are free.
+   */
+  AssistantScheduleCommands.Table createDirectory(List<Level> levels) {
+    AssistantScheduleCommands.Table table = new AssistantScheduleCommands.Table("Panel directory",
+        "Panel", "Space", "Circuit", "Amps", "Space", "Circuit", "Amps");
+    List<Map<String, Object>> circuits = getCircuits();
+    List<HomePieceOfFurniture> panels = new ArrayList<HomePieceOfFurniture>();
+    for (HomePieceOfFurniture device : getDevices()) {
+      if ("panel".equals(getType(device).name) && (levels == null || levels.contains(device.getLevel()))) {
+        panels.add(device);
+      }
+    }
+    if (panels.isEmpty()) {
+      panels.add(null);
+    }
+    for (HomePieceOfFurniture panel : panels) {
+      Map<Integer, List<Map<String, Object>>> spaces = new TreeMap<Integer, List<Map<String, Object>>>();
+      int count = 0;
+      List<String> unnumbered = new ArrayList<String>();
+      for (Map<String, Object> circuit : circuits) {
+        HomePieceOfFurniture circuitPanel = circuit.get("panel") != null ? findPieceById(String.valueOf(circuit.get("panel"))) : null;
+        if (circuitPanel != panel && !(panels.size() == 1 && circuitPanel == null)) {
+          continue;
+        }
+        if (!(circuit.get("breaker") instanceof List) || ((List<?>)circuit.get("breaker")).isEmpty()) {
+          unnumbered.add(String.valueOf(circuit.get("name")));
+          continue;
+        }
+        for (Object space : (List<?>)circuit.get("breaker")) {
+          Integer number = Integer.valueOf(((Number)space).intValue());
+          if (spaces.get(number) == null) {
+            spaces.put(number, new ArrayList<Map<String, Object>>());
+          }
+          spaces.get(number).add(circuit);
+          count = Math.max(count, number.intValue());
+        }
+      }
+      try {
+        count = Math.max(count, panel != null && panel.getProperty(PANEL_SPACES_PROPERTY) != null
+            ? (int)Double.parseDouble(panel.getProperty(PANEL_SPACES_PROPERTY)) : 0);
+      } catch (NumberFormatException ex) {
+        // The spaces that are used
+      }
+      count = Math.min(200, count + count % 2);
+      int used = 0;
+      for (int space = 1; space <= count; space += 2) {
+        String [] row = new String [7];
+        row [0] = panel != null ? panel.getName() : "-";
+        for (int side = 0; side < 2; side++) {
+          List<Map<String, Object>> spaceCircuits = spaces.get(Integer.valueOf(space + side));
+          row [1 + side * 3] = String.valueOf(space + side);
+          if (spaceCircuits == null) {
+            row [2 + side * 3] = "-";
+            row [3 + side * 3] = "-";
+          } else {
+            used++;
+            StringBuilder label = new StringBuilder();
+            for (Map<String, Object> circuit : spaceCircuits) {
+              String description = circuit.get("description") != null ? String.valueOf(circuit.get("description")) : null;
+              label.append(label.length() > 0 ? " & " : "").append(description != null ? description : String.valueOf(circuit.get("name")));
+              if (description != null && !description.equalsIgnoreCase(String.valueOf(circuit.get("name")))) {
+                label.append(" [").append(circuit.get("name")).append(']');
+              }
+              List<?> breakers = (List<?>)circuit.get("breaker");
+              if (breakers.size() > 1) {
+                // The two handles of a breaker with two poles, tied
+                label.append(" (2-pole ").append(((Number)breakers.get(0)).intValue()).append('/')
+                    .append(((Number)breakers.get(1)).intValue()).append(')');
+              }
+            }
+            row [2 + side * 3] = label.toString();
+            row [3 + side * 3] = format(getNumber(spaceCircuits.get(0), "amps", 15));
+          }
+        }
+        table.rows.add(row);
+      }
+      table.remarks.add((panel != null ? "Panel " + describe(panel) : "Circuits without panel") + ": " + count + " spaces, " + used
+          + " used, " + (count - used) + " free (-)"
+          + (unnumbered.isEmpty() ? "" : "; without breaker number: " + join(unnumbered, ", ")));
+    }
+    table.remarks.add("Odd spaces at the left and even ones at the right, as on the door of a panel. Several circuits may name the "
+        + "same space, as \"up bath & hall & foyer\"; import_directory enters a directory as it reads");
+    return table;
+  }
+
+  private static final String [][] ROOM_WORDS = {{"bath", "bathroom"}, {"ba", "bathroom"}, {"br", "bedroom"}, {"bed", "bedroom"},
+      {"bdrm", "bedroom"}, {"kit", "kitchen"}, {"lr", "living"}, {"liv", "living"}, {"dr", "dining"}, {"din", "dining"},
+      {"gar", "garage"}, {"fam", "family"}, {"mbr", "master bedroom"}, {"mstr", "master"}, {"ldry", "laundry"}, {"lndry", "laundry"},
+      {"util", "utility"}, {"bsmt", "basement"}, {"ofc", "office"}, {"clos", "closet"}};
+
+  /**
+   * Returns the rooms a label of a panel directory names, as "up bath &amp; hall &amp; foyer".
+   */
+  private List<Room> getLabelRooms(String label) {
+    List<Room> rooms = new ArrayList<Room>();
+    String text = label.toLowerCase(Locale.ENGLISH);
+    // "up" and "down" at the start tell the level of what follows
+    double lowest = Double.MAX_VALUE;
+    double highest = -Double.MAX_VALUE;
+    for (Room room : this.home.getRooms()) {
+      double elevation = HomeDefects.getElevation(room.getLevel());
+      lowest = Math.min(lowest, elevation);
+      highest = Math.max(highest, elevation);
+    }
+    int floor = 0;
+    for (String part : text.split("\\s*(&|,|/|;|\\+|\\band\\b)\\s*")) {
+      String words = part.trim();
+      if (words.matches("(up|upper|upstairs|2nd|second)\\b.*")) {
+        floor = 1;
+        words = words.replaceFirst("^(upstairs|upper|up|2nd floor|2nd|second floor|second)\\s*", "");
+      } else if (words.matches("(down|dn|lower|downstairs|1st|first|main)\\b.*")) {
+        floor = -1;
+        words = words.replaceFirst("^(downstairs|down|dn|lower|1st floor|1st|first floor|first|main floor|main)\\s*", "");
+      }
+      words = words.replaceAll("\\b(outlets?|recepts?|receptacles?|lights?|lts|ltg|lighting|plugs?|room|rm|circuit|gfci|gfi)\\b", " ").trim();
+      if (words.length() == 0) {
+        continue;
+      }
+      for (String [] abbreviation : ROOM_WORDS) {
+        words = words.replaceAll("\\b" + abbreviation [0] + "\\b\\.?", abbreviation [1]);
+      }
+      for (Room room : this.home.getRooms()) {
+        if (room.getName() == null || rooms.contains(room) || room.getPointCount() < 3 || HomeCeilingGaps.isCeilingOnly(room)) {
+          continue;
+        }
+        double elevation = HomeDefects.getElevation(room.getLevel());
+        if (highest > lowest + 1 && (floor > 0 && elevation < lowest + 1 || floor < 0 && elevation > lowest + 1)) {
+          continue;
+        }
+        String name = room.getName().toLowerCase(Locale.ENGLISH);
+        boolean match = true;
+        for (String word : words.split("\\s+")) {
+          match &= name.contains(word);
+        }
+        if (match) {
+          rooms.add(room);
+        }
+      }
+    }
+    return rooms;
+  }
+
+  /**
+   * Enters the directory of a panel as it reads: a circuit for each line, with the rooms its label names.
+   */
+  private void importDirectory(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
+    Object value = command.getParameters().get("entries") != null ? command.getParameters().get("entries")
+        : command.getParameters().get("directory");
+    if (!(value instanceof List) || ((List<?>)value).isEmpty()) {
+      throw new IOException("give \"entries\":[{\"breaker\":25,\"label\":\"up bath & hall & foyer\",\"amps\":15}], a line of the "
+          + "directory each; \"breaker\":\"1/3\" is a breaker with two poles");
+    }
+    HomePieceOfFurniture panel = null;
+    if (command.getString("panel") != null) {
+      panel = findPanel(command.getString("panel"));
+      if (panel == null) {
+        throw new IOException("no panel has the id or the name \"" + command.getString("panel") + "\": add_panel adds one");
+      }
+    } else {
+      for (HomePieceOfFurniture device : getDevices()) {
+        if ("panel".equals(getType(device).name)) {
+          if (panel != null) {
+            throw new IOException("the home has several panels: give \"panel\"");
+          }
+          panel = device;
+        }
+      }
+    }
+    boolean dryRun = command.getBoolean("dry_run", false);
+    boolean assign = command.getBoolean("assign", false);
+    List<Map<String, Object>> circuits = getCircuits();
+    List<String> lines = new ArrayList<String>();
+    List<Object []> assignments = new ArrayList<Object []>();
+    int added = 0;
+    int changed = 0;
+    for (Object item : (List<?>)value) {
+      if (!(item instanceof Map)) {
+        throw new IOException("an entry of the directory is an object, as {\"breaker\":25,\"label\":\"up bath & hall & foyer\"}");
+      }
+      Map<?, ?> entry = (Map<?, ?>)item;
+      Object breaker = entry.get("breaker") != null ? entry.get("breaker") : entry.get("space");
+      List<Object> numbers = new ArrayList<Object>();
+      if (breaker instanceof Number) {
+        numbers.add(Integer.valueOf(((Number)breaker).intValue()));
+      } else if (breaker instanceof List) {
+        for (Object number : (List<?>)breaker) {
+          if (number instanceof Number) {
+            numbers.add(Integer.valueOf(((Number)number).intValue()));
+          }
+        }
+      } else if (breaker instanceof String && ((String)breaker).trim().matches("\\d+(\\s*[/,&+-]\\s*\\d+)?")) {
+        for (String number : ((String)breaker).trim().split("\\s*[/,&+-]\\s*")) {
+          numbers.add(Integer.valueOf(number));
+        }
+      }
+      if (numbers.isEmpty() || numbers.size() > 2) {
+        throw new IOException("an entry of the directory has its \"breaker\": the number of its space, or \"1/3\" for two poles");
+      }
+      for (Object number : numbers) {
+        if (((Integer)number).intValue() < 1 || ((Integer)number).intValue() > 200) {
+          throw new IOException("the space of a breaker goes from 1 to 200");
+        }
+      }
+      String label = entry.get("label") != null ? entry.get("label").toString().trim()
+          : entry.get("description") != null ? entry.get("description").toString().trim() : "";
+      String name = entry.get("name") != null && entry.get("name").toString().trim().length() > 0 ? entry.get("name").toString().trim()
+          : numbers.size() == 2 ? numbers.get(0) + "/" + numbers.get(1) : String.valueOf(numbers.get(0));
+      Map<String, Object> circuit = findCircuit(circuits, name);
+      if (circuit == null) {
+        circuit = new LinkedHashMap<String, Object>();
+        circuit.put("name", name);
+        circuits.add(circuit);
+        added++;
+      } else {
+        changed++;
+      }
+      if (panel != null) {
+        circuit.put("panel", panel.getId());
+      }
+      circuit.put("breaker", numbers);
+      int poles = entry.get("poles") instanceof Number ? ((Number)entry.get("poles")).intValue() : numbers.size();
+      circuit.put("poles", Integer.valueOf(poles == 2 ? 2 : 1));
+      if (entry.get("amps") instanceof Number) {
+        circuit.put("amps", Double.valueOf(((Number)entry.get("amps")).doubleValue()));
+      } else if (circuit.get("amps") == null) {
+        circuit.put("amps", Double.valueOf(poles == 2 ? 30 : 15));
+      }
+      for (String key : new String [] {"afci", "gfci"}) {
+        if (Boolean.TRUE.equals(entry.get(key))) {
+          circuit.put(key, Boolean.TRUE);
+        }
+      }
+      if (label.length() > 0) {
+        circuit.put("description", label);
+      }
+      List<Room> rooms = label.toLowerCase(Locale.ENGLISH).matches("spare|space|blank|unused|") ? new ArrayList<Room>() : getLabelRooms(label);
+      List<String> roomNames = new ArrayList<String>();
+      int devices = 0;
+      for (Room room : rooms) {
+        roomNames.add(getId(room) + " \"" + getRoomName(room) + "\"");
+        for (HomePieceOfFurniture device : getDevices(room)) {
+          AssistantSymbols.Type type = getType(device);
+          if (AssistantSymbols.ELECTRICAL.equals(type.category) && !"panel".equals(type.name) && !"outlet_240".equals(type.name)
+              && device.getProperty(AssistantScheduleCommands.SYMBOL_CIRCUIT_PROPERTY) == null) {
+            devices++;
+            if (assign) {
+              assignments.add(new Object [] {device, name});
+            }
+          }
+        }
+      }
+      lines.add(describeBreaker(circuit) + " \"" + name + "\" " + format(getNumber(circuit, "amps", 15)) + " A"
+          + (label.length() > 0 ? " \"" + label + "\"" : "") + ": "
+          + (rooms.isEmpty() ? "no room matched" : join(roomNames, ", ") + (devices > 0 ? " (" + devices
+              + (devices == 1 ? " electrical device" : " electrical devices") + " without circuit" + (assign ? ", put on it)" : ")") : "")));
+    }
+    if (dryRun) {
+      notes.add("Dry run of import_directory: " + added + (added == 1 ? " circuit" : " circuits") + " would be added and " + changed
+          + " changed" + (panel != null ? " on the panel " + describe(panel) : "") + ":\n- " + join(lines, "\n- ")
+          + "\nNothing was changed");
+      return;
+    }
+    for (Object [] assignment : assignments) {
+      final HomePieceOfFurniture device = (HomePieceOfFurniture)assignment [0];
+      final String name = (String)assignment [1];
+      final AssistantSymbols.Type type = getType(device);
+      change(device, new Runnable() {
+          public void run() {
+            device.setProperty(AssistantScheduleCommands.SYMBOL_CIRCUIT_PROPERTY, name);
+            device.setDescription(describeKind(type, device));
+          }
+        });
+    }
+    changeHomeProperty(CIRCUITS_PROPERTY, AssistantShapeCommands.toJson(circuits));
+    tally [4]++;
+    notes.add("Entered the directory" + (panel != null ? " of the panel " + describe(panel) : "") + ": " + added
+        + (added == 1 ? " circuit" : " circuits") + " added, " + changed + " changed. Each one is named by its space; the rooms "
+        + "its label names are matched by their name" + (assign ? "" : ", and \"assign\":true puts on each circuit the electrical "
+            + "devices of its rooms that have none") + ":\n- " + join(lines, "\n- ")
+        + "\nsystem_schedule with \"type\":\"directory\" prints it in two columns, to check it against the door of the panel");
+  }
+
   // ---- Devices that follow their wall ----
 
   /**
@@ -2130,6 +2660,7 @@ final class AssistantDeviceCommands {
    */
   void sync(int [] tally, List<String> notes) {
     int followed = 0;
+    List<HomePieceOfFurniture> followers = new ArrayList<HomePieceOfFurniture>();
     List<String> orphans = new ArrayList<String>();
     for (final HomePieceOfFurniture piece : getDevices()) {
       final String host = piece.getProperty(HOST_PROPERTY);
@@ -2205,6 +2736,7 @@ final class AssistantDeviceCommands {
           });
         if (follow) {
           followed++;
+          followers.add(piece);
         }
       } catch (RuntimeException ex) {
         // A host that can't be read: the device stays where it is
@@ -2213,6 +2745,21 @@ final class AssistantDeviceCommands {
     if (followed > 0) {
       tally [4] += followed;
       notes.add(followed + (followed == 1 ? " device followed its wall" : " devices followed their wall"));
+      // Their assumed runs follow them
+      List<String> rerouted = new ArrayList<String>();
+      for (HomePieceOfFurniture device : followers) {
+        try {
+          String runs = rerouteRuns(device, true, tally, notes);
+          if (runs != null) {
+            rerouted.add(runs);
+          }
+        } catch (RuntimeException ex) {
+          rerouted.add("The runs of " + describe(device) + " couldn't be routed again (" + ex + ")");
+        }
+      }
+      if (!rerouted.isEmpty()) {
+        notes.add(join(rerouted, ". "));
+      }
     }
     if (!orphans.isEmpty()) {
       notes.add("Warning: the wall of " + join(orphans, ", ") + " is gone: " + (orphans.size() == 1 ? "it stays" : "they stay")
@@ -2252,7 +2799,10 @@ final class AssistantDeviceCommands {
           // 6 in
         }
       }
-      return new Object [] {"6 in duct", Double.valueOf(Math.max(5, Math.min(60, diameter))), Integer.valueOf(0xA8ADB3), "brushed_metal"};
+      // The silver jacket of insulated flex, or galvanized sheet metal
+      boolean flex = size != null && size.toLowerCase(Locale.ENGLISH).contains("flex");
+      return new Object [] {"6 in duct", Double.valueOf(Math.max(5, Math.min(60, diameter))), Integer.valueOf(flex ? 0xDCE0E4 : 0xA8ADB3),
+                            flex ? "polished_metal" : "brushed_metal"};
     }
   }
 
@@ -2260,6 +2810,21 @@ final class AssistantDeviceCommands {
    * Returns the point {x, y, height above the floor} where a run meets a device: in the middle of
    * the wall behind it, at the height of its center.
    */
+  private double [] getAnchor(HomePieceOfFurniture device, String system) {
+    AssistantSymbols.Type type = getType(device);
+    if (type != null && system != null && system.startsWith("hvac") && type.name.matches("air_handler|furnace")) {
+      // The collars of the equipment: the supply at its right end or on its top, the return at its left end or at its foot
+      boolean supply = !system.equals("hvac.return");
+      if (type.name.equals("furnace")) {
+        return new double [] {device.getX(), device.getY(), device.getElevation() + (supply ? device.getHeight() : 20)};
+      }
+      double distance = (device.getWidth() / 2 - 2) * (supply ? 1 : -1);
+      return new double [] {device.getX() + Math.cos(device.getAngle()) * distance, device.getY() + Math.sin(device.getAngle()) * distance,
+                            device.getElevation() + device.getHeight() / 2};
+    }
+    return getAnchor(device);
+  }
+
   private double [] getAnchor(HomePieceOfFurniture device) {
     double z = device.getElevation() + device.getHeight() / 2;
     Wall wall = getHostWall(device.getProperty(HOST_PROPERTY));
@@ -2354,7 +2919,7 @@ final class AssistantDeviceCommands {
     String trade = system.substring(0, system.indexOf('.'));
     String name = ("plumbing.supply".equals(system) ? ("hot".equals(temperature) ? "Hot" : "Cold") + " supply "
         : "plumbing.dwv".equals(system) ? "Drain " : "plumbing.gas".equals(system) ? "Gas line "
-        : "hvac".equals(trade) ? "Duct " : "Cable ") + size;
+        : "hvac".equals(trade) ? (size.toLowerCase(Locale.ENGLISH).contains("flex") ? "Flex duct " : "Duct ") : "Cable ") + size;
     HomePieceOfFurniture piece = this.executor.getShapeCommands().createPiece(name, model, level, false, "symbol");
     Map<String, Object> run = new LinkedHashMap<String, Object>();
     run.put("system", system);
@@ -2382,6 +2947,364 @@ final class AssistantDeviceCommands {
     piece.setDescription(name + ", " + format(length / 100) + " m" + (circuit != null ? ", circuit " + circuit : "")
         + ", " + run.get("status"));
     return piece;
+  }
+
+  /**
+   * Returns the model that draws a run thicker and lit for an X-ray picture, where a cable of 1 cm
+   * wouldn't show, as {model, the size it adds to the piece}, or <code>null</code> if a piece isn't a run.
+   */
+  Object [] getPictureRun(HomePieceOfFurniture piece, double minDiameter) {
+    return getPictureRun(piece, minDiameter, null);
+  }
+
+  /**
+   * @param circuit if not <code>null</code>, the circuit whose runs are drawn in magenta, the other ones gray
+   */
+  Object [] getPictureRun(HomePieceOfFurniture piece, double minDiameter, String circuit) {
+    Map<?, ?> run = getRun(piece);
+    if (run == null || !(run.get("points") instanceof List) || ((List<?>)run.get("points")).size() < 2) {
+      return null;
+    }
+    try {
+      String system = String.valueOf(run.get("system"));
+      Object [] style = getRunStyle(system, run.get("size") != null ? String.valueOf(run.get("size")) : null,
+          run.get("temperature") != null ? String.valueOf(run.get("temperature")) : null);
+      double diameter = ((Double)style [1]).doubleValue();
+      boolean highlighted = circuit != null && circuit.trim().equalsIgnoreCase(String.valueOf(run.get("circuit")));
+      double drawn = Math.max(diameter, highlighted ? minDiameter * 1.6 : minDiameter);
+      Map<String, Object> part = new LinkedHashMap<String, Object>();
+      part.put("shape", "extrude");
+      part.put("path", run.get("points"));
+      part.put("diameter", Double.valueOf(drawn));
+      // The color of its trade, bright enough to show through a wall
+      int color = system.startsWith("electrical") ? (system.endsWith("low_voltage") ? 0x2E6FD0 : ((Integer)style [2]).intValue() == 0xE8C21F ? 0xFFC400 : 0xFF7A00)
+          : ((Integer)style [2]).intValue();
+      if (circuit != null) {
+        color = highlighted ? 0xFF00C8 : 0x9A9A9A;
+      }
+      part.put("color", String.format("#%06X", color));
+      if (circuit == null || highlighted) {
+        part.put("glow", Double.valueOf(highlighted ? 1 : 0.6));
+      }
+      AssistantGeneratedModel model = AssistantFurnitureBuilder.build(Collections.singletonList(part), new ArrayList<String>());
+      return new Object [] {model.getModel(), Double.valueOf(drawn - diameter), Boolean.valueOf(highlighted)};
+    } catch (IOException ex) {
+      return null;
+    } catch (RuntimeException ex) {
+      return null;
+    }
+  }
+
+  // ---- Bath accessories ----
+
+  private static final List<String> ACCESSORY_KEYS = Arrays.asList("action", "type", "wall", "offset", "from", "side", "x", "y",
+      "level", "height", "color", "finish", "towel", "length", "name");
+  private static final List<String> ACCESSORIES = Arrays.asList("towel_ring", "towel_bar", "robe_hook");
+
+  private static Map<String, Object> accessoryPart(String shape, double x, double y, double z, double width, double depth,
+                                                   double height, int color, String finish) {
+    Map<String, Object> part = new LinkedHashMap<String, Object>();
+    part.put("shape", shape);
+    part.put("x", Double.valueOf(x));
+    part.put("y", Double.valueOf(y));
+    part.put("z", Double.valueOf(z));
+    part.put("width", Double.valueOf(width));
+    part.put("depth", Double.valueOf(depth));
+    part.put("height", Double.valueOf(height));
+    part.put("color", String.format("#%06X", color));
+    if (finish != null) {
+      part.put("finish", finish);
+      part.put("tint", String.format("#%06X", color));
+    }
+    return part;
+  }
+
+  /**
+   * Adds a towel ring, a towel bar or a robe hook on a wall, with a towel of a color if asked.
+   */
+  private void addAccessory(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
+    this.executor.warnUnknownKeys(command, ACCESSORY_KEYS);
+    String type = command.getString("type") != null ? command.getString("type").trim().toLowerCase(Locale.ENGLISH).replace(' ', '_').replace('-', '_') : "";
+    if (type.equals("towel_rack") || type.equals("towel_rail")) {
+      type = "towel_bar";
+    } else if (type.equals("hook") || type.equals("coat_hook")) {
+      type = "robe_hook";
+    }
+    if (!ACCESSORIES.contains(type)) {
+      throw new IOException("\"type\" is one of " + join(ACCESSORIES, ", "));
+    }
+    // The wall it hangs on
+    Wall wall;
+    double offset;
+    boolean left;
+    double x = command.getDouble("x", Double.NaN);
+    double y = command.getDouble("y", Double.NaN);
+    String placeReason = "";
+    if (command.getString("wall") != null) {
+      wall = getWall(command.getString("wall"));
+      double length = wall.getLength();
+      double dx = (wall.getXEnd() - wall.getXStart()) / length;
+      double dy = (wall.getYEnd() - wall.getYStart()) / length;
+      offset = command.getDouble("offset", !Double.isNaN(x) && !Double.isNaN(y)
+          ? Math.max(0, Math.min(length, (x - wall.getXStart()) * dx + (y - wall.getYStart()) * dy)) : length / 2);
+      if ("end".equalsIgnoreCase(command.getString("from"))) {
+        offset = length - offset;
+      }
+      if (!(offset >= 0 && offset <= length)) {
+        throw new IOException("\"offset\" goes from 0 to " + format(length) + " cm, the length of the wall " + getId(wall));
+      }
+      left = true;
+      if (command.getString("side") != null) {
+        String side = command.getString("side").trim().toLowerCase(Locale.ENGLISH);
+        if (!side.equals("left") && !side.equals("right")) {
+          throw new IOException("\"side\" is left or right: the side of the wall seen from its start to its end");
+        }
+        left = side.equals("left");
+      } else {
+        left = hasRoomAt(wall, offset, true) || !hasRoomAt(wall, offset, false);
+      }
+    } else {
+      if (Double.isNaN(x) || Double.isNaN(y) || !AssistantCommandExecutor.coordinateSane(x) || !AssistantCommandExecutor.coordinateSane(y)) {
+        throw new IOException("give \"wall\":\"W#\" and \"offset\", or \"x\" and \"y\" beside a wall");
+      }
+      String [] levelReason = {""};
+      Level level = getPointLevel(command, x, y, notes, levelReason);
+      Object [] near = getWallNear(level, x, y);
+      if (near == null) {
+        throw new IOException("no straight wall has a face at less than " + format(WALL_REACH) + " cm from (" + format(x) + ", "
+            + format(y) + ")" + (level != null ? " on the level " + level.getName() : "") + ": a " + type + " hangs on a wall");
+      }
+      wall = (Wall)near [0];
+      offset = ((Double)near [1]).doubleValue();
+      left = ((Double)near [2]).doubleValue() > 0;
+      placeReason = ", the wall the closest to (" + format(x) + ", " + format(y) + ")" + levelReason [0];
+    }
+    double height = command.getDouble("height", type.equals("robe_hook") ? 168 : 122);
+    if (!(height >= 20 && height <= 260)) {
+      throw new IOException("\"height\" is the height of its mounting plate above the floor, from 20 to 260 cm");
+    }
+    // Chrome unless a color or an other finish is given
+    Integer color = command.getString("color") != null ? AssistantCommandExecutor.parseColor(command.getString("color")) : null;
+    if (command.getString("color") != null && color == null) {
+      throw new IOException("\"" + command.getString("color") + "\" isn't a color: give \"#RRGGBB\"");
+    }
+    String finish = command.getString("finish") != null ? command.getString("finish").trim().toLowerCase(Locale.ENGLISH)
+        : color == null ? "chrome" : null;
+    if (finish != null && !AssistantFinishes.NAMES.contains(finish)) {
+      throw new IOException("\"finish\" is one of " + join(AssistantFinishes.NAMES, ", "));
+    }
+    int metal = color != null ? color.intValue() & 0xFFFFFF : 0xC8CCD0;
+    Integer towel = null;
+    Object towelValue = command.getParameters().get("towel");
+    if (towelValue != null && !Boolean.FALSE.equals(towelValue)) {
+      towel = Boolean.TRUE.equals(towelValue) ? Integer.valueOf(0xF4F1EA) : AssistantCommandExecutor.parseColor(towelValue.toString());
+      if (towel == null) {
+        throw new IOException("\"towel\" is true or the color of the towel, as \"#7FA6C9\"");
+      }
+      towel = Integer.valueOf(towel.intValue() & 0xFFFFFF);
+    }
+    if (towel != null && type.equals("robe_hook")) {
+      throw new IOException("a towel hangs on a towel_ring or a towel_bar");
+    }
+    // Built from the wall toward the room: y is the distance from the wall, z the height under the plate
+    List<Map<String, Object>> parts = new ArrayList<Map<String, Object>>();
+    double plate = 5.5;
+    // The height of the center of the mounting plate above the bottom of the model
+    double plateCenter;
+    String described;
+    if (type.equals("towel_ring")) {
+      double ring = 15;
+      // What hangs under the plate: the ring, or the towel folded through it
+      double low = towel != null ? ring + 33 : ring + 0.6;
+      plateCenter = low;
+      Map<String, Object> rose = accessoryPart("cylinder", 0, 0.6, plateCenter - plate / 2, plate, 1.2, plate, metal, finish);
+      rose.put("axis", "y");
+      parts.add(rose);
+      Map<String, Object> arm = accessoryPart("cylinder", 0, 3.2, plateCenter - 0.8, 1.6, 4, 1.6, metal, finish);
+      arm.put("axis", "y");
+      parts.add(arm);
+      Map<String, Object> hoop = accessoryPart("torus", 0, 5.4, plateCenter - ring - 0.6, 0, 0, 0, metal, finish);
+      hoop.put("diameter", Double.valueOf(ring));
+      hoop.put("tube", Double.valueOf(1.1));
+      hoop.put("axis", "y");
+      parts.add(hoop);
+      if (towel != null) {
+        // A hand towel folded through the ring: two sides that hang, and the fold over the ring
+        double top = plateCenter - ring + 1;
+        parts.add(accessoryPart("box", 0, 6.4, top - 34, 14, 1, 34, towel.intValue(), null));
+        parts.add(accessoryPart("box", 0, 4.4, top - 27, 14, 1, 27, towel.intValue(), null));
+        parts.add(accessoryPart("box", 0, 5.4, top - 0.5, 14, 3, 1.2, towel.intValue(), null));
+      }
+      described = "a ring of 15 cm" + (towel != null ? " with a hand towel" : "");
+    } else if (type.equals("towel_bar")) {
+      double length = command.getDouble("length", 61);
+      if (!(length >= 20 && length <= 150)) {
+        throw new IOException("\"length\" is the length of the bar, from 20 to 150 cm: 46 for 18 in, 61 for 24 in");
+      }
+      plateCenter = towel != null ? 42 : plate / 2;
+      for (int side = -1; side <= 1; side += 2) {
+        Map<String, Object> rose = accessoryPart("cylinder", side * (length / 2 - plate / 2), 0.6, plateCenter - plate / 2, plate, 1.2, plate, metal, finish);
+        rose.put("axis", "y");
+        parts.add(rose);
+        Map<String, Object> post = accessoryPart("cylinder", side * (length / 2 - plate / 2), 3.6, plateCenter - 1, 2, 5, 2, metal, finish);
+        post.put("axis", "y");
+        parts.add(post);
+      }
+      Map<String, Object> bar = accessoryPart("cylinder", 0, 6.2, plateCenter - 0.9, length - plate, 1.8, 1.8, metal, finish);
+      bar.put("axis", "x");
+      parts.add(bar);
+      if (towel != null) {
+        // A bath towel over the bar: the long side in front, the short one behind
+        double width = Math.min(length - plate - 6, 50);
+        double top = plateCenter + 1;
+        parts.add(accessoryPart("box", 0, 7.7, top - 43, width, 1.1, 43, towel.intValue(), null));
+        parts.add(accessoryPart("box", 0, 4.7, top - 28, width, 1.1, 28, towel.intValue(), null));
+        parts.add(accessoryPart("box", 0, 6.2, top - 0.3, width, 4.1, 1.2, towel.intValue(), null));
+      }
+      described = "a bar of " + format(length) + " cm" + (towel != null ? " with a bath towel" : "");
+    } else {
+      plateCenter = plate / 2;
+      Map<String, Object> rose = accessoryPart("cylinder", 0, 0.6, 0, plate, 1.2, plate, metal, finish);
+      rose.put("axis", "y");
+      parts.add(rose);
+      Map<String, Object> stem = accessoryPart("cylinder", 0, 3.4, plateCenter - 0.7, 1.4, 4.4, 1.4, metal, finish);
+      stem.put("axis", "y");
+      parts.add(stem);
+      parts.add(accessoryPart("sphere", 0, 6, plateCenter - 1.4, 2.8, 2.8, 2.8, metal, finish));
+      described = "a hook";
+    }
+    List<String> buildNotes = new ArrayList<String>();
+    AssistantGeneratedModel model = AssistantFurnitureBuilder.build(parts, buildNotes);
+    String name = command.getString("name") != null && command.getString("name").trim().length() > 0 ? command.getString("name").trim()
+        : type.equals("towel_ring") ? "Towel ring" : type.equals("towel_bar") ? "Towel bar" : "Robe hook";
+    HomePieceOfFurniture piece = this.executor.getShapeCommands().createPiece(name, model, wall.getLevel(), true, null);
+    double [] place = getPlaceOnWall(wall, offset, left, model.getDepth());
+    piece.setX((float)place [0]);
+    piece.setY((float)place [1]);
+    piece.setAngle((float)place [2]);
+    piece.setElevation((float)Math.max(0, height - plateCenter));
+    piece.setProperty(HomeItemTags.TAGS_PROPERTY, "bath_accessory");
+    piece.setDescription(name + ": " + described);
+    this.executor.getShapeCommands().add(piece);
+    tally [0]++;
+    notes.add("Added the " + type.replace('_', ' ') + " " + getId(piece) + " \"" + piece.getName() + "\": " + described + ", on the "
+        + (left ? "left" : "right") + " side of the wall " + getId(wall) + placeReason + ", " + format(offset)
+        + " cm from its start, its mounting plate " + format(height) + " cm above the floor"
+        + (finish != null ? ", " + finish : "") + ". It is a piece of furniture: move, set_color and delete change it");
+  }
+
+  /** Studs 16 in on center, of 2x4: 38 x 89 mm. */
+  private static final double STUD_SPACING = 40.64;
+  private static final double STUD_WIDTH = 3.8;
+
+  /**
+   * Returns pieces that show the framing of the straight walls for an X-ray picture: a bottom plate, a
+   * double top plate, studs every <code>spacing</code> cm from the start of each wall, and around each
+   * door and window its king studs, its header and its sill. It is where studs would be by the usual
+   * rules, not where they are.
+   */
+  List<HomePieceOfFurniture> createFraming(double spacing) {
+    List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
+    for (HomeQuantities.WallQuantity quantity : new HomeQuantities(this.home).getWallQuantities()) {
+      Wall wall = quantity.wall;
+      double length = wall.getLength();
+      if (!HomeQuantities.isStraight(wall) || length < 10 || wall.getLevel() != null && !wall.getLevel().isViewable()
+          || pieces.size() >= 600) {
+        continue;
+      }
+      double height = HomeQuantities.getHeight(this.home, wall);
+      double depth = Math.max(3, Math.min(8.9, wall.getThickness() - 2.5));
+      if (height < 30) {
+        continue;
+      }
+      List<Map<String, Object>> parts = new ArrayList<Map<String, Object>>();
+      int wood = 0xD9B77E;
+      parts.add(framingPart(0, 0, length, depth, STUD_WIDTH, wood));
+      parts.add(framingPart(0, height - 2 * STUD_WIDTH, length, depth, 2 * STUD_WIDTH, wood));
+      List<double []> openings = new ArrayList<double []>();
+      for (HomeQuantities.Opening opening : quantity.openings) {
+        if (!Double.isNaN(opening.start) && opening.end - opening.start > 10) {
+          openings.add(new double [] {Math.max(0, opening.start), Math.min(length, opening.end), Math.max(0, opening.bottom),
+                                      Math.min(height - 2 * STUD_WIDTH, opening.top)});
+        }
+      }
+      for (double offset = STUD_WIDTH / 2; offset < length; offset += spacing) {
+        addStud(parts, offset, STUD_WIDTH, height - 2 * STUD_WIDTH, length, depth, openings, wood);
+      }
+      addStud(parts, length - STUD_WIDTH / 2, STUD_WIDTH, height - 2 * STUD_WIDTH, length, depth, openings, wood);
+      for (double [] opening : openings) {
+        // King studs, a header and a sill
+        for (double side : new double [] {opening [0] - STUD_WIDTH / 2, opening [1] + STUD_WIDTH / 2}) {
+          if (side > STUD_WIDTH && side < length - STUD_WIDTH) {
+            parts.add(framingPart(side - length / 2, STUD_WIDTH, STUD_WIDTH, depth, height - 3 * STUD_WIDTH, wood));
+          }
+        }
+        if (opening [3] < height - 2 * STUD_WIDTH - 1) {
+          parts.add(framingPart((opening [0] + opening [1]) / 2 - length / 2, opening [3], opening [1] - opening [0], depth,
+              Math.min(14, height - 2 * STUD_WIDTH - opening [3]), 0xC9A56A));
+        }
+        if (opening [2] > STUD_WIDTH + 5) {
+          parts.add(framingPart((opening [0] + opening [1]) / 2 - length / 2, opening [2] - STUD_WIDTH, opening [1] - opening [0], depth,
+              STUD_WIDTH, wood));
+        }
+      }
+      try {
+        AssistantGeneratedModel model = AssistantFurnitureBuilder.build(parts, new ArrayList<String>());
+        HomePieceOfFurniture piece = this.executor.getShapeCommands().createPiece("Framing of " + getId(wall), model, wall.getLevel(),
+            false, "framing");
+        piece.setX((wall.getXStart() + wall.getXEnd()) / 2);
+        piece.setY((wall.getYStart() + wall.getYEnd()) / 2);
+        piece.setAngle((float)Math.atan2(wall.getYEnd() - wall.getYStart(), wall.getXEnd() - wall.getXStart()));
+        piece.setElevation(0);
+        pieces.add(piece);
+      } catch (IOException ex) {
+        // No framing for this wall
+      } catch (RuntimeException ex) {
+        // No framing for this wall
+      }
+    }
+    return pieces;
+  }
+
+  private static Map<String, Object> framingPart(double x, double z, double width, double depth, double height, int color) {
+    Map<String, Object> part = new LinkedHashMap<String, Object>();
+    part.put("shape", "box");
+    part.put("x", Double.valueOf(x));
+    part.put("y", Double.valueOf(0));
+    part.put("z", Double.valueOf(z));
+    part.put("width", Double.valueOf(width));
+    part.put("depth", Double.valueOf(depth));
+    part.put("height", Double.valueOf(height));
+    part.put("color", String.format("#%06X", color));
+    return part;
+  }
+
+  /**
+   * Adds a stud at a distance from the start of a wall, cut where a door or a window opens.
+   */
+  private static void addStud(List<Map<String, Object>> parts, double offset, double bottom, double top, double length, double depth,
+                              List<double []> openings, int color) {
+    List<double []> spans = new ArrayList<double []>();
+    spans.add(new double [] {bottom, top});
+    for (double [] opening : openings) {
+      if (offset > opening [0] - STUD_WIDTH && offset < opening [1] + STUD_WIDTH) {
+        List<double []> cut = new ArrayList<double []>();
+        for (double [] span : spans) {
+          if (opening [2] > span [0] + 1) {
+            cut.add(new double [] {span [0], Math.min(span [1], opening [2])});
+          }
+          if (opening [3] + 14 < span [1] - 1) {
+            cut.add(new double [] {Math.max(span [0], opening [3] + 14), span [1]});
+          }
+        }
+        spans = cut;
+      }
+    }
+    for (double [] span : spans) {
+      if (span [1] - span [0] > 2) {
+        parts.add(framingPart(offset - length / 2, span [0], STUD_WIDTH, depth, span [1] - span [0], color));
+      }
+    }
   }
 
   /**
@@ -2634,23 +3557,31 @@ final class AssistantDeviceCommands {
     if (way == null || way.size() < 1) {
       return null;
     }
-    // Out of the first end
+    // Out of the first end, over the ceilings between it and the walls
+    double fromFreeHeight = from.wall == null ? getFreeHeight(plan, from, height) : height;
+    if (from.wall == null && height > 0 && Double.isNaN(from.freeHeight) && way.size() > 1) {
+      fromFreeHeight = Math.max(fromFreeHeight, getClearHeight(plan.level, from.point [0], from.point [1], way.get(1) [0], way.get(1) [1]));
+    }
     points.add(from.point);
     if (from.wall != null) {
       if (Math.abs(risers [0] - from.offset) > 0.5) {
         points.add(new double [] {routerEnds [0].x, routerEnds [0].y, from.point [2]});
       }
     } else {
-      double freeHeight = getFreeHeight(plan, from, height);
-      points.add(new double [] {from.point [0], from.point [1], freeHeight});
+      points.add(new double [] {from.point [0], from.point [1], fromFreeHeight});
+      double freeHeight = fromFreeHeight;
       if (way.size() > 1 && Math.abs(freeHeight - height) > 0.5) {
         points.add(new double [] {way.get(1) [0], way.get(1) [1], freeHeight});
       }
     }
     // Along the walls
     double toFreeHeight = to.wall == null ? getFreeHeight(plan, to, height) : height;
+    if (to.wall == null && height > 0 && Double.isNaN(to.freeHeight) && way.size() > 1) {
+      toFreeHeight = Math.max(toFreeHeight, getClearHeight(plan.level, to.point [0], to.point [1],
+          way.get(way.size() - 2) [0], way.get(way.size() - 2) [1]));
+    }
     double fall = 0;
-    int first = from.wall == null && way.size() > 1 && Math.abs(getFreeHeight(plan, from, height) - height) > 0.5 ? 1 : 0;
+    int first = from.wall == null && way.size() > 1 && Math.abs(fromFreeHeight - height) > 0.5 ? 1 : 0;
     int last = to.wall == null && slope == 0 && way.size() > 1 && Math.abs(toFreeHeight - height) > 0.5 ? way.size() - 2 : way.size() - 1;
     for (int i = first; i <= last; i++) {
       if (i > 0) {
@@ -2717,6 +3648,17 @@ final class AssistantDeviceCommands {
         keptOut = plan.isKeptOut(from.point [0] + (corner [0] - from.point [0]) * i / 20, from.point [1] + (corner [1] - from.point [1]) * i / 20)
             || plan.isKeptOut(corner [0] + (to.point [0] - corner [0]) * i / 20, corner [1] + (to.point [1] - corner [1]) * i / 20);
       }
+      if (!keptOut && height > 0) {
+        // Over the ceilings it passes, the one of a vaulted room of the level below too
+        double clear = Math.max(getClearHeight(plan.level, from.point [0], from.point [1], corner [0], corner [1]),
+            getClearHeight(plan.level, corner [0], corner [1], to.point [0], to.point [1]));
+        if (clear > height + 60) {
+          // Along the walls rather than over a much higher ceiling
+          keptOut = true;
+        } else if (clear > height) {
+          height = clear;
+        }
+      }
       if (!keptOut) {
         List<double []> points = new ArrayList<double []>();
         points.add(from.point);
@@ -2753,7 +3695,24 @@ final class AssistantDeviceCommands {
    * shows in, and its parts that follow no wall.
    */
   private List<String> getRunProblems(HomePieceOfFurniture piece, List<double []> points, RunPlan plan) {
+    return getRunProblems(piece, points, plan, null, 0);
+  }
+
+  /**
+   * @param upperPlan the plan of the level above that the run goes up to, or <code>null</code>
+   * @param rise the elevation of that level above the one of the run
+   */
+  private List<String> getRunProblems(HomePieceOfFurniture piece, List<double []> points, RunPlan lowerPlan, RunPlan upperPlan,
+                                      double rise) {
     List<String> problems = new ArrayList<String>();
+    Map<?, ?> run = getRun(piece);
+    String system = run != null ? String.valueOf(run.get("system")) : "";
+    // Where a run crosses freely: ducts and cables in an attic, drains under the lowest floor
+    boolean atticRun = system.startsWith("hvac") || system.startsWith("electrical");
+    boolean drain = system.equals("plumbing.dwv");
+    Level topLevel = upperPlan != null ? upperPlan.level : lowerPlan.level;
+    boolean underRoof = getLevelBeside(topLevel, true) == null;
+    boolean overGround = getLevelBelow(lowerPlan.level) == null;
     List<String> openings = new ArrayList<String>();
     Map<Room, Double> shown = new LinkedHashMap<Room, Double>();
     double diagonal = 0;
@@ -2765,7 +3724,14 @@ final class AssistantDeviceCommands {
       if (length < 1) {
         continue;
       }
-      if (flat > 40 && flat > 3 * Math.abs(end [2] - start [2])) {
+      RunPlan plan = upperPlan != null && Math.min(start [2], end [2]) >= rise - 30 ? upperPlan : lowerPlan;
+      double planRise = plan == upperPlan ? rise : 0;
+      double middleX = (start [0] + end [0]) / 2;
+      double middleY = (start [1] + end [1]) / 2;
+      boolean free = drain && overGround && plan == lowerPlan && Math.max(start [2], end [2]) < 0
+          || atticRun && underRoof && plan.level == topLevel
+              && Math.min(start [2], end [2]) - planRise >= getCeilingHeightAt(plan.level, middleX, middleY, null) - 1;
+      if (flat > 40 && flat > 3 * Math.abs(end [2] - start [2]) && !free) {
         // Along a wall, or square to one
         boolean aligned = false;
         for (Wall wall : plan.walls) {
@@ -2785,7 +3751,7 @@ final class AssistantDeviceCommands {
         double t = (step + 0.5) / steps;
         double x = start [0] + (end [0] - start [0]) * t;
         double y = start [1] + (end [1] - start [1]) * t;
-        double z = start [2] + (end [2] - start [2]) * t;
+        double z = start [2] + (end [2] - start [2]) * t - planRise;
         boolean inWall = false;
         for (Wall wall : plan.walls) {
           double wallLength = wall.getLength();
@@ -2807,7 +3773,7 @@ final class AssistantDeviceCommands {
         if (!inWall && z > 1) {
           for (Room room : plan.rooms) {
             if (room.containsPoint((float)x, (float)y, 0) && !HomeCeilingGaps.isCeilingOnly(room)) {
-              if (z < getCeilingHeightAt(plan.level, x, y, null) - 1) {
+              if (z < getCeilingHeightAt(plan.level, x, y, null) - 1 && z + planRise < (upperPlan != null && plan == lowerPlan ? rise - 30 : Double.MAX_VALUE)) {
                 shown.put(room, Double.valueOf((shown.get(room) != null ? shown.get(room).doubleValue() : 0) + length / steps));
               }
               break;
@@ -2829,10 +3795,51 @@ final class AssistantDeviceCommands {
       problems.add("[run_diagonal] " + describe(piece) + " runs " + format(Math.round(diagonal))
           + " cm neither along a wall nor square to one");
     }
+    // Under the ceiling of a room of the level below
+    Level below = getLevelBelow(lowerPlan.level);
+    if (below != null) {
+      double hung = 0;
+      double deepest = 0;
+      Room hungRoom = null;
+      for (int i = 1; i < points.size(); i++) {
+        double [] start = points.get(i - 1);
+        double [] end = points.get(i);
+        double flat = Math.hypot(end [0] - start [0], end [1] - start [1]);
+        if (flat < 5 || flat < Math.abs(end [2] - start [2])) {
+          continue;
+        }
+        int steps = Math.max(1, (int)Math.ceil(flat / 5));
+        for (int step = 0; step < steps; step++) {
+          double t = (step + 0.5) / steps;
+          double x = start [0] + (end [0] - start [0]) * t;
+          double y = start [1] + (end [1] - start [1]) * t;
+          double z = start [2] + (end [2] - start [2]) * t;
+          if (z >= 0) {
+            continue;
+          }
+          Room room = getRoomAt(below, x, y);
+          if (room != null) {
+            double ceiling = HomeDefects.getElevation(below) + getCeilingHeightAt(below, x, y, null) - HomeDefects.getElevation(lowerPlan.level);
+            if (z < ceiling - 1 && z > ceiling - 60) {
+              hung += flat / steps;
+              if (ceiling - z > deepest) {
+                deepest = ceiling - z;
+                hungRoom = room;
+              }
+            }
+          }
+        }
+      }
+      if (hung >= 15 && hungRoom != null) {
+        problems.add("[run_below_ceiling] " + describe(piece) + " hangs " + format(Math.round(deepest * 10) / 10.) + " cm under the ceiling of "
+            + getId(hungRoom) + " \"" + getRoomName(hungRoom) + "\" of the level below along " + format(Math.round(hung))
+            + " cm: the floor is too thin for it there");
+      }
+    }
     return problems;
   }
 
-  private static List<double []> getRunPoints(Map<?, ?> run) {
+  static List<double []> getRunPoints(Map<?, ?> run) {
     List<double []> points = new ArrayList<double []>();
     if (run != null && run.get("points") instanceof List) {
       for (Object value : (List<?>)run.get("points")) {
@@ -2856,7 +3863,419 @@ final class AssistantDeviceCommands {
     return strategy;
   }
 
+  private static final List<String> ADD_RUN_KEYS = Arrays.asList("action", "from", "to", "system", "size", "via", "circuit", "status",
+      "temperature", "temp", "points", "height", "slope", "above", "keepout", "strategy", "level", "from_level", "to_level",
+      "riser", "outside");
+  /** A pipe, a cable or a duct farther than this from the rooms and the walls of its level is told. */
+  private static final double OUTSIDE_REACH = 30;
+
+  /**
+   * What routing a run between two ends gives.
+   */
+  private static final class RunRoute {
+    List<double []> points;
+    /** The level the run is drawn on: the lower one of its ends. */
+    Level           level;
+    RunPlan         plan;
+    RunPlan         upperPlan;
+    double          rise;
+    double          height;
+    boolean         alongWalls = true;
+    String          way;
+    List<String>    remarks = new ArrayList<String>();
+  }
+
+  /**
+   * Returns the level with rooms right under a level, or <code>null</code>.
+   */
+  private Level getLevelBelow(Level level) {
+    return getLevelBeside(level, false);
+  }
+
+  private Level getLevelBeside(Level level, boolean above) {
+    Level found = null;
+    if (level != null) {
+      for (Room room : this.home.getRooms()) {
+        Level other = room.getLevel();
+        if (other != null && other != level && other.isViewable() && room.getPointCount() >= 3 && !HomeCeilingGaps.isCeilingOnly(room)
+            && (above ? other.getElevation() > level.getElevation() + 1 : other.getElevation() < level.getElevation() - 1)
+            && (found == null || (above ? other.getElevation() < found.getElevation() : other.getElevation() > found.getElevation()))) {
+          found = other;
+        }
+      }
+    }
+    return found;
+  }
+
+  /**
+   * Returns the depth of the floor of a level a run can lie in at a point: the thickness of the floor,
+   * or the gap down to the ceiling of the room below if it's deeper; infinite on the lowest level,
+   * over a crawlspace or the ground.
+   */
+  double getFloorCavity(Level level, double x, double y) {
+    Level below = getLevelBelow(level);
+    if (below == null) {
+      return Double.POSITIVE_INFINITY;
+    }
+    double cavity = level.getFloorThickness();
+    Room room = getRoomAt(below, x, y);
+    if (room != null) {
+      double gap = level.getElevation() - (HomeDefects.getElevation(below) + getCeilingHeightAt(below, x, y, null));
+      if (gap > cavity) {
+        cavity = gap;
+      }
+    }
+    return Math.max(2, cavity);
+  }
+
+  /**
+   * Returns the height above the floor of a level that clears the ceilings between two points, the ones
+   * of its rooms and the ones of the rooms of the levels below that rise higher, as a vaulted room.
+   */
+  private double getClearHeight(Level level, double x1, double y1, double x2, double y2) {
+    double clear = Double.NEGATIVE_INFINITY;
+    double floor = HomeDefects.getElevation(level);
+    int steps = Math.max(1, (int)(Math.hypot(x2 - x1, y2 - y1) / 10));
+    List<Room> lowerRooms = new ArrayList<Room>();
+    for (Room room : this.home.getRooms()) {
+      Level other = room.getLevel();
+      if (other != null && other != level && other.isViewable() && room.getPointCount() >= 3 && !HomeCeilingGaps.isCeilingOnly(room)
+          && HomeDefects.getElevation(other) < floor - 1) {
+        lowerRooms.add(room);
+      }
+    }
+    for (int i = 0; i <= steps; i++) {
+      double x = x1 + (x2 - x1) * i / steps;
+      double y = y1 + (y2 - y1) * i / steps;
+      if (getRoomAt(level, x, y) != null) {
+        clear = Math.max(clear, getCeilingHeightAt(level, x, y, null) + 10);
+      }
+      for (Room room : lowerRooms) {
+        if (room.containsPoint((float)x, (float)y, 0)) {
+          double ceiling = HomeDefects.getElevation(room.getLevel()) + getCeilingHeightAt(room.getLevel(), x, y, null) - floor;
+          if (ceiling > 0) {
+            clear = Math.max(clear, ceiling + 10);
+          }
+        }
+      }
+    }
+    return clear;
+  }
+
+  private RunPlan getPlan(Map<Level, RunPlan> plans, AssistantCommand command, Level level, boolean conditioned) throws IOException {
+    RunPlan plan = plans.get(level);
+    if (plan == null) {
+      List<Room> keptRooms = new ArrayList<Room>();
+      plan = new RunPlan(level, getKeepout(command, level, keptRooms), keptRooms, conditioned);
+      plans.put(level, plan);
+    }
+    return plan;
+  }
+
+  /**
+   * Returns the place where a run goes from a level to the one above: a point of a wall of the lower
+   * level under a wall of the upper one, the one that makes the run the shortest, the one the closest to
+   * the point of <code>riser</code>, or one of the wall it names.
+   * @return {wall of the lower level, distance from its start, wall of the upper level, distance from its start}, or <code>null</code>
+   */
+  private Object [] findRiser(AssistantCommand command, Level lower, Level upper, double [] a, double [] b) throws IOException {
+    Object forced = command.getParameters().get("riser");
+    double [] forcedPoint = null;
+    Wall forcedWall = null;
+    if (forced instanceof List && ((List<?>)forced).size() >= 2 && ((List<?>)forced).get(0) instanceof Number
+        && ((List<?>)forced).get(1) instanceof Number) {
+      forcedPoint = new double [] {((Number)((List<?>)forced).get(0)).doubleValue(), ((Number)((List<?>)forced).get(1)).doubleValue()};
+    } else if (forced != null) {
+      HomeObject item = HomeItemIds.find(this.home, forced.toString().trim());
+      if (!(item instanceof Wall)) {
+        throw new IOException("\"riser\" is the point [x,y] or the wall \"W#\" where the run goes from a level to the other");
+      }
+      forcedWall = (Wall)item;
+    }
+    Object [] best = null;
+    double bestCost = Double.MAX_VALUE;
+    for (Wall low : this.home.getWalls()) {
+      if (low.getLevel() != lower || !HomeQuantities.isStraight(low) || low.getLength() < 10) {
+        continue;
+      }
+      double length = low.getLength();
+      double dx = (low.getXEnd() - low.getXStart()) / length;
+      double dy = (low.getYEnd() - low.getYStart()) / length;
+      for (Wall high : this.home.getWalls()) {
+        if (high.getLevel() != upper || !HomeQuantities.isStraight(high) || high.getLength() < 10
+            || forcedWall != null && forcedWall != low && forcedWall != high) {
+          continue;
+        }
+        double highLength = high.getLength();
+        double cross = Math.abs(dx * (high.getYEnd() - high.getYStart()) - dy * (high.getXEnd() - high.getXStart())) / highLength;
+        double aside = Math.abs((high.getXStart() - low.getXStart()) * dy - (high.getYStart() - low.getYStart()) * dx);
+        double asideEnd = Math.abs((high.getXEnd() - low.getXStart()) * dy - (high.getYEnd() - low.getYStart()) * dx);
+        double reach = (low.getThickness() + high.getThickness()) / 2 - 2;
+        if (cross > 0.05 || aside > reach || asideEnd > reach) {
+          continue;
+        }
+        double start = (high.getXStart() - low.getXStart()) * dx + (high.getYStart() - low.getYStart()) * dy;
+        double end = (high.getXEnd() - low.getXStart()) * dx + (high.getYEnd() - low.getYStart()) * dy;
+        double from = Math.max(5, Math.min(start, end) + 5);
+        double to = Math.min(length - 5, Math.max(start, end) - 5);
+        if (to < from) {
+          continue;
+        }
+        // The points of the overlap the closest to the ends, and its middle
+        double [] candidates = {(a [0] - low.getXStart()) * dx + (a [1] - low.getYStart()) * dy,
+                                (b [0] - low.getXStart()) * dx + (b [1] - low.getYStart()) * dy, (from + to) / 2,
+                                forcedPoint != null ? (forcedPoint [0] - low.getXStart()) * dx + (forcedPoint [1] - low.getYStart()) * dy : (from + to) / 2};
+        for (double candidate : candidates) {
+          double offset = Math.max(from, Math.min(to, candidate));
+          double x = low.getXStart() + dx * offset;
+          double y = low.getYStart() + dy * offset;
+          double cost = forcedPoint != null ? Math.hypot(x - forcedPoint [0], y - forcedPoint [1])
+              : Math.abs(x - a [0]) + Math.abs(y - a [1]) + Math.abs(x - b [0]) + Math.abs(y - b [1]);
+          if (cost < bestCost) {
+            double highOffset = ((x - high.getXStart()) * (high.getXEnd() - high.getXStart())
+                + (y - high.getYStart()) * (high.getYEnd() - high.getYStart())) / highLength;
+            bestCost = cost;
+            best = new Object [] {low, Double.valueOf(offset), high, Double.valueOf(Math.max(0, Math.min(highLength, highOffset)))};
+          }
+        }
+      }
+    }
+    if (forced != null && (best == null || forcedPoint != null && bestCost > 100)) {
+      throw new IOException("\"riser\": no wall of the level " + upper.getName() + " stands over a wall of the level "
+          + lower.getName() + (forcedPoint != null ? " at less than 1 m from that point" : " along the wall " + forced)
+          + (best != null ? "; the closest place where two walls line up is (" + format(((Wall)best [0]).getXStart()
+              + (((Wall)best [0]).getXEnd() - ((Wall)best [0]).getXStart()) * ((Double)best [1]).doubleValue() / ((Wall)best [0]).getLength())
+              + ", " + format(((Wall)best [0]).getYStart() + (((Wall)best [0]).getYEnd() - ((Wall)best [0]).getYStart())
+                  * ((Double)best [1]).doubleValue() / ((Wall)best [0]).getLength()) + ")" : ""));
+    }
+    return best;
+  }
+
+  /**
+   * Returns the lowest height of the points of a way.
+   */
+  private static double getLowest(List<double []> points) {
+    double lowest = Double.MAX_VALUE;
+    for (double [] point : points) {
+      if (!Double.isNaN(point [2])) {
+        lowest = Math.min(lowest, point [2]);
+      }
+    }
+    return lowest;
+  }
+
+  /**
+   * Routes a leg of a run on a level, along its walls or straight across.
+   * @param route gets what is told about it
+   */
+  private List<double []> routeLeg(RunPlan plan, boolean walls, RunEnd from, RunEnd to, double height, double slope,
+                                   double cavity, double diameter, RunRoute route) {
+    List<double []> points = walls ? routeRun(plan, from, to, height, slope) : null;
+    boolean along = points != null;
+    if (points == null) {
+      points = route(from.point, to.point, height, slope);
+    }
+    if (slope > 0 && !Double.isInfinite(cavity)) {
+      // A drain inside a floor: its fall has to fit over the ceiling below
+      double fall = height - getLowest(points);
+      double available = height - diameter / 2 + cavity - 0.5;
+      if (fall > available + 0.05) {
+        double fitted = Math.max(1E-6, slope * Math.max(0, available) / fall);
+        List<double []> fittedPoints = walls && along ? routeRun(plan, from, to, height, fitted) : null;
+        points = fittedPoints != null ? fittedPoints : route(from.point, to.point, height, fitted);
+        route.remarks.add("[drain_fall] the drain needs " + format(fall) + " cm of fall at " + format(slope * 100)
+            + " cm per meter, and the floor of " + format(cavity) + " cm leaves " + format(Math.max(0, available))
+            + " cm under a pipe of " + format(diameter) + " cm: it is laid at " + format(fitted * 100)
+            + " cm per meter to stay in the floor - deepen the floor, shorten the drain, bring a stack closer or add a soffit under it");
+      }
+    }
+    route.alongWalls &= along || !walls;
+    return points;
+  }
+
+  /**
+   * Returns the height a run travels at on a level.
+   */
+  private double getTravelHeight(AssistantCommand command, Level level, boolean high, double [] place, int index, int count,
+                                 boolean drain, double diameter) {
+    if (high) {
+      return command.getDouble("height", getCeilingHeightAt(level, place [0], place [1], null) + 10) - index * 5;
+    }
+    double cavity = getFloorCavity(level, place [0], place [1]);
+    if (command.has("height")) {
+      return command.getDouble("height", -15) - index * 5;
+    } else if (Double.isInfinite(cavity)) {
+      return -15 - index * 5;
+    } else if (drain) {
+      // Under the floor boards, with what is left for its fall
+      return -Math.min(cavity / 2, diameter / 2 + 0.5);
+    }
+    return -cavity * (index + 1) / (count + 1);
+  }
+
+  /**
+   * Routes a run between two ends, on a level or from a level to an other one.
+   */
+  private RunRoute routeEnds(AssistantCommand command, String system, boolean high, boolean walls, Level fromLevel, RunEnd from,
+                             Level toLevel, RunEnd to, int index, int count, double slope, double diameter,
+                             Map<Level, RunPlan> plans) throws IOException {
+    RunRoute route = new RunRoute();
+    boolean conditioned = system.startsWith("plumbing");
+    boolean drain = "plumbing.dwv".equals(system);
+    if (fromLevel == toLevel || fromLevel == null || toLevel == null
+        || Math.abs(fromLevel.getElevation() - toLevel.getElevation()) < 1) {
+      Level level = fromLevel;
+      route.level = level;
+      route.plan = getPlan(plans, command, level, conditioned);
+      double cavity = high ? Double.POSITIVE_INFINITY : getFloorCavity(level, from.point [0], from.point [1]);
+      double height = getTravelHeight(command, level, high, from.point, index, count, drain, diameter);
+      route.height = height;
+      if (system.startsWith("hvac") && high && getLevelBeside(level, true) == null && command.getString("strategy") == null) {
+        // A duct in an attic: straight from its start to over its end, as flex is laid
+        List<double []> points = new ArrayList<double []>();
+        points.add(from.point);
+        double clear = Math.max(height, getClearHeight(level, from.point [0], from.point [1], to.point [0], to.point [1]));
+        if (from.wall != null || from.point [2] < clear - 1) {
+          points.add(new double [] {from.point [0], from.point [1], clear});
+        }
+        double startHeight = points.get(points.size() - 1) [2];
+        double length = Math.hypot(to.point [0] - from.point [0], to.point [1] - from.point [1]);
+        if (length > 150) {
+          // It sags a little between its hangers
+          points.add(new double [] {(from.point [0] + to.point [0]) / 2, (from.point [1] + to.point [1]) / 2,
+              Math.max(clear, (startHeight + clear) / 2 - Math.min(8, 0.03 * length))});
+        }
+        points.add(new double [] {to.point [0], to.point [1], clear});
+        if (!Double.isNaN(to.point [2])) {
+          points.add(to.point);
+        }
+        route.points = points;
+        route.height = clear;
+        route.way = "straight across the attic, " + format(clear) + " cm above the floor, over the ceiling, as a flex duct is "
+            + "laid (\"strategy\":\"walls\" makes it follow the walls)";
+        return route;
+      }
+      route.points = routeLeg(route.plan, walls, from, to, height, slope, cavity, diameter, route);
+      route.way = (high ? "up in the wall, " + (route.alongWalls && walls ? "along the walls " : "across ") + format(height) + " cm above the floor, over the ceiling"
+          : "down in the wall, " + (route.alongWalls && walls ? "along the walls " : "across ") + format(-height) + " cm under the floor"
+              + (Double.isInfinite(cavity) ? "" : ", inside the floor of " + format(cavity) + " cm over the level below"))
+          + (slope > 0 ? ", falling " + format(slope * 100) + " cm per meter" : "")
+          + (walls && !route.alongWalls ? " (the walls don't join its two ends" + (route.plan.keepout != null ? " out of the area to keep out of" : "")
+              + ": it goes straight across, along x then y)" : "");
+      return route;
+    }
+    // From a level to an other one, in a wall that stands on both
+    boolean up = fromLevel.getElevation() < toLevel.getElevation();
+    Level lower = up ? fromLevel : toLevel;
+    Level upper = up ? toLevel : fromLevel;
+    RunEnd lowerEnd = up ? from : to;
+    RunEnd upperEnd = up ? to : from;
+    route.level = lower;
+    route.rise = upper.getElevation() - lower.getElevation();
+    route.plan = getPlan(plans, command, lower, conditioned);
+    route.upperPlan = getPlan(plans, command, upper, conditioned);
+    Object [] riser = findRiser(command, lower, upper, lowerEnd.point, upperEnd.point);
+    if (riser == null) {
+      return null;
+    }
+    Wall lowerWall = (Wall)riser [0];
+    Wall upperWall = (Wall)riser [2];
+    double lowerHeight = getTravelHeight(command, lower, high, lowerEnd.point, index, count, drain, diameter);
+    double upperHeight = getTravelHeight(command, upper, high, upperEnd.point, index, count, drain, diameter);
+    // Beside the doors and the windows of the two walls
+    double lowerOffset = route.plan.getRiser(lowerWall, ((Double)riser [1]).doubleValue(), Math.min(0, lowerHeight), route.rise);
+    double upperOffset = ((Double)riser [3]).doubleValue();
+    if (Math.abs(lowerOffset - ((Double)riser [1]).doubleValue()) > 0.5) {
+      // The same point of the plan in the upper wall
+      double x = lowerWall.getXStart() + (lowerWall.getXEnd() - lowerWall.getXStart()) * lowerOffset / lowerWall.getLength();
+      double y = lowerWall.getYStart() + (lowerWall.getYEnd() - lowerWall.getYStart()) * lowerOffset / lowerWall.getLength();
+      upperOffset = Math.max(0, Math.min(upperWall.getLength(), ((x - upperWall.getXStart()) * (upperWall.getXEnd() - upperWall.getXStart())
+          + (y - upperWall.getYStart()) * (upperWall.getYEnd() - upperWall.getYStart())) / upperWall.getLength()));
+    }
+    upperOffset = route.upperPlan.getRiser(upperWall, upperOffset, Math.min(0, upperHeight), Math.max(0, upperHeight));
+    RunEnd lowerRiser = new RunEnd();
+    lowerRiser.wall = lowerWall;
+    lowerRiser.offset = lowerOffset;
+    lowerRiser.point = new double [] {lowerWall.getXStart() + (lowerWall.getXEnd() - lowerWall.getXStart()) * lowerOffset / lowerWall.getLength(),
+        lowerWall.getYStart() + (lowerWall.getYEnd() - lowerWall.getYStart()) * lowerOffset / lowerWall.getLength(), lowerHeight};
+    RunEnd upperRiser = new RunEnd();
+    upperRiser.wall = upperWall;
+    upperRiser.offset = upperOffset;
+    upperRiser.point = new double [] {upperWall.getXStart() + (upperWall.getXEnd() - upperWall.getXStart()) * upperOffset / upperWall.getLength(),
+        upperWall.getYStart() + (upperWall.getYEnd() - upperWall.getYStart()) * upperOffset / upperWall.getLength(), upperHeight};
+    double upperCavity = high ? Double.POSITIVE_INFINITY : getFloorCavity(upper, upperEnd.point [0], upperEnd.point [1]);
+    double lowerCavity = high ? Double.POSITIVE_INFINITY : getFloorCavity(lower, lowerEnd.point [0], lowerEnd.point [1]);
+    List<double []> lowerLeg;
+    List<double []> upperLeg;
+    if (up) {
+      // No fall on the way up
+      lowerLeg = routeLeg(route.plan, walls, lowerEnd, lowerRiser, lowerHeight, 0, lowerCavity, diameter, route);
+      upperLeg = routeLeg(route.upperPlan, walls, upperRiser, upperEnd, upperHeight, 0, upperCavity, diameter, route);
+    } else {
+      upperLeg = routeLeg(route.upperPlan, walls, upperEnd, upperRiser, upperHeight, slope, upperCavity, diameter, route);
+      // The foot of the stack, under the fall of the upper leg
+      lowerLeg = routeLeg(route.plan, walls, lowerRiser, lowerEnd, lowerHeight, slope, lowerCavity, diameter, route);
+    }
+    List<double []> points = new ArrayList<double []>();
+    for (double [] point : up ? lowerLeg : upperLeg) {
+      points.add(up ? point : new double [] {point [0], point [1], point [2] + route.rise});
+    }
+    for (double [] point : up ? upperLeg : lowerLeg) {
+      points.add(up ? new double [] {point [0], point [1], point [2] + route.rise} : point);
+    }
+    route.points = points;
+    route.height = lowerHeight;
+    String place = "(" + format(lowerRiser.point [0]) + ", " + format(lowerRiser.point [1]) + ")";
+    route.way = (up ? "up" : "down") + " from the level " + fromLevel.getName() + " to the level " + toLevel.getName()
+        + " in the wall " + getId(upperWall) + " (" + upper.getName() + ") that stands over the wall " + getId(lowerWall)
+        + " (" + lower.getName() + "), at " + place + (command.has("riser") ? "" : ", the riser that makes it the shortest; \"riser\":[x,y] or \"riser\":\"W#\" chooses an other one")
+        + "; " + (walls && route.alongWalls ? "along the walls" : "across") + " of each level, "
+        + (high ? "over their ceilings" : format(-upperHeight) + " cm under the floor of " + upper.getName()
+            + (Double.isInfinite(upperCavity) ? "" : ", inside it,") + " and " + format(-lowerHeight) + " cm under the floor of " + lower.getName())
+        + (slope > 0 && !up ? ", falling " + format(slope * 100) + " cm per meter" : "")
+        + (walls && !route.alongWalls ? " (the walls of a level don't join the riser and its end: that part goes straight across)" : "");
+    return route;
+  }
+
+  /**
+   * Returns a remark if an end of a run given by a point is out of the rooms and the walls of its level.
+   */
+  private String describeOutside(AssistantCommand command, Level level, double [] point, HomePieceOfFurniture device) {
+    if (device == null && !command.getBoolean("outside", false)) {
+      double distance = getDistanceOutside(level, point [0], point [1]);
+      if (distance > OUTSIDE_REACH) {
+        return "[run_outside] the end [" + format(point [0]) + "," + format(point [1]) + "] is " + format(Math.round(distance))
+            + " cm outside the rooms and the walls of " + (level != null ? "the level " + level.getName() : "the home")
+            + ": check the point (the pixels of a picture aren't centimeters), or give \"outside\":true if the run goes out";
+      }
+    }
+    return null;
+  }
+
+  private Level getEndLevel(AssistantCommand command, String key, HomePieceOfFurniture device, Level defaultLevel, List<String> notes)
+      throws IOException {
+    if (device != null) {
+      return device.getLevel();
+    } else if (command.getString(key) != null) {
+      Level level = this.executor.getStructureCommands().getLevel(command, command.getAction(), notes, key);
+      if (level == null) {
+        throw new IOException("\"" + key + "\": no level has that name");
+      }
+      return level;
+    }
+    return defaultLevel;
+  }
+
+  /**
+   * Returns <code>true</code> if a device gets a hot and a cold line.
+   */
+  private static boolean isPairDevice(HomePieceOfFurniture device) {
+    AssistantSymbols.Type type = device != null ? getType(device) : null;
+    return type != null && type.name.matches("supply_stub|shower_valve|washer_box|sink");
+  }
+
   private void addRun(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
+    this.executor.warnUnknownKeys(command, ADD_RUN_KEYS);
     Object [] from = getRunEnd(command, "from");
     Object [] to = getRunEnd(command, "to");
     HomePieceOfFurniture fromDevice = from != null ? (HomePieceOfFurniture)from [1] : null;
@@ -2864,7 +4283,9 @@ final class AssistantDeviceCommands {
     // Its system: given, or the one of the device it starts from
     String system = command.getString("system");
     if (system == null) {
-      HomePieceOfFurniture device = fromDevice != null && getType(fromDevice) != null ? fromDevice : toDevice;
+      HomePieceOfFurniture device = fromDevice != null && getType(fromDevice) != null
+          && !"hvac.equipment".equals(AssistantDevices.getSystem(getType(fromDevice))) || toDevice == null || getType(toDevice) == null
+              ? fromDevice : toDevice;
       if (device == null || getType(device) == null) {
         throw new IOException("give the \"system\" of the run: " + join(AssistantDevices.SYSTEMS, ", "));
       }
@@ -2884,6 +4305,13 @@ final class AssistantDeviceCommands {
     if (!AssistantDevices.SYSTEMS.contains(system) || system.equals("electrical.panels")) {
       throw new IOException("\"system\" is one of " + join(AssistantDevices.SYSTEMS, ", "));
     }
+    // A duct joins the collar of the equipment it starts from or ends at
+    if (fromDevice != null) {
+      from [0] = getAnchor(fromDevice, system);
+    }
+    if (toDevice != null) {
+      to [0] = getAnchor(toDevice, system);
+    }
     String size = command.getString("size") != null && command.getString("size").trim().length() > 0
         ? command.getString("size").trim() : null;
     String circuit = command.getString("circuit") != null ? command.getString("circuit").trim()
@@ -2896,15 +4324,51 @@ final class AssistantDeviceCommands {
       }
     }
     String status = getStatus(command);
-    String temperature = command.getString("temperature") != null ? command.getString("temperature").trim().toLowerCase(Locale.ENGLISH) : null;
-    if (temperature != null && !temperature.equals("hot") && !temperature.equals("cold")) {
-      throw new IOException("\"temperature\" is hot or cold");
+    String temperatureKey = command.getString("temperature") != null ? "temperature" : "temp";
+    String temperature = command.getString(temperatureKey) != null ? command.getString(temperatureKey).trim().toLowerCase(Locale.ENGLISH) : null;
+    if (temperature != null && !temperature.matches("hot|cold|pair|both")) {
+      throw new IOException("\"temp\" is hot, cold, or pair for a hot and a cold line side by side");
     }
-    Level level = fromDevice != null ? fromDevice.getLevel() : toDevice != null ? toDevice.getLevel()
+    String temperatureReason = "";
+    if ("plumbing.supply".equals(system) && size != null && size.toLowerCase(Locale.ENGLISH).matches(".*\\b(hot|cold)\\b.*")) {
+      // "3/4 PEX hot": the word tells the line, and isn't part of the size
+      if (temperature == null) {
+        temperature = size.toLowerCase(Locale.ENGLISH).matches(".*\\bhot\\b.*") ? "hot" : "cold";
+      }
+      size = size.replaceAll("(?i)\\s*\\b(hot|cold)\\b", "").trim();
+      if (size.length() == 0) {
+        size = null;
+      }
+    }
+    if ("plumbing.supply".equals(system) && temperature == null) {
+      boolean heater = fromDevice != null && getType(fromDevice) != null && "water_heater".equals(getType(fromDevice).name)
+          || toDevice != null && getType(toDevice) != null && "water_heater".equals(getType(toDevice).name);
+      if (isPairDevice(fromDevice) || isPairDevice(toDevice)) {
+        temperature = "pair";
+        HomePieceOfFurniture pairDevice = isPairDevice(fromDevice) ? fromDevice : toDevice;
+        temperatureReason = "; a hot and a cold line, as " + describe(pairDevice) + " takes both (\"temp\":\"hot\" or \"cold\" draws one)";
+      } else if (heater) {
+        temperature = "hot";
+        temperatureReason = "; a hot line, as it " + (fromDevice != null && "water_heater".equals(getType(fromDevice).name)
+            ? "leaves" : "ends at") + " the water heater (\"temp\":\"cold\" draws its cold inlet)";
+      } else {
+        temperature = "cold";
+        temperatureReason = "; a cold line (\"temp\":\"hot\" or \"pair\" draws the hot one or both)";
+      }
+    } else if (!"plumbing.supply".equals(system)) {
+      temperature = null;
+    }
+    boolean pair = "pair".equals(temperature) || "both".equals(temperature);
+    Level defaultLevel = fromDevice != null ? fromDevice.getLevel() : toDevice != null ? toDevice.getLevel()
         : this.executor.getShapeCommands().getLevel(command, command.getAction(), notes);
+    Level fromLevel = getEndLevel(command, "from_level", fromDevice, defaultLevel, notes);
+    Level toLevel = getEndLevel(command, "to_level", toDevice, fromLevel, notes);
+    Level level = fromLevel;
     List<List<double []>> paths = new ArrayList<List<double []>>();
     List<String> temperatures = new ArrayList<String>();
-    RunPlan checkedPlan = null;
+    List<String> problems = new ArrayList<String>();
+    RunRoute checkedRoute = null;
+    boolean routed = false;
     String way;
     if (command.getParameters().get("points") instanceof List) {
       List<double []> points = new ArrayList<double []>();
@@ -2924,6 +4388,17 @@ final class AssistantDeviceCommands {
       if (points.size() > 200) {
         throw new IOException("a run has 200 points at most");
       }
+      if (pair) {
+        throw new IOException("\"points\" draw one line: give \"temp\":\"hot\" or \"cold\", and the points of the other line in an other run");
+      }
+      if (!points.isEmpty()) {
+        for (double [] end : new double [][] {points.get(0), points.get(points.size() - 1)}) {
+          String outside = describeOutside(command, level, end, null);
+          if (outside != null) {
+            problems.add(outside);
+          }
+        }
+      }
       paths.add(points);
       temperatures.add(temperature);
       way = "through the " + points.size() + " points given";
@@ -2936,7 +4411,6 @@ final class AssistantDeviceCommands {
       if (Double.isNaN(start [2])) {
         start [2] = 30;
       }
-      double ceiling = getCeilingHeight(level, fromDevice != null ? getHostWall(fromDevice.getProperty(HOST_PROPERTY)) : null);
       String via = command.getString("via") != null ? command.getString("via").trim().toLowerCase(Locale.ENGLISH)
           : system.startsWith("electrical") || system.startsWith("hvac") ? "ceiling" : "floor";
       if (!via.matches("ceiling|floor|vent|attic|joists|crawlspace|slab")) {
@@ -2945,6 +4419,7 @@ final class AssistantDeviceCommands {
       }
       if (via.equals("vent")) {
         // Up in the wall and out of the roof
+        double ceiling = getCeilingHeight(level, fromDevice != null ? getHostWall(fromDevice.getProperty(HOST_PROPERTY)) : null);
         List<double []> points = new ArrayList<double []>();
         points.add(start);
         points.add(new double [] {start [0], start [1], ceiling + command.getDouble("above", 60)});
@@ -2959,79 +4434,225 @@ final class AssistantDeviceCommands {
         if (to == null) {
           throw new IOException("give \"to\": the device, or the point [x,y] or [x,y,height], where the run ends");
         }
+        routed = true;
         double [] end = (double [])to [0];
         boolean high = via.equals("ceiling") || via.equals("attic");
-        String strategy = getStrategy(command);
-        List<Room> keptRooms = new ArrayList<Room>();
-        RunPlan plan = strategy.equals("walls")
-            ? new RunPlan(level, getKeepout(command, level, keptRooms), keptRooms, system.startsWith("plumbing")) : null;
-        boolean alongWalls = plan != null;
-        double height = command.getDouble("height", high ? ceiling + 10 : -15);
+        boolean walls = getStrategy(command).equals("walls");
         double slope = "plumbing.dwv".equals(system) ? command.getDouble("slope", 0.0208) : 0;
         if (!(slope >= 0 && slope <= 0.5)) {
           throw new IOException("\"slope\" is the fall of a drain, as 0.0208 for 1/4 in per foot");
         }
-        if ("plumbing.supply".equals(system) && temperature == null && fromDevice != null && getType(fromDevice) != null
-            && "supply_stub".equals(getType(fromDevice).name)) {
-          // The hot and the cold of a pair of stubs, side by side
-          Wall wall = getHostWall(fromDevice.getProperty(HOST_PROPERTY));
-          double dx = wall != null ? (wall.getXEnd() - wall.getXStart()) / wall.getLength() : 1;
-          double dy = wall != null ? (wall.getYEnd() - wall.getYStart()) / wall.getLength() : 0;
-          for (int side = -1; side <= 1; side += 2) {
-            // Hot at the left of who faces the wall
-            boolean hot = side * (dx * Math.cos(fromDevice.getAngle()) + dy * Math.sin(fromDevice.getAngle())) < 0;
-            double [] pairStart = {start [0] + dx * 10 * side, start [1] + dy * 10 * side, start [2]};
-            double [] pairEnd = {end [0] + (hot ? 0 : 6), end [1] + (hot ? 0 : 6), end [2]};
-            List<double []> points = null;
-            if (plan != null) {
-              RunEnd pairFrom = getRunEnd(pairStart, fromDevice);
-              pairFrom.offset = Math.max(0, Math.min(wall != null ? wall.getLength() : 0, pairFrom.offset + 10 * side));
-              points = routeRun(plan, pairFrom, getRunEnd(toDevice != null ? end : pairEnd, toDevice), height - (hot ? 0 : 5), 0);
-            }
-            if (points == null) {
-              alongWalls = false;
-              points = route(pairStart, pairEnd, height - (hot ? 0 : 5), 0);
-            }
-            paths.add(points);
-            temperatures.add(hot ? "hot" : "cold");
+        double diameter = ((Double)getRunStyle(system, size, null) [1]).doubleValue();
+        Map<Level, RunPlan> plans = new HashMap<Level, RunPlan>();
+        for (String outside : new String [] {describeOutside(command, fromLevel, start, fromDevice), describeOutside(command, toLevel, end, toDevice)}) {
+          if (outside != null) {
+            problems.add(outside);
           }
-        } else {
-          List<double []> points = plan != null ? routeRun(plan, getRunEnd(start, fromDevice), getRunEnd(end, toDevice), height, slope) : null;
-          if (points == null) {
-            alongWalls = false;
-            points = route(start, end, height, slope);
-          }
-          paths.add(points);
-          temperatures.add("plumbing.supply".equals(system) && temperature == null ? "cold" : temperature);
         }
-        way = (high ? "up in the wall, " + (alongWalls ? "along the walls " : "across ") + format(height) + " cm above the floor, over the ceiling"
-            : "down in the wall, " + (alongWalls ? "along the walls " : "across ") + format(-height) + " cm under the floor")
-            + (slope > 0 ? ", falling " + format(slope * 100) + " cm per meter" : "")
-            + (plan != null && !alongWalls ? " (the walls don't join its two ends" + (plan.keepout != null ? " out of the area to keep out of" : "")
-                + ": it goes straight across, along x then y)" : "");
-        if (plan != null) {
-          checkedPlan = plan;
+        way = null;
+        int count = pair ? 2 : 1;
+        // The device whose wall tells where the hot and the cold stand
+        HomePieceOfFurniture pairDevice = isPairDevice(fromDevice) ? fromDevice : isPairDevice(toDevice) ? toDevice : fromDevice;
+        Wall pairWall = pairDevice != null ? getHostWall(pairDevice.getProperty(HOST_PROPERTY)) : null;
+        double dx = pairWall != null ? (pairWall.getXEnd() - pairWall.getXStart()) / pairWall.getLength() : 1;
+        double dy = pairWall != null ? (pairWall.getYEnd() - pairWall.getYStart()) / pairWall.getLength() : 0;
+        for (int index = 0; index < count; index++) {
+          double [] runStart = start;
+          double [] runEnd = end;
+          RunEnd fromEnd = getRunEnd(start, fromDevice);
+          RunEnd toEnd = getRunEnd(end, toDevice);
+          String runTemperature = temperature;
+          if (pair) {
+            int side = index == 0 ? -1 : 1;
+            // Hot at the left of who faces the wall
+            boolean hot = pairDevice != null ? side * (dx * Math.cos(pairDevice.getAngle()) + dy * Math.sin(pairDevice.getAngle())) < 0 : index == 0;
+            runTemperature = hot ? "hot" : "cold";
+            double spacing = pairDevice != null && getType(pairDevice) != null && "washer_box".equals(getType(pairDevice).name) ? 7 : 10;
+            if (pairDevice == fromDevice || fromDevice == null) {
+              runStart = new double [] {start [0] + dx * spacing * side, start [1] + dy * spacing * side, start [2]};
+              fromEnd = getRunEnd(runStart, fromDevice);
+              fromEnd.offset = Math.max(0, Math.min(pairWall != null ? pairWall.getLength() : 0, fromEnd.offset + spacing * side));
+            }
+            if (pairDevice == toDevice && toDevice != null) {
+              runEnd = new double [] {end [0] + dx * spacing * side, end [1] + dy * spacing * side, end [2]};
+              toEnd = getRunEnd(runEnd, toDevice);
+              toEnd.offset = Math.max(0, Math.min(pairWall != null ? pairWall.getLength() : 0, toEnd.offset + spacing * side));
+            } else if (toDevice == null) {
+              runEnd = new double [] {end [0] + (hot ? 0 : 6), end [1] + (hot ? 0 : 6), end [2]};
+              toEnd = getRunEnd(runEnd, null);
+            }
+          }
+          RunRoute route = routeEnds(command, system, high, walls, fromLevel, fromEnd, toLevel, toEnd, index, count, slope, diameter, plans);
+          if (route == null) {
+            // No wall stands on both levels: across on the level it starts from, as before
+            route = new RunRoute();
+            route.level = fromLevel;
+            route.plan = getPlan(plans, command, fromLevel, system.startsWith("plumbing"));
+            double height = getTravelHeight(command, fromLevel, high, runStart, index, count, slope > 0, diameter);
+            double rise = toLevel.getElevation() - fromLevel.getElevation();
+            route.points = route(runStart, new double [] {runEnd [0], runEnd [1], Double.isNaN(runEnd [2]) ? Double.NaN : runEnd [2] + rise}, height, slope);
+            route.way = "straight across " + format(Math.abs(height)) + " cm " + (high ? "above" : "under") + " the floor of "
+                + fromLevel.getName() + ": no wall of " + toLevel.getName() + " stands over a wall of " + fromLevel.getName()
+                + " to go from a level to the other. \"riser\":[x,y] gives the place of a chase";
+            problems.add("[run_no_riser] no wall lines up on the levels " + fromLevel.getName() + " and " + toLevel.getName()
+                + " to take the run from one to the other");
+          }
+          level = route.level;
+          checkedRoute = route;
+          paths.add(route.points);
+          temperatures.add(runTemperature);
+          if (way == null) {
+            way = route.way;
+          }
+          for (String remark : route.remarks) {
+            if (!problems.contains(remark)) {
+              problems.add(remark);
+            }
+          }
         }
       }
     }
     List<String> done = new ArrayList<String>();
-    List<String> problems = new ArrayList<String>();
     double total = 0;
     for (int i = 0; i < paths.size(); i++) {
       HomePieceOfFurniture piece = createRun(level, paths.get(i), system, size, temperatures.get(i), circuit,
           status != null ? status : command.getParameters().get("points") != null ? "as_built" : "assumed", fromDevice, toDevice);
+      if (routed) {
+        // What it was routed with, to route it again when a device or a wall moves
+        Map<String, Object> run = new LinkedHashMap<String, Object>();
+        for (Map.Entry<?, ?> entry : getRun(piece).entrySet()) {
+          run.put(String.valueOf(entry.getKey()), entry.getValue());
+        }
+        Map<String, Object> parameters = new LinkedHashMap<String, Object>(command.getParameters());
+        parameters.remove("action");
+        run.put("command", parameters);
+        piece.setProperty(RUN_PROPERTY, AssistantShapeCommands.toJson(run));
+      }
       this.executor.getShapeCommands().add(piece);
       tally [0]++;
       done.add(getId(piece) + " \"" + piece.getName() + "\"");
       total += getRunLength(piece);
-      problems.addAll(getRunProblems(piece, getRunPoints(getRun(piece)), checkedPlan != null ? checkedPlan : new RunPlan(level, null, null, false)));
+      RunPlan plan = checkedRoute != null ? checkedRoute.plan : new RunPlan(level, null, null, false);
+      for (String problem : getRunProblems(piece, getRunPoints(getRun(piece)), plan,
+               checkedRoute != null ? checkedRoute.upperPlan : null, checkedRoute != null ? checkedRoute.rise : 0)) {
+        problems.add(problem);
+      }
     }
     HomeItemTags.showTagsColumn(this.home);
     notes.add("Added the " + (done.size() == 1 ? "run " : "runs ") + join(done, " and ") + " (" + system + "), " + way + ": "
-        + format(total / 100) + " m" + (circuit != null ? ", circuit \"" + circuit + "\"" : "")
-        + ". It is inside the walls, the floor or the ceiling: get_3d_image with \"xray_walls\":true shows it, the plan draws it "
-        + "as a line, and it doesn't follow the walls or the devices that move"
+        + format(total / 100) + " m" + (circuit != null ? ", circuit \"" + circuit + "\"" : "") + temperatureReason
+        + ". It is inside the walls, the floor or the ceiling: get_3d_image with \"xray_walls\":true or set_plan_preset with "
+        + "\"xray_walls\":true shows it, the plan draws it as a line, and modify_device routes it again when its device moves"
         + (problems.isEmpty() ? "" : ". To look at: " + join(problems, "; ")));
+  }
+
+  /**
+   * Routes again the assumed runs that end at a device that moved, with what they were routed with.
+   * @return what to tell about them, or <code>null</code> if no run ends at the device
+   */
+  private String rerouteRuns(HomePieceOfFurniture device, boolean reroute, int [] tally, List<String> notes) {
+    List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
+    collect(this.home.getFurniture(), pieces);
+    List<Selectable> oldRuns = new ArrayList<Selectable>();
+    Map<String, Map<String, Object>> commands = new LinkedHashMap<String, Map<String, Object>>();
+    List<String> circuits = new ArrayList<String>();
+    int asBuilt = 0;
+    int assumed = 0;
+    for (HomePieceOfFurniture piece : pieces) {
+      Map<?, ?> run = getRun(piece);
+      if (run == null || !device.getId().equals(run.get("from")) && !device.getId().equals(run.get("to"))) {
+        continue;
+      }
+      if (!"assumed".equals(run.get("status"))) {
+        asBuilt++;
+        continue;
+      }
+      assumed++;
+      Map<String, Object> parameters = null;
+      if (run.get("command") instanceof Map) {
+        parameters = new LinkedHashMap<String, Object>();
+        for (Map.Entry<?, ?> entry : ((Map<?, ?>)run.get("command")).entrySet()) {
+          parameters.put(String.valueOf(entry.getKey()), entry.getValue());
+        }
+      } else if (run.get("circuit") != null && String.valueOf(run.get("system")).startsWith("electrical")
+                 && run.get("from") != null && run.get("to") != null) {
+        // A cable of route_circuit
+        if (!circuits.contains(String.valueOf(run.get("circuit")))) {
+          circuits.add(String.valueOf(run.get("circuit")));
+        }
+        continue;
+      } else {
+        // A run of an older version: from what it tells
+        List<double []> points = getRunPoints(run);
+        HomePieceOfFurniture fromDevice = run.get("from") != null ? findPieceById(String.valueOf(run.get("from"))) : null;
+        HomePieceOfFurniture toDevice = run.get("to") != null ? findPieceById(String.valueOf(run.get("to"))) : null;
+        if (points.size() < 2 || fromDevice == null && run.get("from") != null || toDevice == null && run.get("to") != null) {
+          continue;
+        }
+        parameters = new LinkedHashMap<String, Object>();
+        parameters.put("from", fromDevice != null ? (Object)getId(fromDevice) : toList(points.get(0)));
+        parameters.put("to", toDevice != null ? (Object)getId(toDevice) : toList(points.get(points.size() - 1)));
+        parameters.put("system", run.get("system"));
+        parameters.put("size", run.get("size"));
+        if (run.get("circuit") != null) {
+          parameters.put("circuit", run.get("circuit"));
+        }
+        double lowest = Double.MAX_VALUE;
+        for (int i = 1; i < points.size() - 1; i++) {
+          lowest = Math.min(lowest, points.get(i) [2]);
+        }
+        parameters.put("via", lowest < 0 ? "floor" : "ceiling");
+        if (run.get("temperature") != null && !isPairDevice(fromDevice) && !isPairDevice(toDevice)) {
+          parameters.put("temp", run.get("temperature"));
+        }
+      }
+      oldRuns.add(piece);
+      commands.put(AssistantShapeCommands.toJson(parameters), parameters);
+    }
+    if (assumed + asBuilt == 0) {
+      return null;
+    } else if (!reroute || assumed == 0) {
+      return (assumed + asBuilt) + (assumed + asBuilt == 1 ? " run still ends" : " runs still end") + " where " + describe(device) + " was"
+          + (assumed > 0 ? ": modify_device without \"reroute\":false routes the assumed ones again" : ": they are as built, and "
+              + "aren't routed again; delete them and draw them with add_run and \"points\"");
+    }
+    if (!oldRuns.isEmpty()) {
+      this.executor.beginTurnUpdate();
+      this.homeController.getPlanController().deleteItems(oldRuns);
+      tally [5] += oldRuns.size();
+    }
+    List<String> subNotes = new ArrayList<String>();
+    int failed = 0;
+    for (Map<String, Object> parameters : commands.values()) {
+      try {
+        addRun(new AssistantCommand("add_run", parameters), tally, subNotes);
+      } catch (IOException ex) {
+        failed++;
+        subNotes.add("To look at: a run couldn't be routed again (" + ex.getMessage() + ")");
+      }
+    }
+    for (String circuit : circuits) {
+      try {
+        Map<String, Object> parameters = new LinkedHashMap<String, Object>();
+        parameters.put("circuit", circuit);
+        routeCircuit(new AssistantCommand("route_circuit", parameters), tally, subNotes);
+      } catch (IOException ex) {
+        failed++;
+        subNotes.add("To look at: the circuit \"" + circuit + "\" couldn't be routed again (" + ex.getMessage() + ")");
+      }
+    }
+    List<String> remarks = new ArrayList<String>();
+    for (String note : subNotes) {
+      int index = note.indexOf("To look at: ");
+      if (index >= 0) {
+        remarks.add(note.substring(index + "To look at: ".length()));
+      }
+    }
+    return "The runs that end at " + describe(device) + " were routed again with the options they had: " + oldRuns.size()
+        + (oldRuns.size() == 1 ? " run" : " runs") + (circuits.isEmpty() ? "" : " and the " + (circuits.size() == 1 ? "circuit " : "circuits ")
+            + join(circuits, ", ") + " with " + (circuits.size() == 1 ? "its keepout and its" : "their keepouts and their") + " strategy")
+        + (asBuilt > 0 ? "; " + asBuilt + (asBuilt == 1 ? " run as built stays" : " runs as built stay") + " where " + (asBuilt == 1 ? "it was" : "they were") : "")
+        + " (\"reroute\":false leaves them)" + (remarks.isEmpty() ? "" : ". To look at: " + join(remarks, "; "));
   }
 
   /**
@@ -3065,7 +4686,29 @@ final class AssistantDeviceCommands {
     if (name.length() == 0) {
       throw new IOException("give the \"circuit\" to route");
     }
-    Map<String, Object> circuit = findCircuit(getCircuits(), name);
+    List<Map<String, Object>> circuits = getCircuits();
+    Map<String, Object> circuit = findCircuit(circuits, name);
+    if (circuit != null) {
+      // Its keepout and its strategy are kept with it, and used when it is routed again
+      if (command.has("keepout") || command.has("strategy")) {
+        getStrategy(command);
+        for (String key : new String [] {"keepout", "strategy"}) {
+          if (command.has(key)) {
+            circuit.put(key, command.getParameters().get(key));
+          }
+        }
+        changeHomeProperty(CIRCUITS_PROPERTY, AssistantShapeCommands.toJson(circuits));
+      }
+      if (!command.has("keepout") && circuit.get("keepout") != null || !command.has("strategy") && circuit.get("strategy") != null) {
+        Map<String, Object> parameters = new LinkedHashMap<String, Object>(command.getParameters());
+        for (String key : new String [] {"keepout", "strategy"}) {
+          if (!parameters.containsKey(key) && circuit.get(key) != null) {
+            parameters.put(key, circuit.get(key));
+          }
+        }
+        command = new AssistantCommand(command.getAction(), parameters);
+      }
+    }
     List<HomePieceOfFurniture> devices = new ArrayList<HomePieceOfFurniture>();
     for (HomePieceOfFurniture device : getDevices()) {
       if (name.equalsIgnoreCase(device.getProperty(AssistantScheduleCommands.SYMBOL_CIRCUIT_PROPERTY))
@@ -3195,6 +4838,7 @@ final class AssistantDeviceCommands {
             ? "up in the walls beside the doors and the windows, then along the walls over the ceiling; a light of a ceiling is "
                 + "joined straight from the closest wall, or from the light before it"
             : "up in the walls and straight across over the ceiling")
+        + (command.has("keepout") ? "; it keeps out of what \"keepout\" lists, which is kept with the circuit" : "")
         + (risers > 0 ? "; " + risers + (risers == 1 ? " cable goes" : " cables go") + " up through the floor to the level above" : "")
         + (straight > 0 ? "; " + straight + (straight == 1 ? " cable goes" : " cables go") + " straight across, as the walls don't join its ends" : "")
         + (oldRuns.isEmpty() ? "" : "; its " + oldRuns.size() + " assumed runs were replaced")
@@ -3337,6 +4981,67 @@ final class AssistantDeviceCommands {
    * Returns the parts {from, to} of a wall side that a room faces where a device can stand at a height:
    * what is left once the doors, and the windows that come down to that height, are taken out.
    */
+  /**
+   * Returns {wall, whether it's on its left side, distance from its start} of a device that stands on a wall, or <code>null</code>.
+   */
+  private Object [] getOutletPlace(HomePieceOfFurniture device) {
+    AssistantSymbols.Type type = getType(device);
+    String host = device.getProperty(HOST_PROPERTY);
+    Wall wall = getHostWall(host);
+    if (type == null || !AssistantDevices.isOutlet(type) || wall == null) {
+      return null;
+    }
+    try {
+      String [] values = host.split(";");
+      return new Object [] {wall, Boolean.valueOf("left".equals(values [1])), Double.valueOf(values [2])};
+    } catch (RuntimeException ex) {
+      return null;
+    }
+  }
+
+  /**
+   * Returns the distance along the walls from a point of a wall space to an outlet: on the same wall
+   * space, or around the corner where the wall space of the outlet meets it, as wall space continues
+   * around a corner. A door, or two corners, between them make it infinite.
+   * @param outletPlace {wall, whether it's on its left side, distance from its start}
+   */
+  private static double getDistanceAlongWalls(HomeQuantities.Facing facing, double [] space, double at, Object [] outletPlace,
+                                              List<HomeQuantities.Facing> facings, double height) {
+    Wall outletWall = (Wall)outletPlace [0];
+    boolean outletLeft = ((Boolean)outletPlace [1]).booleanValue();
+    double outletOffset = ((Double)outletPlace [2]).doubleValue();
+    if (facing.wallQuantity.wall == outletWall && facing.left == outletLeft) {
+      return outletOffset >= space [0] - CASING - 1 && outletOffset <= space [1] + CASING + 1 ? Math.abs(at - outletOffset) : Double.MAX_VALUE;
+    }
+    double best = Double.MAX_VALUE;
+    for (HomeQuantities.Facing other : facings) {
+      if (other.wallQuantity.wall != outletWall || other.left != outletLeft || outletOffset < other.start - 2 || outletOffset > other.end + 2) {
+        continue;
+      }
+      for (double [] otherSpace : getWallSpaces(other, height)) {
+        if (outletOffset < otherSpace [0] - CASING - 1 || outletOffset > otherSpace [1] + CASING + 1) {
+          continue;
+        }
+        for (double end : space) {
+          if (Math.abs(end - facing.start) > 2 && Math.abs(end - facing.end) > 2) {
+            continue;
+          }
+          double [] corner = getPlaceOnWall(facing.wallQuantity.wall, end, facing.left, 0);
+          for (double otherEnd : otherSpace) {
+            if (Math.abs(otherEnd - other.start) > 2 && Math.abs(otherEnd - other.end) > 2) {
+              continue;
+            }
+            double [] otherCorner = getPlaceOnWall(outletWall, otherEnd, outletLeft, 0);
+            if (Math.hypot(corner [0] - otherCorner [0], corner [1] - otherCorner [1]) < 35) {
+              best = Math.min(best, Math.abs(at - end) + Math.abs(outletOffset - otherEnd));
+            }
+          }
+        }
+      }
+    }
+    return best;
+  }
+
   private static List<double []> getWallSpaces(HomeQuantities.Facing facing, double height) {
     List<double []> spaces = new ArrayList<double []>();
     spaces.add(new double [] {facing.start, facing.end});
@@ -3631,11 +5336,50 @@ final class AssistantDeviceCommands {
           remarks.add("no basin was found in the room: no outlet was placed (a bathroom takes one by each basin, not along its walls)");
         }
       }
-      // Along the walls
+      // Along the walls, the longest wall spaces first: a short one beside a corner may be in reach of
+      // the outlet of the wall around that corner, as wall space continues around a corner
+      List<Object []> wallSpaces = new ArrayList<Object []>();
       for (HomeQuantities.Facing facing : isBathroom(room) ? Collections.<HomeQuantities.Facing>emptyList() : facings) {
         for (double [] space : getWallSpaces(facing, outlet.height)) {
+          if (space [1] - space [0] >= MIN_WALL_SPACE) {
+            wallSpaces.add(new Object [] {facing, space});
+          }
+        }
+      }
+      Collections.sort(wallSpaces, new java.util.Comparator<Object []>() {
+          public int compare(Object [] space1, Object [] space2) {
+            return Double.compare(((double [])space2 [1]) [1] - ((double [])space2 [1]) [0], ((double [])space1 [1]) [1] - ((double [])space1 [1]) [0]);
+          }
+        });
+      for (Object [] wallSpace : wallSpaces) {
+        HomeQuantities.Facing facing = (HomeQuantities.Facing)wallSpace [0];
+        {
+          double [] space = (double [])wallSpace [1];
           double length = space [1] - space [0];
-          if (length < MIN_WALL_SPACE) {
+          // In reach of the outlets placed so far, measured along the walls
+          List<Object []> placed = new ArrayList<Object []>();
+          for (HomePieceOfFurniture device : devices) {
+            Object [] place = getOutletPlace(device);
+            if (place != null) {
+              placed.add(place);
+            }
+          }
+          for (Proposal proposal : proposals) {
+            if (AssistantDevices.isOutlet(proposal.type) && proposal.wall != null) {
+              placed.add(new Object [] {proposal.wall, Boolean.valueOf(proposal.left), Double.valueOf(proposal.offset)});
+            }
+          }
+          double worst = 0;
+          for (double at = space [0]; at <= space [1] + 0.01 && !placed.isEmpty(); at += 10) {
+            double closest = Double.MAX_VALUE;
+            for (Object [] place : placed) {
+              closest = Math.min(closest, getDistanceAlongWalls(facing, space, at, place, facings, outlet.height));
+            }
+            worst = Math.max(worst, closest);
+          }
+          if (!placed.isEmpty() && worst <= OUTLET_REACH) {
+            remarks.add("the wall space of " + format(length) + " cm of " + getId(facing.wallQuantity.wall) + " gets no outlet: every "
+                + "point of it is " + format(Math.round(worst)) + " cm at most along the walls from an outlet, around the corner");
             continue;
           }
           int count = (int)Math.ceil(length / (2 * OUTLET_REACH) - 1E-6);
@@ -3649,7 +5393,17 @@ final class AssistantDeviceCommands {
               proposal.reason += ", " + format(proposal.height) + " cm high over " + describe(counter)
                   + " (" + format(counter.getElevation() + counter.getHeight()) + " cm)";
             }
-            if (!hasDeviceNear(devices, proposals, proposal.x, proposal.y, OUTLET_REACH * 0.6, outletTypes)) {
+            // Not beside an outlet of the same wall space, or of the one around the corner
+            boolean near = false;
+            for (Object [] place : placed) {
+              near |= getDistanceAlongWalls(facing, space, proposal.offset, place, facings, outlet.height) < OUTLET_REACH * 0.6;
+            }
+            for (HomePieceOfFurniture device : devices) {
+              // An outlet that stands on no wall, by its distance in the room
+              near |= getType(device) != null && AssistantDevices.isOutlet(getType(device)) && getOutletPlace(device) == null
+                  && Math.hypot(device.getX() - proposal.x, device.getY() - proposal.y) < OUTLET_REACH * 0.6;
+            }
+            if (!near) {
               proposals.add(proposal);
             }
           }
@@ -4034,7 +5788,7 @@ final class AssistantDeviceCommands {
     if (!dryRun && total > 0) {
       HomeItemTags.showTagsColumn(this.home);
       text.append("\nThey are marked as proposed (modify_device with \"status\":\"as_built\" once they are checked). ")
-          .append("The wall space that goes on around a corner and the loads of the circuits aren't worked out: ")
+          .append("Wall space is followed around one corner, not two, and the loads of the circuits aren't worked out: ")
           .append("check_systems reports what is left");
     }
     notes.add(text.toString());
@@ -4211,8 +5965,11 @@ final class AssistantDeviceCommands {
               double [] place = getPlaceOnWall(wall, at, facing.left, 12);
               double closest = Double.MAX_VALUE;
               for (HomePieceOfFurniture outlet : outlets) {
-                // Along the walls: the distance in the room is the least it can be
-                closest = Math.min(closest, Math.hypot(outlet.getX() - place [0], outlet.getY() - place [1]));
+                // Along the walls, around a corner too; an outlet on no wall, by the distance in the room
+                Object [] outletPlace = getOutletPlace(outlet);
+                closest = Math.min(closest, outletPlace != null
+                    ? getDistanceAlongWalls(facing, space, at, outletPlace, roomFacings.get(room), 30)
+                    : Math.hypot(outlet.getX() - place [0], outlet.getY() - place [1]));
               }
               worst = Math.max(worst, closest);
             }
@@ -4264,7 +6021,29 @@ final class AssistantDeviceCommands {
         plan = new RunPlan(piece.getLevel(), null, null, false);
         plans.put(piece.getLevel(), plan);
       }
-      for (String problem : getRunProblems(piece, getRunPoints(run), plan)) {
+      // A run whose device moved away from its end
+      List<double []> runPoints = getRunPoints(run);
+      String [] endKeys = {"from", "to"};
+      for (int i = 0; i < 2 && runPoints.size() >= 2; i++) {
+        if (run.get(endKeys [i]) != null) {
+          HomePieceOfFurniture device = findPieceById(String.valueOf(run.get(endKeys [i])));
+          double [] end = runPoints.get(i == 0 ? 0 : runPoints.size() - 1);
+          if (device == null) {
+            warnings.add("[run_detached] " + describe(piece) + " " + (i == 0 ? "starts" : "ends")
+                + " at a device that is gone: delete it or route it again");
+          } else {
+            double [] anchor = getAnchor(device, String.valueOf(run.get("system")));
+            double distance = Math.hypot(anchor [0] - end [0], anchor [1] - end [1]);
+            if (distance > 30) {
+              warnings.add("[run_detached] " + describe(piece) + " " + (i == 0 ? "starts " : "ends ") + format(Math.round(distance))
+                  + " cm from " + describe(device) + ", which moved: "
+                  + ("assumed".equals(run.get("status")) ? "route it again (route_circuit, or add_run after deleting it)"
+                      : "it is as built - draw it again with add_run and \"points\" if the device really moved"));
+            }
+          }
+        }
+      }
+      for (String problem : getRunProblems(piece, runPoints, plan)) {
         if (problem.startsWith("[run_diagonal]")) {
           infos.add(problem + ": add_run and route_circuit follow the walls unless \"strategy\":\"direct\"");
         } else {

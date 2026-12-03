@@ -667,6 +667,10 @@ final class AssistantFurnitureBuilder {
    */
   private float addRoundShape(Map<?, ?> part, String shape) {
     float diameter = getNumber(part, "diameter", Float.NaN);
+    if (Float.isNaN(diameter) && !Float.isNaN(getNumber(part, "radius", Float.NaN))) {
+      // The radius of the circle in the middle of the tube of a ring, or the one of a capsule
+      diameter = 2 * getNumber(part, "radius", Float.NaN);
+    }
     String axis = part.get("axis") != null ? part.get("axis").toString().trim().toLowerCase(Locale.ENGLISH) : "z";
     if (!"x".equals(axis) && !"y".equals(axis)) {
       axis = "z";

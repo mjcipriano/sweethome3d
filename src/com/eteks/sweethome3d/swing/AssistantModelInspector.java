@@ -61,6 +61,41 @@ public class AssistantModelInspector implements AssistantCommandExecutor.ModelIn
     return modelRoot [0];
   }
 
+  public byte [] tintImage(Content image, Integer tint, float brightness) throws IOException {
+    java.io.InputStream in = image.openStream();
+    java.awt.image.BufferedImage source;
+    try {
+      source = javax.imageio.ImageIO.read(in);
+    } finally {
+      in.close();
+    }
+    if (source == null) {
+      throw new IOException("the image of the texture can't be read");
+    }
+    int width = source.getWidth();
+    int height = source.getHeight();
+    java.awt.image.BufferedImage tinted = new java.awt.image.BufferedImage(width, height,
+        source.getColorModel().hasAlpha() ? java.awt.image.BufferedImage.TYPE_INT_ARGB : java.awt.image.BufferedImage.TYPE_INT_RGB);
+    float red = (tint != null ? ((tint.intValue() >> 16) & 0xFF) / 255f : 1) * brightness;
+    float green = (tint != null ? ((tint.intValue() >> 8) & 0xFF) / 255f : 1) * brightness;
+    float blue = (tint != null ? (tint.intValue() & 0xFF) / 255f : 1) * brightness;
+    int [] row = new int [width];
+    for (int y = 0; y < height; y++) {
+      source.getRGB(0, y, width, 1, row, 0, width);
+      for (int x = 0; x < width; x++) {
+        int pixel = row [x];
+        int r = Math.min(255, Math.round(((pixel >> 16) & 0xFF) * red));
+        int g = Math.min(255, Math.round(((pixel >> 8) & 0xFF) * green));
+        int b = Math.min(255, Math.round((pixel & 0xFF) * blue));
+        row [x] = (pixel & 0xFF000000) | (r << 16) | (g << 8) | b;
+      }
+      tinted.setRGB(0, y, width, 1, row, 0, width);
+    }
+    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+    javax.imageio.ImageIO.write(tinted, "png", out);
+    return out.toByteArray();
+  }
+
   public List<String> getMaterialNames(Content model) throws IOException {
     List<String> names = new ArrayList<String>();
     for (HomeMaterial material : ModelManager.getInstance().getMaterials(load(model))) {

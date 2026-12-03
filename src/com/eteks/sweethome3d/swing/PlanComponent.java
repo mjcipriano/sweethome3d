@@ -3355,7 +3355,14 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     paintRooms(g2D, selectedItems, level, planScale, foregroundColor, paintMode);
 
     checkCurrentThreadIsntInterrupted(paintMode);
-    paintWalls(g2D, selectedItems, level, planScale, backgroundColor, foregroundColor, paintMode);
+    // In the plan of a trade, the walls are drawn gray under its devices
+    String wallsPreset = HomeSystems.getPreset(this.home.getProperty(HomeSystems.PRESET_PROPERTY));
+    Color wallsColor = HomeSystems.isFurnitureFaded(wallsPreset) && paintMode != PaintMode.CLIPBOARD
+        ? new Color((foregroundColor.getRed() * 2 + backgroundColor.getRed() * 3) / 5,
+              (foregroundColor.getGreen() * 2 + backgroundColor.getGreen() * 3) / 5,
+              (foregroundColor.getBlue() * 2 + backgroundColor.getBlue() * 3) / 5)
+        : foregroundColor;
+    paintWalls(g2D, selectedItems, level, planScale, backgroundColor, wallsColor, paintMode);
 
     checkCurrentThreadIsntInterrupted(paintMode);
     // The pieces of lower levels may be outlined or hidden at this level
@@ -3430,8 +3437,16 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
       }
       drawnFurniture = deviceFurniture;
     }
-    paintFurniture(g2D, drawnFurniture, selectedItems, level,
-        planScale, backgroundColor, foregroundColor, getFurnitureOutlineColor(), paintMode, true);
+    // The devices too small to be read at this scale are drawn larger, at the size they have on paper
+    this.enlargedDevices = paintMode != PaintMode.CLIPBOARD
+        ? PlanSystemsPainter.getEnlargedDevices(shownDevices, selectedItems, planScale)
+        : null;
+    try {
+      paintFurniture(g2D, drawnFurniture, selectedItems, level,
+          planScale, backgroundColor, foregroundColor, getFurnitureOutlineColor(), paintMode, true);
+    } finally {
+      this.enlargedDevices = null;
+    }
     if (paintMode != PaintMode.CLIPBOARD) {
       paintCutOuts(g2D, this.home.getFurniture(), level, planScale, foregroundColor);
       // The switch legs, the circuits and the legend of the devices
@@ -4077,6 +4092,9 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
   /**
    * Paints walls.
    */
+  /** The devices drawn larger than they are while the furniture is painted, with the factor of each one. */
+  private Map<HomePieceOfFurniture, Float> enlargedDevices;
+
   private void paintWalls(Graphics2D g2D, List<Selectable> selectedItems, Level level, float planScale,
                           Color backgroundColor, Color foregroundColor, PaintMode paintMode) {
     Collection<Wall> paintedWalls;
@@ -4960,6 +4978,17 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
       g2D.translate(bounds.getCenterX(), bounds.getCenterY());
       g2D.rotate(piece.getAngle());
       float pieceDepth = piece.getDepthInPlan();
+      Float symbolFactor = this.enlargedDevices != null ? this.enlargedDevices.get(piece) : null;
+      if (symbolFactor != null) {
+        // The symbol of a device too small to be read grows from the face of its wall
+        if (piece.getProperty("deviceHost") != null) {
+          g2D.translate(0, -pieceDepth / 2);
+          g2D.scale(symbolFactor.floatValue(), symbolFactor.floatValue());
+          g2D.translate(0, pieceDepth / 2);
+        } else {
+          g2D.scale(symbolFactor.floatValue(), symbolFactor.floatValue());
+        }
+      }
       // Scale icon to fit in its area
       if (piece.isModelMirrored()
           && piece.getRoll() == 0) {
