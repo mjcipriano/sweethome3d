@@ -119,7 +119,7 @@ final class AssistantDevices {
     String name = type.name;
     if (name.equals("panel")) {
       return "electrical.panels";
-    } else if (name.contains("outlet")) {
+    } else if (name.contains("outlet") || name.equals("junction_box")) {
       return "electrical.power";
     } else if (name.contains("switch") || name.contains("light") || name.equals("fan") || name.equals("exhaust_fan")) {
       return "electrical.lighting";
@@ -131,11 +131,21 @@ final class AssistantDevices {
       return "plumbing.dwv";
     } else if (AssistantSymbols.PLUMBING.equals(type.category)) {
       return "plumbing.supply";
-    } else if (name.equals("return_grille")) {
+    } else if (name.equals("return_grille") || name.equals("ceiling_return")) {
       return "hvac.return";
+    } else if (isEquipment(type)) {
+      return "hvac.equipment";
     } else {
       return "hvac.supply";
     }
+  }
+
+  /**
+   * Returns <code>true</code> if a type of symbol is a piece of equipment of the heating and the cooling.
+   */
+  static boolean isEquipment(AssistantSymbols.Type type) {
+    return type.name.equals("air_handler") || type.name.equals("furnace") || type.name.equals("condenser")
+        || type.name.equals("attic_ladder");
   }
 
   /**

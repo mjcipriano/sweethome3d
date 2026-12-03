@@ -78,6 +78,28 @@ final class PlanSystemsPainter {
     return devices;
   }
 
+  /** The size under which the symbol of a device isn't read: 5 mm on paper, 14 pixels on the screen. */
+  static final float MIN_SYMBOL_SIZE = 14;
+
+  /**
+   * Returns the devices drawn too small to be read at a scale, with the factor that draws each one
+   * at {@value #MIN_SYMBOL_SIZE} pixels or points, the same size on paper whatever the scale of the
+   * plan. The selected ones are left as they are, under their handles.
+   */
+  static Map<HomePieceOfFurniture, Float> getEnlargedDevices(List<HomePieceOfFurniture> devices, List<? extends Object> selectedItems,
+                                                              float planScale) {
+    Map<HomePieceOfFurniture, Float> enlarged = new java.util.IdentityHashMap<HomePieceOfFurniture, Float>();
+    for (HomePieceOfFurniture device : devices) {
+      float size = Math.max(device.getWidth(), device.getDepth());
+      if (device.getPlanIcon() != null && !selectedItems.contains(device) && size > 0 && size <= 60
+          && size * planScale < MIN_SYMBOL_SIZE) {
+        // Three times at most, not to hide a room at the scale of a site plan
+        enlarged.put(device, Float.valueOf(Math.min(3, MIN_SYMBOL_SIZE / (size * planScale))));
+      }
+    }
+    return enlarged;
+  }
+
   /**
    * Paints the runs - cables, pipes and ducts - of a level as lines: cables solid, low voltage in
    * dashes and dots, cold blue and hot red, drains thick and green, gas in yellow dashes, ducts as

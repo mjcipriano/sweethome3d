@@ -1614,8 +1614,19 @@ public class HomeMCPHandler {
         "Draws pieces of furniture in another of their states for this picture only, without changing the home: "
         + "{\"F1\":\"reclined\"} (see the add_state and set_state commands), for views before and after"));
     image3DProperties.put("xray_walls", property("boolean",
-        "true draws the walls three quarters transparent, for this picture only, to show the cables, the pipes and the ducts "
-        + "that add_run put inside them (a number from 0.1 to 0.95 gives another transparency)"));
+        "true draws the walls three quarters transparent and leaves out the floors, the ceilings and the roofs, for this "
+        + "picture only, to show the cables, the pipes and the ducts that add_run and route_circuit put inside them, drawn "
+        + "thicker in the color of their trade (a number from 0.1 to 0.95 gives another transparency). The answer tells "
+        + "what the X-ray drew: if it doesn't, the client didn't send the option, and the command set_plan_preset with "
+        + "\"xray_walls\":true does the same for every picture"));
+    image3DProperties.put("run_width", property("number", "With xray_walls: the thickness in cm the runs are drawn with "
+        + "(3.5 by default, from 1 to 12)"));
+    image3DProperties.put("highlight_circuit", property("string", "The name of a circuit: an X-ray picture where its runs are "
+        + "drawn thick in magenta and the other ones in gray"));
+    image3DProperties.put("studs", property("boolean", "true draws, in an X-ray picture, the framing of the straight walls: plates, "
+        + "studs every 40.64 cm (16 in, or \"stud_spacing\") from the start of each wall, headers and sills at the doors and the "
+        + "windows. It is where studs would be by the usual rules, not where they are"));
+    image3DProperties.put("stud_spacing", property("number", "With studs: the distance between studs in cm (40.64 by default; 61 for 24 in)"));
     image3DProperties.put("xray", property("boolean", "true draws the trees and the shrubs built by add_tree and add_shrub pale "
         + "and seen through, to see what is behind them"));
     image3DProperties.put("season", enumProperty("Draws the generated trees and shrubs in this season for this picture, "
@@ -4034,7 +4045,8 @@ public class HomeMCPHandler {
     if (sweep == null && (!occludingPieces.isEmpty() || !onlyIds.isEmpty() || this.detached
                           || arguments.get("exclude_tags") != null || arguments.get("include_tags") != null
                           || arguments.get("hide_ids") != null || arguments.get("xray") != null
-                          || arguments.get("xray_walls") != null
+                          || arguments.get("xray_walls") != null || this.home.getEnvironment().getWallsAlpha() >= 0.5f
+                          || arguments.get("highlight_circuit") != null || arguments.get("studs") != null
                           || arguments.get("states") != null
                           || arguments.get("season") != null || arguments.get("cutaway") != null
                           || arguments.get("date") != null || arguments.get("time") != null)) {
@@ -4054,10 +4066,81 @@ public class HomeMCPHandler {
       }
       double cutaway = number(arguments, "cutaway", Double.NaN);
       drawnHome = this.home.clone();
-      if (arguments.get("xray_walls") != null && !Boolean.FALSE.equals(arguments.get("xray_walls"))) {
+      // Asked for this picture, or set for every picture by set_plan_preset
+      boolean xrayWalls = arguments.get("xray_walls") != null ? !Boolean.FALSE.equals(arguments.get("xray_walls"))
+          && !"false".equalsIgnoreCase(String.valueOf(arguments.get("xray_walls")))
+          : this.home.getEnvironment().getWallsAlpha() >= 0.5f || arguments.get("highlight_circuit") != null
+              || Boolean.TRUE.equals(arguments.get("studs"));
+      String highlightedCircuit = string(arguments, "highlight_circuit");
+      String xrayText = "";
+      if (xrayWalls) {
         // The walls seen through, to show the cables, the pipes and the ducts inside them
-        double alpha = arguments.get("xray_walls") instanceof Number ? ((Number)arguments.get("xray_walls")).doubleValue() : 0.75;
-        drawnHome.getEnvironment().setWallsAlpha((float)Math.max(0.1, Math.min(0.95, alpha)));
+        double alpha = arguments.get("xray_walls") instanceof Number ? ((Number)arguments.get("xray_walls")).doubleValue()
+            : arguments.get("xray_walls") == null && this.home.getEnvironment().getWallsAlpha() >= 0.5f
+                ? this.home.getEnvironment().getWallsAlpha() : 0.75;
+        alpha = Math.max(0.1, Math.min(0.95, alpha));
+        drawnHome.getEnvironment().setWallsAlpha((float)alpha);
+        // Without the floors, the ceilings and the roofs over them, and the runs thick enough to be seen
+        for (Room room : drawnHome.getRooms()) {
+          room.setCeilingVisible(false);
+          room.setFloorVisible(false);
+        }
+        int covers = 0;
+        int runs = 0;
+        int highlighted = 0;
+        List<HomePieceOfFurniture> allFurniture = HomeFurnitureStates.getAllFurniture(this.home.getFurniture());
+        List<HomePieceOfFurniture> allDrawnFurniture = HomeFurnitureStates.getAllFurniture(drawnHome.getFurniture());
+        double thickness = Math.max(1, Math.min(12, number(arguments, "run_width", 3.5)));
+        for (int i = 0; i < allFurniture.size() && i < allDrawnFurniture.size(); i++) {
+          HomePieceOfFurniture piece = allFurniture.get(i);
+          HomePieceOfFurniture drawnPiece = allDrawnFurniture.get(i);
+          String structure = piece.getProperty(AssistantCommandExecutor.STRUCTURE_PROPERTY);
+          if (!piece.isVisible()) {
+            continue;
+          } else if ("ceiling".equals(structure) || "soffit".equals(structure) || "roof".equals(structure)
+                     || piece.getProperty(AssistantShapeCommands.ROOF_SPEC_PROPERTY) != null || HomeRoofs.isAutoRoof(piece)
+                     || HomeItemTags.hasTag(piece, "roof")) {
+            drawnPiece.setVisible(false);
+            covers++;
+          } else {
+            Object [] run = this.commandExecutor.getDeviceCommands().getPictureRun(piece, thickness, highlightedCircuit);
+            if (run != null) {
+              if (Boolean.TRUE.equals(run [2])) {
+                highlighted++;
+              }
+              float added = ((Double)run [1]).floatValue();
+              drawnPiece.setModel((com.eteks.sweethome3d.model.Content)run [0]);
+              drawnPiece.setWidth(drawnPiece.getWidth() + added);
+              drawnPiece.setDepth(drawnPiece.getDepth() + added);
+              drawnPiece.setHeight(drawnPiece.getHeight() + added);
+              drawnPiece.setElevation(drawnPiece.getElevation() - added / 2);
+              runs++;
+            }
+          }
+        }
+        xrayText = " X-ray (xray_walls): the walls are drawn " + Math.round(alpha * 100) + " % transparent, "
+            + "the floors and the ceilings of the rooms" + (covers > 0 ? " and " + covers + (covers == 1 ? " ceiling or roof piece" : " ceiling and roof pieces") : "")
+            + " are left out, and " + (runs > 0 ? runs + (runs == 1 ? " run is" : " runs are") + " drawn " + String.format(java.util.Locale.US, "%.1f", thickness)
+                + " cm thick in the color of " + (runs == 1 ? "its" : "their") + " trade (\"run_width\" changes it)"
+                : "the home has no run to show (add_run and route_circuit add them)") + "."
+            + (highlightedCircuit != null ? " " + (highlighted > 0 ? "The " + highlighted + (highlighted == 1 ? " run" : " runs")
+                + " of the circuit \"" + highlightedCircuit.trim() + "\" " + (highlighted == 1 ? "is" : "are")
+                + " drawn in magenta, the other ones in gray." : "No run is on the circuit \"" + highlightedCircuit.trim()
+                + "\" (route_circuit adds its cables): every run is drawn in gray.") : "");
+        if (Boolean.TRUE.equals(arguments.get("studs"))) {
+          // The framing of the walls, where studs would be
+          List<HomePieceOfFurniture> framing = this.commandExecutor.getDeviceCommands().createFraming(
+              Math.max(20, Math.min(122, number(arguments, "stud_spacing", 40.64))));
+          for (HomePieceOfFurniture frame : framing) {
+            int levelIndex = frame.getLevel() != null ? this.home.getLevels().indexOf(frame.getLevel()) : -1;
+            frame.setLevel(levelIndex >= 0 && levelIndex < drawnHome.getLevels().size() ? drawnHome.getLevels().get(levelIndex) : null);
+            drawnHome.addPieceOfFurniture(frame);
+          }
+          xrayText += " The framing of " + framing.size() + (framing.size() == 1 ? " wall is" : " walls are")
+              + " drawn: plates, studs every " + String.format(java.util.Locale.US, "%.1f", Math.max(20, Math.min(122, number(arguments, "stud_spacing", 40.64))))
+              + " cm from the start of each wall, and a header and a sill at each door and window - where studs would be by the "
+              + "usual rules, not where they are.";
+        }
       }
       String sunText = "";
       if (arguments.get("date") != null || arguments.get("time") != null) {
@@ -4185,7 +4268,7 @@ public class HomeMCPHandler {
           + (changed > 0 ? ", " + changed + " generated plants drawn " + (xray ? "pale and seen through" : "in " + season) : "")
           + (xray && changed == 0 ? " (no generated plant to see through: catalog trees are left out with exclude_tags)" : "")
           + (!Double.isNaN(cutaway) ? "; the walls aren't cut by \"cutaway\"" : "") + "." + sunText);
-      hiddenDescription += statesText;
+      hiddenDescription += statesText + xrayText;
       if (!occludingPieces.isEmpty()) {
         StringBuilder ids = new StringBuilder();
         for (int i = 0; i < occludingPieces.size() && i < 12; i++) {

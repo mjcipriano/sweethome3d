@@ -112,10 +112,17 @@ final class AssistantSymbols {
       new Type("gas_stub", "Gas valve", PLUMBING, WALL, 20, 16, 12),
       new Type("main_shutoff", "Main water shutoff", PLUMBING, WALL, 60, 16, 12),
       new Type("cleanout", "Cleanout", PLUMBING, FLOOR, 0, 14, 14),
+      new Type("manifold", "Supply manifold", PLUMBING, WALL, 120, 46, 12),
       new Type("register", "Floor register", HVAC, FLOOR, 0, 30, 10),
       new Type("wall_register", "Wall register", HVAC, WALL, 20, 30, 12),
       new Type("ceiling_register", "Ceiling register", HVAC, CEILING, Float.NaN, 30, 30),
-      new Type("return_grille", "Return grille", HVAC, WALL, 35, 50, 12)};
+      new Type("return_grille", "Return grille", HVAC, WALL, 35, 50, 12),
+      new Type("ceiling_return", "Ceiling return grille", HVAC, CEILING, Float.NaN, 51, 36),
+      new Type("air_handler", "Air handler", HVAC, FLOOR, 0, 125, 56),
+      new Type("furnace", "Furnace", HVAC, FLOOR, 0, 45, 75),
+      new Type("condenser", "Condenser", HVAC, FLOOR, 0, 76, 76),
+      new Type("attic_ladder", "Attic ladder", HVAC, CEILING, Float.NaN, 64, 137),
+      new Type("junction_box", "Junction box", ELECTRICAL, CEILING, Float.NaN, 10, 10)};
 
   private AssistantSymbols() {
   }
@@ -192,6 +199,19 @@ final class AssistantSymbols {
       text = "register";
     } else if (text.equals("return") || text.equals("return_air") || text.equals("return_air_grille")) {
       text = "return_grille";
+    } else if (text.equals("ceiling_return_grille") || text.equals("return_ceiling") || text.equals("ceiling_grille")) {
+      text = "ceiling_return";
+    } else if (text.equals("ahu") || text.equals("air_handling_unit") || text.equals("fan_coil")) {
+      text = "air_handler";
+    } else if (text.equals("condensing_unit") || text.equals("heat_pump") || text.equals("ac_unit") || text.equals("outdoor_unit")) {
+      text = "condenser";
+    } else if (text.equals("attic_stair") || text.equals("attic_stairs") || text.equals("attic_hatch")
+               || text.equals("pull_down_stair") || text.equals("pull_down_stairs") || text.equals("attic_access")) {
+      text = "attic_ladder";
+    } else if (text.equals("supply_manifold") || text.equals("pex_manifold")) {
+      text = "manifold";
+    } else if (text.equals("j_box") || text.equals("jbox") || text.equals("junction")) {
+      text = "junction_box";
     }
     for (Type type : TYPES) {
       if (type.name.equals(text)) {
@@ -368,6 +388,17 @@ final class AssistantSymbols {
       parts.add(part("box", 0, back + 6, 1.5, 4.5, 4.5, 6, 0xB08D3C));
       parts.add(part("box", 0, back + 9, 8, 9, 1.4, 1.2, 0xC0392B));
       middle = 5;
+    } else if ("manifold".equals(name)) {
+      // Two bars with their ports: hot at the left, cold at the right
+      plate = 0xC8CCD0;
+      parts.add(part("box", 0, back + 0.4, 0, 44, 0.8, 30, 0xE6E6E2));
+      parts.add(part("box", -11, back + 2.2, 4, 3.2, 3, 22, 0xC0392B));
+      parts.add(part("box", 11, back + 2.2, 4, 3.2, 3, 22, 0x2E86C1));
+      for (int i = 0; i < 4; i++) {
+        parts.add(pipe(-11, back + 5, 6 + i * 5, 1.6, 3, 0xB87333));
+        parts.add(pipe(11, back + 5, 6 + i * 5, 1.6, 3, 0xB87333));
+      }
+      middle = 15;
     } else if ("cleanout".equals(name)) {
       parts.add(part("cylinder", 0, 0, 0, type.width, type.depth, 0.8, 0xF4F4F0));
       parts.add(part("box", 0, 0, 0.8, 4, 4, 0.8, 0xDDDDD8));
@@ -400,6 +431,40 @@ final class AssistantSymbols {
       for (int i = 0; i < count; i++) {
         parts.add(part("box", 0, (i - (count - 1) / 2.) * 2, ceiling ? 0 : 0.6, type.width - 4, 0.8, 0.25, ceiling ? 0xB9B9B4 : 0x4E4436));
       }
+      return parts;
+    } else if ("ceiling_return".equals(name)) {
+      // A grille of 20 x 14 in under the ceiling
+      parts.add(part("box", 0, 0, 0.2, type.width, type.depth, 0.8, 0xFAFAF7));
+      for (double y = -type.depth / 2 + 3; y < type.depth / 2 - 2; y += 2.2) {
+        parts.add(part("box", 0, y, 0, type.width - 5, 0.9, 0.3, 0xC9C9C4));
+      }
+      return parts;
+    } else if ("air_handler".equals(name)) {
+      // A cabinet laid on its side: the return at its left end, the supply plenum at its right end
+      parts.add(part("box", 0, 0, 0, type.width - 20, type.depth, 56, 0xD5D8DC));
+      parts.add(part("box", type.width / 2 - 5, 0, 3, 10, type.depth - 6, 50, 0xA8ADB3));
+      parts.add(part("box", -type.width / 2 + 5, 0, 3, 10, type.depth - 6, 50, 0x8F959C));
+      parts.add(part("box", 0, type.depth / 2 - 0.3, 8, 60, 0.6, 40, 0xBFC4CA));
+      return parts;
+    } else if ("furnace".equals(name)) {
+      parts.add(part("box", 0, 0, 0, type.width, type.depth, 110, 0xD5D8DC));
+      parts.add(part("box", 0, type.depth / 2 - 0.3, 10, type.width - 8, 0.6, 45, 0xBFC4CA));
+      parts.add(part("cylinder", 0, -type.depth / 4, 110, 10, 10, 25, 0xA8ADB3));
+      return parts;
+    } else if ("condenser".equals(name)) {
+      parts.add(part("box", 0, 0, 0, type.width, type.depth, 78, 0x6F757B));
+      parts.add(part("box", 0, 0, 78, type.width + 2, type.depth + 2, 2, 0x4F555B));
+      parts.add(part("cylinder", 0, 0, 80, 56, 56, 1.2, 0x2E3236));
+      return parts;
+    } else if ("attic_ladder".equals(name)) {
+      // The panel of the hatch under the ceiling, in its frame
+      parts.add(part("box", 0, 0, 0.6, type.width + 8, type.depth + 8, 1.4, 0xF2EFE6));
+      parts.add(part("box", 0, 0, 0, type.width, type.depth, 1.2, 0xFAFAF7));
+      parts.add(part("cylinder", 0, type.depth / 2 - 10, -1.2, 2.4, 2.4, 1.2, 0xB8B8B8));
+      return parts;
+    } else if ("junction_box".equals(name)) {
+      parts.add(part("box", 0, 0, 0, type.width, type.depth, 5.4, 0x9AA0A6));
+      parts.add(part("box", 0, 0, -0.2, type.width + 1.5, type.depth + 1.5, 0.2, 0xC8CCD0));
       return parts;
     } else if ("wall_register".equals(name) || "return_grille".equals(name)) {
       plate = 0xF5F4EF;
@@ -528,6 +593,9 @@ final class AssistantSymbols {
       canvas.line(6, -3.5f, -6, 3.5f);
       canvas.line(-6, 3.5f, -6, -3.5f);
       canvas.line(0, 0, 0, back);
+    } else if ("manifold".equals(name)) {
+      canvas.rectangle(-22, back + 0.6f, 22, 5);
+      canvas.text("M", -3, -3, 6.5f);
     } else if ("cleanout".equals(name)) {
       canvas.ring(0, 0, 6);
       canvas.text("CO", -4, -2.4f, 4.8f);
@@ -543,6 +611,26 @@ final class AssistantSymbols {
       // A return: a rectangle with one diagonal
       canvas.rectangle(-24, back + 0.6f, 24, back + 8.6f);
       canvas.line(-24, back + 8.6f, 24, back + 0.6f);
+    } else if ("ceiling_return".equals(name)) {
+      canvas.rectangle(-type.width / 2 + 1, -type.depth / 2 + 1, type.width / 2 - 1, type.depth / 2 - 1);
+      canvas.line(-type.width / 2 + 1, type.depth / 2 - 1, type.width / 2 - 1, -type.depth / 2 + 1);
+    } else if ("air_handler".equals(name) || "furnace".equals(name) || "condenser".equals(name)) {
+      canvas.rectangle(-type.width / 2 + 1, -type.depth / 2 + 1, type.width / 2 - 1, type.depth / 2 - 1);
+      if ("condenser".equals(name)) {
+        canvas.ring(0, 0, 28);
+      }
+      canvas.text("air_handler".equals(name) ? "AH" : "furnace".equals(name) ? "F" : "CU",
+          "furnace".equals(name) ? -5 : -11, -8, 16);
+    } else if ("attic_ladder".equals(name)) {
+      canvas.rectangle(-type.width / 2 + 1, -type.depth / 2 + 1, type.width / 2 - 1, type.depth / 2 - 1);
+      for (float y = -type.depth / 2 + 16; y < type.depth / 2 - 8; y += 15) {
+        canvas.line(-type.width / 2 + 9, y, type.width / 2 - 9, y);
+      }
+      canvas.line(-type.width / 2 + 9, -type.depth / 2 + 8, -type.width / 2 + 9, type.depth / 2 - 8);
+      canvas.line(type.width / 2 - 9, -type.depth / 2 + 8, type.width / 2 - 9, type.depth / 2 - 8);
+    } else if ("junction_box".equals(name)) {
+      canvas.rectangle(-4.4f, -4.4f, 4.4f, 4.4f);
+      canvas.text("J", -1.3f, -2.6f, 5.2f);
     } else if ("wall_light".equals(name)) {
       canvas.line(0, back, 0, -4.5f);
       canvas.ring(0, 0, 4.5f);

@@ -639,6 +639,21 @@ public class AssistantCommandExecutor {
         ? " on the level \"" + level.getName() + "\"" + (level != this.home.getSelectedLevel() ? " (not the selected one)" : "") : "";
   }
 
+  /**
+   * Returns pieces that show the framing of the straight walls, for an X-ray picture.
+   */
+  public List<HomePieceOfFurniture> getPictureFraming(double spacing) {
+    return this.deviceCommands.createFraming(spacing);
+  }
+
+  /**
+   * Returns {model, size added, whether it's on the circuit} of a run drawn thicker for an X-ray picture,
+   * or <code>null</code> if a piece isn't a run.
+   */
+  public Object [] getPictureRun(HomePieceOfFurniture piece, double minDiameter, String circuit) {
+    return this.deviceCommands.getPictureRun(piece, minDiameter, circuit);
+  }
+
   AssistantDeviceCommands getDeviceCommands() {
     return this.deviceCommands;
   }
@@ -1280,6 +1295,11 @@ public class AssistantCommandExecutor {
   private void applyCommand(AssistantCommand command, int [] tally, List<String> notFound,
                             List<String> notes) {
     String action = command.getAction();
+    if (command.has("dry_run") && command.getBoolean("dry_run", false) && !DRY_RUN_ACTIONS.contains(action)) {
+      // A dry run changes nothing, whatever the command
+      describeDryRun(command, notes);
+      return;
+    }
     if ("search_catalog".equals(action) || "find_furniture".equals(action)) {
       searchCatalogCommand(command, notes);
     } else if ("help".equals(action)) {
@@ -1357,7 +1377,7 @@ public class AssistantCommandExecutor {
         || "reduce_detail".equals(action) || "restore_detail".equals(action)) {
       modify(action, command, tally, notes);
     } else if ("delete".equals(action) || "remove".equals(action)) {
-      delete(command, tally);
+      delete(command, tally, notes);
     } else if (!this.plantCommands.apply(action, command, tally, notes)
                && !this.terrainCommands.apply(action, command, tally, notes)
                && !this.outdoorCommands.apply(action, command, tally, notes)
@@ -1706,10 +1726,84 @@ public class AssistantCommandExecutor {
     return changed;
   }
 
-  private void delete(AssistantCommand command, int [] tally) {
+  /** The commands that run their own dry run and list what they would do. */
+  private static final List<String> DRY_RUN_ACTIONS = Arrays.asList("auto_layout_systems", "import_directory");
+  private static final List<String> DELETE_KEYS = Arrays.asList("action", "id", "ids", "target", "where", "names",
+      "dry_run", "confirm", "comment", "note", "reason");
+  /** A delete by <code>where</code> or <code>names</code> of more items than this asks to be confirmed. */
+  private static final int MAX_UNCONFIRMED_DELETIONS = 20;
+
+  private String describeTargets(List<Selectable> targets, int max) {
+    StringBuilder text = new StringBuilder();
+    for (int i = 0; i < targets.size() && i < max; i++) {
+      Selectable item = targets.get(i);
+      String name = item instanceof HomePieceOfFurniture ? ((HomePieceOfFurniture)item).getName()
+          : item instanceof Room ? ((Room)item).getName() : null;
+      text.append(i > 0 ? ", " : "").append(getId(item)).append(name != null ? " \"" + name + "\"" : "");
+    }
+    if (targets.size() > max) {
+      text.append(" and ").append(targets.size() - max).append(" more");
+    }
+    return text.toString();
+  }
+
+  /**
+   * Tells what a command with <code>"dry_run":true</code> would act on, and changes nothing.
+   */
+  private void describeDryRun(AssistantCommand command, List<String> notes) {
+    String action = command.getAction();
+    List<Selectable> targets = resolveTargets(command);
+    if ("delete".equals(action) || "remove".equals(action)) {
+      List<Selectable> deletable = getDeletable(targets);
+      notes.add("Dry run of " + action + ": it would delete " + deletable.size() + (deletable.size() == 1 ? " item" : " items")
+          + (deletable.isEmpty() ? "" : " (" + describeTargets(deletable, 40) + ")") + ". Nothing was deleted");
+    } else if (!targets.isEmpty()) {
+      notes.add("Dry run of " + action + ": it would act on " + targets.size() + (targets.size() == 1 ? " item" : " items")
+          + " (" + describeTargets(targets, 40) + "). Nothing was changed");
+    } else {
+      notes.add("Dry run of " + action + ": this command doesn't list what it would do, and nothing was changed. "
+          + "Run it without \"dry_run\": Edit > Undo takes it back");
+    }
+  }
+
+  private List<Selectable> getDeletable(List<Selectable> targets) {
+    List<Selectable> deletable = new ArrayList<Selectable>(targets.size());
+    for (Selectable item : targets) {
+      if (isInHome(item)
+          && !(item instanceof Compass || item instanceof Camera)
+          && (!(item instanceof HomePieceOfFurniture)
+              || this.homeController.getPlanController().isPieceOfFurnitureDeletable((HomePieceOfFurniture)item))) {
+        deletable.add(item);
+      }
+    }
+    return deletable;
+  }
+
+  private void delete(AssistantCommand command, int [] tally, List<String> notes) {
+    // A key that isn't read may be a safety switch: nothing is deleted
+    List<String> unknown = new ArrayList<String>();
+    for (String key : command.getParameters().keySet()) {
+      if (!DELETE_KEYS.contains(key)) {
+        unknown.add(key);
+      }
+    }
+    if (!unknown.isEmpty()) {
+      notes.add("Couldn't apply " + command.getAction() + " (it doesn't read " + (unknown.size() == 1 ? "the key " : "the keys ")
+          + unknown + ", and nothing was deleted. Its keys: id, ids, target, where, names, dry_run, confirm)");
+      return;
+    }
     List<Selectable> targets = resolveTargets(command);
     if (targets.isEmpty()) {
       return;
+    }
+    if ((command.has("where") || command.has("names")) && !command.getBoolean("confirm", false)) {
+      List<Selectable> matched = getDeletable(targets);
+      if (matched.size() > MAX_UNCONFIRMED_DELETIONS) {
+        notes.add("Couldn't apply " + command.getAction() + " (\"" + (command.has("where") ? "where" : "names") + "\" matches "
+            + matched.size() + " items: " + describeTargets(matched, 12) + ". Nothing was deleted: add \"confirm\":true to delete "
+            + "more than " + MAX_UNCONFIRMED_DELETIONS + " items at once, or \"dry_run\":true to list them all)");
+        return;
+      }
     }
     // Count and delete only what is really deletable and still in the home
     List<Selectable> deletable = new ArrayList<Selectable>(targets.size());

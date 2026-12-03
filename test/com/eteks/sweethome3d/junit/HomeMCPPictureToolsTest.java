@@ -588,6 +588,33 @@ public class HomeMCPPictureToolsTest {
    * through a window isn't.
    */
   @Test
+  public void testVisualSweepFindsWallTops() throws Exception {
+    // The wall along y = 0 stops 20 cm under the ceiling, and the stand-in renderer shows what is behind it
+    Wall wall = (Wall)HomeItemIds.find(this.home, "W1");
+    wall.setHeight(230f);
+    this.boxRoom = true;
+    this.boxHole = false;
+    this.boxLowWall = true;
+    com.eteks.sweethome3d.model.Content dummy = new com.eteks.sweethome3d.tools.URLContent(new File("dummy.png").toURI().toURL());
+    com.eteks.sweethome3d.model.HomeDoorOrWindow window = new com.eteks.sweethome3d.model.HomeDoorOrWindow(
+        new com.eteks.sweethome3d.model.CatalogDoorOrWindow(null, "Window", null, dummy, dummy, 80, 10, 120, 80, true,
+            1, 0, new com.eteks.sweethome3d.model.Sash [0], null, null, true, null, null));
+    window.setX(430);
+    window.setY(0);
+    this.home.addPieceOfFurniture(window);
+    String text = text("check_home", "{\"visual\":true,\"exterior\":false}");
+    assertTrue(text, text.contains("the top of the wall W1 shows, 20 cm under the ceiling of the room"));
+    assertTrue(text, text.contains("modify_wall with \"height\":250"));
+    assertEquals(text, text.indexOf("the top of the wall W1 shows"), text.lastIndexOf("the top of the wall W1 shows"));
+    // At its full height, nothing shows over it
+    wall.setHeight(250f);
+    this.boxLowWall = false;
+    text = text("check_home", "{\"visual\":true,\"exterior\":false}");
+    this.boxRoom = false;
+    assertFalse(text, text.contains("the top of the wall"));
+  }
+
+  @Test
   public void testVisualSweepFindsHoles() throws Exception {
     com.eteks.sweethome3d.model.Content dummy = new com.eteks.sweethome3d.tools.URLContent(new File("dummy.png").toURI().toURL());
     com.eteks.sweethome3d.model.HomeDoorOrWindow window = new com.eteks.sweethome3d.model.HomeDoorOrWindow(
@@ -644,6 +671,7 @@ public class HomeMCPPictureToolsTest {
 
   private boolean boxRoom;
   private boolean boxHole = true;
+  private boolean                           boxLowWall;
 
   /**
    * Returns what shows at a pixel of a picture of a room that is a box from (0, 0) to (600, 400), 250 cm
@@ -680,6 +708,12 @@ public class HomeMCPPictureToolsTest {
         && (this.boxHole && (point [0] > 100 && point [0] < 180 || point [0] > 400 && point [0] < 460)
             || !this.boxHole && point [0] > 390 && point [0] < 470)) {
       return new HomeMCPHandler.IdentifiedItem(x, y, null, null, null, 0);
+    }
+    if (this.boxLowWall && point [1] < 0.01f && point [2] > 230.5f) {
+      // Over the wall along y = 0, which stops at 230 cm: the wall of the room behind it, 3 m farther
+      double beyond = (-300 - eye [1]) / direction [1];
+      return new HomeMCPHandler.IdentifiedItem(x, y, HomeItemIds.find(drawnHome, "W2"), null, new float [] {
+          (float)(eye [0] + direction [0] * beyond), -300, (float)(eye [2] + direction [2] * beyond)}, (float)(beyond * length));
     }
     return new HomeMCPHandler.IdentifiedItem(x, y, point [2] < 0.01f || point [2] > 249.99f ? drawnHome.getRooms().get(0)
         : HomeItemIds.find(drawnHome, "W1"), null, point, (float)(distance * length));
@@ -759,6 +793,40 @@ public class HomeMCPPictureToolsTest {
     assertTrue(text(result), text(result).contains("No label was drawn"));
     // An unknown argument is still refused
     assertTrue(isError("get_3d_image", "{\"identfy\":[[10,5]]}"));
+  }
+
+  /**
+   * An X-ray picture draws the walls seen through, without ceilings, with the runs thick enough to
+   * show, and tells it (#314, 4 and #315, 9).
+   */
+  @Test
+  public void testXrayWalls() throws Exception {
+    Map<String, Object> result = call("apply_commands", "{\"commands\":[{\"action\":\"add_run\",\"system\":\"electrical.power\","
+        + "\"points\":[[100,0,30],[100,0,260],[300,0,260]]}]}");
+    assertEquals(text(result), Boolean.FALSE, result.get("isError"));
+    HomePieceOfFurniture cable = this.home.getFurniture().get(this.home.getFurniture().size() - 1);
+    assertNotNull(cable.getProperty("systemsRun"));
+    float depth = cable.getDepth();
+    result = call("get_3d_image", "{\"xray_walls\":true}");
+    assertEquals(text(result), Boolean.FALSE, result.get("isError"));
+    assertTrue(text(result), text(result).contains("X-ray (xray_walls): the walls are drawn 75 % transparent"));
+    assertTrue(text(result), text(result).contains("1 run is drawn 3.5 cm thick"));
+    Home drawnHome = this.requests.get(this.requests.size() - 1).getDrawnHome();
+    assertEquals(0.75f, drawnHome.getEnvironment().getWallsAlpha(), 0.001f);
+    for (com.eteks.sweethome3d.model.Room room : drawnHome.getRooms()) {
+      assertFalse(room.isCeilingVisible());
+    }
+    HomePieceOfFurniture drawnCable = (HomePieceOfFurniture)find(drawnHome, cable);
+    assertTrue(drawnCable.getDepth() > depth + 2);
+    assertTrue(drawnCable.getModel() != cable.getModel());
+    // The home didn't change
+    assertEquals(0, this.home.getEnvironment().getWallsAlpha(), 0.001f);
+    assertEquals(depth, cable.getDepth(), 0.001f);
+    // Without the option, no X-ray
+    result = call("get_3d_image", "{\"view\":\"top\"}");
+    assertFalse(text(result), text(result).contains("X-ray"));
+    // The tool lists the option
+    assertTrue(this.handler.handle("{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/list\"}").contains("xray_walls"));
   }
 
   /**

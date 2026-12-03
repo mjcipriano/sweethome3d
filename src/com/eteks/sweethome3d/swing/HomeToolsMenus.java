@@ -66,7 +66,9 @@ import com.eteks.sweethome3d.viewcontroller.JSONParser;
 public class HomeToolsMenus {
   private static final String [] SYMBOL_TYPES = {"outlet", "double_outlet", "switch", "three_way_switch",
       "ceiling_light", "wall_light", "fan", "smoke_detector", "thermostat", "data", "tv", "panel",
-      "sink", "toilet_rough", "shower_drain", "hose_bib", "water_heater", "floor_drain"};
+      "sink", "toilet_rough", "shower_drain", "hose_bib", "water_heater", "floor_drain",
+      "ceiling_register", "return_grille", "ceiling_return", "air_handler", "furnace", "condenser", "attic_ladder",
+      "junction_box"};
   private static final String [] ROOM_TYPES = {"(guessed from the name of the room)", "bedroom", "living_room",
       "dining_room", "kitchen", "office", "bathroom", "kids_room", "entry"};
 

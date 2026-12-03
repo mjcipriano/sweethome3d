@@ -1096,6 +1096,11 @@ final class HomeStructureDefects {
           || piece.getProperty(AssistantPlantCommands.PLANT_PROPERTY) != null) {
         continue;
       }
+      if (AssistantDeviceCommands.getRun(piece) != null) {
+        // A cable, a pipe or a duct: its way, not its box
+        checkRunThroughCeilings(home, piece, furniture, rooms, issues, counts);
+        continue;
+      }
       float bottom = piece.getGroundElevation();
       float top = bottom + piece.getHeight();
       Area pieceArea = null;
@@ -1150,6 +1155,72 @@ final class HomeStructureDefects {
           break;
         }
       }
+    }
+  }
+
+  /**
+   * Reports a run whose way, segment by segment, passes under the ceiling of a room of a level below.
+   * The parts that go up or down, as a riser in a wall, cross a ceiling where they should.
+   */
+  private static void checkRunThroughCeilings(Home home, HomePieceOfFurniture piece, List<HomePieceOfFurniture> furniture,
+                                              List<Room> rooms, List<Issue> issues, int [] counts) {
+    Level level = piece.getLevel();
+    List<double []> points = AssistantDeviceCommands.getRunPoints(AssistantDeviceCommands.getRun(piece));
+    double floor = level.getElevation();
+    List<Room> lowerRooms = new ArrayList<Room>();
+    List<Double> ceilings = new ArrayList<Double>();
+    for (Room room : rooms) {
+      Level roomLevel = room.getLevel();
+      if (room.getPointCount() >= 3 && roomLevel != level && isViewable(roomLevel)
+          && HomeDefects.getElevation(roomLevel) < floor - 1 && !HomeCeilingGaps.isCeilingOnly(room)) {
+        double ceiling = HomeCeilingGaps.getOwnCeilingElevation(home, room);
+        if (!Double.isNaN(ceiling)) {
+          lowerRooms.add(room);
+          ceilings.add(Double.valueOf(ceiling));
+        }
+      }
+    }
+    Room hungRoom = null;
+    double hung = 0;
+    double deepest = 0;
+    double hungCeiling = 0;
+    for (int i = 1; i < points.size() && !lowerRooms.isEmpty(); i++) {
+      double [] start = points.get(i - 1);
+      double [] end = points.get(i);
+      double flat = Math.hypot(end [0] - start [0], end [1] - start [1]);
+      if (flat < 5 || flat < Math.abs(end [2] - start [2])) {
+        continue;
+      }
+      int steps = Math.max(1, (int)Math.ceil(flat / 5));
+      for (int step = 0; step < steps; step++) {
+        double t = (step + 0.5) / steps;
+        float x = (float)(start [0] + (end [0] - start [0]) * t);
+        float y = (float)(start [1] + (end [1] - start [1]) * t);
+        double z = floor + start [2] + (end [2] - start [2]) * t;
+        // The lowest ceiling over that point is the one that shows
+        Room room = null;
+        double ceiling = Double.MAX_VALUE;
+        for (int j = 0; j < lowerRooms.size(); j++) {
+          if (ceilings.get(j).doubleValue() < ceiling && lowerRooms.get(j).containsPoint(x, y, 0)) {
+            room = lowerRooms.get(j);
+            ceiling = ceilings.get(j).doubleValue();
+          }
+        }
+        if (room != null && z < ceiling - 2 && z > ceiling - MAX_HANG) {
+          hung += flat / steps;
+          if (ceiling - z > deepest) {
+            deepest = ceiling - z;
+            hungRoom = room;
+            hungCeiling = ceiling;
+          }
+        }
+      }
+    }
+    if (hungRoom != null && hung >= 15) {
+      HomeDiagnostics.add(issues, counts, new Issue(Type.FURNITURE_THROUGH_CEILING, label(piece, furniture) + " ("
+          + level.getName() + ") runs " + round(deepest) + " cm under the ceiling of " + label(hungRoom, rooms) + " ("
+          + round(hungCeiling) + " cm) along " + round(hung) + " cm: it hangs through that ceiling. Route it again inside the floor "
+          + "(add_run with \"via\":\"floor\" keeps it there), or give its \"points\" higher", piece, hungRoom));
     }
   }
 

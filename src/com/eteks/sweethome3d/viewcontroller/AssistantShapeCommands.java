@@ -1987,6 +1987,27 @@ class AssistantShapeCommands {
   @SuppressWarnings("unchecked")
   private void setGutters(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
     String action = command.getAction();
+    // A roof of auto_roof is made a roof with edges first, with the same eaves
+    HomePieceOfFurniture autoRoof = null;
+    try {
+      autoRoof = getRoof(command, action, true);
+    } catch (IOException ex) {
+      // Told below
+    }
+    if (autoRoof != null && HomeRoofs.isAutoRoof(autoRoof)) {
+      Map<String, Object> parameters = new LinkedHashMap<String, Object>();
+      parameters.put("action", "convert_roof");
+      parameters.put("roof", this.executor.getId(autoRoof));
+      String id = this.executor.getId(autoRoof);
+      convertRoof(new AssistantCommand("convert_roof", parameters), tally, notes);
+      notes.add(id + " was a roof built by auto_roof, which has no edges to hang gutters on: " + action
+          + " converted it first, as convert_roof does, with the same eaves");
+      if (command.getString("roof") == null && command.getString("id") == null) {
+        Map<String, Object> named = new LinkedHashMap<String, Object>(command.getParameters());
+        named.put("roof", id);
+        command = new AssistantCommand(action, named);
+      }
+    }
     HomePieceOfFurniture roofPiece = getRoof(command, action);
     this.executor.warnUnknownKeys(command, java.util.Arrays.asList("action", "roof", "id", "gutters", "downspouts",
         "gutter_color", "fascia", "fascia_color", "edges", "edge"));

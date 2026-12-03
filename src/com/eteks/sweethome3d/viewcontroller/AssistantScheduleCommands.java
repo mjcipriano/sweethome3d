@@ -272,6 +272,8 @@ class AssistantScheduleCommands {
       return "furniture";
     } else if (text.equals("symbols") || text.equals("symbol") || text.equals("devices") || text.equals("device")) {
       return "symbols";
+    } else if (text.equals("directory") || text.equals("panel_directory") || text.equals("breaker_directory")) {
+      return "directory";
     } else if (text.equals("panel") || text.equals("panels") || text.equals("circuits") || text.equals("panel_schedule")) {
       return "panel";
     } else if (text.equals("materials") || text.equals("material") || text.equals("takeoff") || text.equals("take_off")
@@ -326,6 +328,8 @@ class AssistantScheduleCommands {
       return createSymbolSchedule(levels);
     } else if ("panel".equals(type)) {
       return this.executor.getDeviceCommands().createPanelSchedule(levels);
+    } else if ("directory".equals(type)) {
+      return this.executor.getDeviceCommands().createDirectory(levels);
     } else if ("materials".equals(type)) {
       return this.executor.getDeviceCommands().createMaterialsSchedule(levels);
     } else {
