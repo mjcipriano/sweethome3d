@@ -229,6 +229,59 @@ public class AssistantFinishesFeedbackTest {
   }
 
   /**
+   * An eave comes down along a part of an edge only, with the walls under it (#309, 3).
+   */
+  @Test
+  public void testEaveSpans() throws Exception {
+    String added = run("{\"action\":\"add_rectangular_room\",\"name\":\"Bed\",\"x\":0,\"y\":0,\"width\":1000,\"depth\":400,\"thickness\":10,\"height\":300},"
+        + "{\"action\":\"add_roof\",\"points\":[[-5,-5],[1005,-5],[1005,405],[-5,405]],\"eave_height\":300,\"pitch\":30,\"overhang\":30,\"type\":\"gable\"}");
+    String id = HomeItemIds.getId(getRoof());
+    double top = getTop(added);
+    String summary = run("{\"action\":\"modify_roof\",\"roof\":\"" + id + "\",\"edge\":{\"index\":1,\"eave_spans\":[[0,400,150]]}}");
+    assertTrue(summary, summary.contains("the edge 1 at 150 from 0 to 400 cm"));
+    // The top of the roof stays where the eave stays up
+    assertEquals(top, getTop(summary), 0.5);
+    summary = run("{\"action\":\"fit_walls_to_roof\"}");
+    // The wall under the edge is cut where the eave changes height
+    boolean low = false;
+    boolean high = false;
+    for (Wall wall : this.home.getWalls()) {
+      if (Math.abs(wall.getYStart()) < 20 && Math.abs(wall.getYEnd()) < 20) {
+        float height = Math.max(wall.getHeight(), wall.getHeightAtEnd() != null ? wall.getHeightAtEnd() : wall.getHeight());
+        float middle = (wall.getXStart() + wall.getXEnd()) / 2;
+        if (middle < 395) {
+          assertEquals(summary, 150, height, 8);
+          low = true;
+        } else {
+          assertEquals(summary, 300, height, 8);
+          high = true;
+        }
+      }
+    }
+    assertTrue(summary, low && high);
+    String [] steps = {
+        "{\"action\":\"modify_roof\",\"roof\":\"" + id + "\",\"rebuild\":true}",
+        "{\"action\":\"set_gutters\",\"roof\":\"" + id + "\",\"gutters\":true}",
+        "{\"action\":\"modify_roof\",\"roof\":\"" + id + "\",\"type\":\"gable\"}",
+        "{\"action\":\"check_home\"}"};
+    for (String step : steps) {
+      summary = run(step);
+      String spec = getRoof().getProperty("assistantRoofSpec");
+      assertTrue(step + "\n" + spec, spec.contains("\"eave_spans\":[[0,400,150]]"));
+    }
+    String described = run("{\"action\":\"describe_item\",\"id\":\"" + id + "\"}");
+    assertTrue(described, described.contains("eave at 150 cm from 0 to 400 cm"));
+    // The eaves raised by 20 cm take the span along
+    run("{\"action\":\"modify_roof\",\"roof\":\"" + id + "\",\"eave_height\":320}");
+    assertTrue(getRoof().getProperty("assistantRoofSpec"), getRoof().getProperty("assistantRoofSpec").contains("[0,400,170"));
+    // A span on a gable is refused with its reason, and false removes the spans
+    summary = run("{\"action\":\"modify_roof\",\"roof\":\"" + id + "\",\"edge\":{\"index\":2,\"eave_spans\":[[0,200,150]]}}");
+    assertTrue(summary, summary.contains("the eave_spans of the edge 2 were ignored"));
+    summary = run("{\"action\":\"modify_roof\",\"roof\":\"" + id + "\",\"edge\":{\"index\":1,\"eave_spans\":false}}");
+    assertFalse(getRoof().getProperty("assistantRoofSpec"), getRoof().getProperty("assistantRoofSpec").contains("[0,400,"));
+  }
+
+  /**
    * A room whose ceiling follows the roof isn't told to pass the roof, by check_home nor by headroom (#316, 2).
    */
   @Test

@@ -460,6 +460,25 @@ wall on one side.
   it is: the low part under the slope, then the flat ceiling.
 - `convert_roof` first, for a roof built by `auto_roof`.
 
+An eave may also change height along one edge:
+
+```json
+{"action":"modify_roof","roof":"F439","edge":{"index":1,"eave_spans":[[0,400,150]]}}
+{"action":"fit_walls_to_roof","roof":"F439"}
+```
+
+- Each span is `[from, to, height]`: two distances in cm from the start of the
+  edge (its first point), and the height of the top of the wall between them.
+  The rest of the edge keeps its own height.
+- The roof is cut across at the ends of a span. The part over the span rises
+  from its lower eave to a lower ridge, and a wall closes the step between it
+  and the part beside it. The slope of the opposite edge doesn't move.
+- `fit_walls_to_roof` cuts the wall under the edge where the eave changes
+  height, and the walls across the house under the step.
+- The spans are for an eave (an edge of type `hip`), at least 20 cm long.
+  `"eave_spans":false` removes them. A new `eave_height` of the roof moves
+  them by as much.
+
 ### A roof that stops at a taller wall, and its gutters
 
 ```json

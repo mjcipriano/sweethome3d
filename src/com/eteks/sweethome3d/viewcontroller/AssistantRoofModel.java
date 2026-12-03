@@ -20,6 +20,7 @@
 package com.eteks.sweethome3d.viewcontroller;
 
 import java.awt.geom.Area;
+import java.awt.geom.Rectangle2D;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -73,6 +74,10 @@ final class AssistantRoofModel {
   private double []                   edgeOverhangs;
   private double                      eaveHeight;
   private double []                   edgeEaveHeights;
+  // The parts {from, to, height} of an edge where the eave has its own height, or null
+  private double [][][]               edgeEaveSpans;
+  // The lines {x1, y1, x2, y2} across the roof where an eave changes height
+  private final List<double []>       eaveCuts = new ArrayList<double []>();
   private double                      thickness;
   private int                         dormerCount;
 
@@ -193,8 +198,9 @@ final class AssistantRoofModel {
    * Returns <code>true</code> if the eaves of this roof aren't all at the same height.
    */
   boolean hasEaveHeights() {
-    for (double height : this.edgeEaveHeights) {
-      if (Math.abs(height - this.eaveHeight) > 0.01) {
+    for (int i = 0; i < this.edgeEaveHeights.length; i++) {
+      if (Math.abs(this.edgeEaveHeights [i] - this.eaveHeight) > 0.01
+          || this.edgeEaveSpans [i] != null) {
         return true;
       }
     }
@@ -212,6 +218,160 @@ final class AssistantRoofModel {
 
   int getDormerCount() {
     return this.dormerCount;
+  }
+
+  /**
+   * Returns the parts of an edge where the eave has its own height, each one as {from, to, height}
+   * with distances in cm from the start of the edge, or <code>null</code> if it has none.
+   */
+  double [][] getEdgeEaveSpans(int edge) {
+    return this.edgeEaveSpans [edge];
+  }
+
+  /**
+   * Returns the height of the eave of an edge at a distance in cm from its start.
+   */
+  double getEdgeEaveHeightAt(int edge, double distance) {
+    if (this.edgeEaveSpans [edge] != null) {
+      for (double [] span : this.edgeEaveSpans [edge]) {
+        if (distance >= span [0] && distance <= span [1]) {
+          return span [2];
+        }
+      }
+    }
+    return this.edgeEaveHeights [edge];
+  }
+
+  /**
+   * Returns the pieces {from, to, height} of an edge along which its eave keeps one height, sorted from its start.
+   */
+  private List<double []> getEavePieces(int edge) {
+    double [] point = this.points [edge];
+    double [] next = this.points [(edge + 1) % this.points.length];
+    double length = Math.hypot(next [0] - point [0], next [1] - point [1]);
+    List<double []> pieces = new ArrayList<double []>();
+    double from = 0;
+    if (this.edgeEaveSpans [edge] != null) {
+      for (double [] span : this.edgeEaveSpans [edge]) {
+        if (span [0] > from + 0.5) {
+          pieces.add(new double [] {from, span [0], this.edgeEaveHeights [edge]});
+        }
+        pieces.add(new double [] {Math.max(from, span [0]), span [1], span [2]});
+        from = span [1];
+      }
+    }
+    if (length > from + 0.5) {
+      pieces.add(new double [] {from, length, this.edgeEaveHeights [edge]});
+    } else if (!pieces.isEmpty()) {
+      pieces.get(pieces.size() - 1) [1] = length;
+    }
+    return pieces;
+  }
+
+  /**
+   * Returns the spans {from, to, height} of a list like [[0,320,120],[700,900,150]], sorted and kept
+   * within the edge, or <code>null</code> if it gives none.
+   */
+  private double [][] parseEaveSpans(Object value, int edgeNumber, double length) {
+    if (!(value instanceof List)) {
+      return null;
+    }
+    List<double []> spans = new ArrayList<double []>();
+    for (Object item : (List<?>)value) {
+      List<?> span = item instanceof List ? (List<?>)item : null;
+      if (span == null || span.size() < 3 || !(span.get(0) instanceof Number)
+          || !(span.get(1) instanceof Number) || !(span.get(2) instanceof Number)) {
+        this.notes.add("an item of the eave_spans of the edge " + edgeNumber
+            + " was ignored: each one is [from, to, height], the distances in cm from the start of the edge "
+            + "and the height of the eave between them, above the floor");
+        continue;
+      }
+      double from = Math.max(0, ((Number)span.get(0)).doubleValue());
+      double to = Math.min(length, ((Number)span.get(1)).doubleValue());
+      double height = ((Number)span.get(2)).doubleValue();
+      if (from < 20) {
+        from = 0;
+      }
+      if (to > length - 20) {
+        to = length;
+      }
+      if (to - from < 20) {
+        this.notes.add("the eave span [" + format(((Number)span.get(0)).doubleValue()) + ", " + format(((Number)span.get(1)).doubleValue())
+            + "] of the edge " + edgeNumber + " was ignored: a span is 20 cm long at least, within the "
+            + format(length) + " cm of the edge");
+      } else if (!(height >= this.eaveHeight - 2000 && height <= this.eaveHeight + 2000)) {
+        this.notes.add("the height " + span.get(2) + " of an eave span of the edge " + edgeNumber
+            + " isn't a height in cm above the floor: the span was ignored");
+      } else {
+        spans.add(new double [] {from, to, height});
+      }
+    }
+    java.util.Collections.sort(spans, new java.util.Comparator<double []>() {
+        public int compare(double [] span1, double [] span2) {
+          return Double.compare(span1 [0], span2 [0]);
+        }
+      });
+    for (int i = spans.size() - 1; i > 0; i--) {
+      if (spans.get(i) [0] < spans.get(i - 1) [1] - 0.01) {
+        this.notes.add("the eave span starting at " + format(spans.get(i) [0]) + " cm of the edge " + edgeNumber
+            + " was ignored: it starts in the span before it");
+        spans.remove(i);
+      }
+    }
+    return spans.isEmpty() ? null : spans.toArray(new double [spans.size()][]);
+  }
+
+  /**
+   * Returns the pieces of a convex part of the roof cut across where the eave of one of its sides changes
+   * height: each piece rises from eaves at one height.
+   */
+  private List<double [][]> cutAtEaveSpans(double [][] polygon) {
+    List<double [][]> pieces = new ArrayList<double [][]>();
+    pieces.add(polygon);
+    for (int side = 0; side < polygon.length; side++) {
+      double [] start = polygon [side];
+      double [] end = polygon [(side + 1) % polygon.length];
+      int edge = getEdgeAlong(start, end);
+      if (edge < 0 || this.edgeEaveSpans [edge] == null) {
+        continue;
+      }
+      double [] point = this.points [edge];
+      double [] next = this.points [(edge + 1) % this.points.length];
+      double length = Math.hypot(next [0] - point [0], next [1] - point [1]);
+      double ux = (next [0] - point [0]) / length;
+      double uy = (next [1] - point [1]) / length;
+      double t1 = ux * (start [0] - point [0]) + uy * (start [1] - point [1]);
+      double t2 = ux * (end [0] - point [0]) + uy * (end [1] - point [1]);
+      double [] normal = getInwardNormal(edge);
+      List<double []> eavePieces = getEavePieces(edge);
+      for (int i = 1; i < eavePieces.size(); i++) {
+        double distance = eavePieces.get(i) [0];
+        if (distance <= Math.min(t1, t2) + 0.5 || distance >= Math.max(t1, t2) - 0.5
+            || Math.abs(eavePieces.get(i) [2] - eavePieces.get(i - 1) [2]) < 0.01) {
+          continue;
+        }
+        double x = point [0] + ux * distance;
+        double y = point [1] + uy * distance;
+        double c = ux * x + uy * y;
+        List<double [][]> cutPieces = new ArrayList<double [][]>();
+        for (double [][] piece : pieces) {
+          for (int half = 0; half < 2; half++) {
+            double [][] cut = half == 0
+                ? AssistantRoofGeometry.clip(piece, ux, uy, c)
+                : AssistantRoofGeometry.clip(piece, -ux, -uy, -c);
+            if (cut.length >= 3 && Math.abs(AssistantRoofGeometry.getSignedArea(cut)) > 1) {
+              cutPieces.add(cut);
+            }
+          }
+        }
+        pieces = cutPieces;
+        // Across the roof and its overhangs
+        Rectangle2D bounds = AssistantRoofGeometry.getBounds(this.points);
+        double reach = Math.hypot(bounds.getWidth(), bounds.getHeight()) + 400;
+        this.eaveCuts.add(new double [] {x - normal [0] * 400, y - normal [1] * 400, x + normal [0] * reach, y + normal [1] * reach});
+      }
+    }
+    return pieces;
   }
 
   double getEaveHeight() {
@@ -406,6 +566,7 @@ final class AssistantRoofModel {
     this.edgeOverhangs = new double [count];
     this.edgeEaveHeights = new double [count];
     java.util.Arrays.fill(this.edgeEaveHeights, this.eaveHeight);
+    this.edgeEaveSpans = new double [count][][];
     this.edgeAbuts = new boolean [count];
     this.edgeClips = new boolean [count];
     this.edgeGutters = new Boolean [count];
@@ -462,6 +623,18 @@ final class AssistantRoofModel {
                 + " isn't a height in cm above the floor: the one of the roof, " + format(this.eaveHeight) + ", was used");
           }
         }
+        if (edgeSpec.get("eave_spans") != null) {
+          // The parts of the edge where the top of the wall is at an other height
+          double [] next = this.points [(i + 1) % count];
+          this.edgeEaveSpans [i] = parseEaveSpans(edgeSpec.get("eave_spans"), edgeIndices.get(i) + 1,
+              Math.hypot(next [0] - this.points [i][0], next [1] - this.points [i][1]));
+          if (this.edgeEaveSpans [i] != null
+              && (this.edgeTypes [i] != AssistantRoofGeometry.HIP || this.edgeAbuts [i] || this.edgeClips [i])) {
+            this.notes.add("the eave_spans of the edge " + (edgeIndices.get(i) + 1)
+                + " were ignored: the roof rises from an eave only (an edge of type hip)");
+            this.edgeEaveSpans [i] = null;
+          }
+        }
         if (edgeSpec.get("gutter") != null) {
           this.edgeGutters [i] = Boolean.valueOf(flag(edgeSpec, "gutter", true));
         }
@@ -498,7 +671,12 @@ final class AssistantRoofModel {
     }
     double flatThickness = sloped ? this.thickness : Math.max(this.thickness, 20);
     boolean innerSides = false;
-    for (double [][] polygon : AssistantRoofGeometry.getConvexParts(this.points)) {
+    List<double [][]> polygons = new ArrayList<double [][]>();
+    List<double [][]> convexParts = AssistantRoofGeometry.getConvexParts(this.points);
+    for (double [][] polygon : convexParts) {
+      polygons.addAll(cutAtEaveSpans(polygon));
+    }
+    for (double [][] polygon : polygons) {
       int sides = polygon.length;
       int [] types = new int [sides];
       double [] slopes = new double [sides];
@@ -515,7 +693,12 @@ final class AssistantRoofModel {
           types [side] = this.edgeTypes [edge];
           slopes [side] = this.edgeSlopes [edge];
           overhangs [side] = this.edgeOverhangs [edge];
-          eaveHeights [side] = this.edgeEaveHeights [edge];
+          double [] middle = {(polygon [side][0] + polygon [(side + 1) % sides][0]) / 2,
+                              (polygon [side][1] + polygon [(side + 1) % sides][1]) / 2};
+          double [] next = this.points [(edge + 1) % count];
+          double edgeLength = Math.hypot(next [0] - this.points [edge][0], next [1] - this.points [edge][1]);
+          eaveHeights [side] = getEdgeEaveHeightAt(edge, ((middle [0] - this.points [edge][0]) * (next [0] - this.points [edge][0])
+              + (middle [1] - this.points [edge][1]) * (next [1] - this.points [edge][1])) / edgeLength);
           partSloped |= types [side] == AssistantRoofGeometry.HIP;
         }
       }
@@ -533,7 +716,7 @@ final class AssistantRoofModel {
     if (this.geometry.getParts().isEmpty()) {
       throw new IOException("the corners of the roof enclose no area");
     }
-    if (innerSides) {
+    if (innerSides && convexParts.size() > 1) {
       this.notes.add("the corners of this roof aren't all square: it was cut in parts that may meet with a step; "
           + "a roof made of one add_roof per wing gives a better result");
     }
@@ -1210,6 +1393,46 @@ final class AssistantRoofModel {
       mesh.addPolygon(band, undersideMaterial, (float)-step [8], 0, (float)-step [9]);
     }
 
+    // Where an eave changes height, a wall closes the step between the lower part of the roof and the higher one
+    for (double [] cut : this.eaveCuts) {
+      double length = Math.hypot(cut [2] - cut [0], cut [3] - cut [1]);
+      double [] normal = {-(cut [3] - cut [1]) / length, (cut [2] - cut [0]) / length};
+      List<AssistantRoofGeometry.Cell> mainCells = this.geometry.getCells(false);
+      List<double []> lefts = AssistantRoofGeometry.getProfile(cut [0] + normal [0] * 0.05, cut [1] + normal [1] * 0.05,
+          cut [2] + normal [0] * 0.05, cut [3] + normal [1] * 0.05, mainCells);
+      List<double []> rights = AssistantRoofGeometry.getProfile(cut [0] - normal [0] * 0.05, cut [1] - normal [1] * 0.05,
+          cut [2] - normal [0] * 0.05, cut [3] - normal [1] * 0.05, mainCells);
+      TreeSet<Double> limits = new TreeSet<Double>();
+      for (double [] piece : lefts) {
+        limits.add(piece [0]);
+        limits.add(piece [1]);
+      }
+      for (double [] piece : rights) {
+        limits.add(piece [0]);
+        limits.add(piece [1]);
+      }
+      Double previous = null;
+      for (Double limit : limits) {
+        if (previous != null && (limit - previous) * length > 0.1) {
+          double [] left = getPiece(lefts, (previous + limit) / 2);
+          double [] right = getPiece(rights, (previous + limit) / 2);
+          if (left != null && right != null) {
+            double left1 = interpolate(left, previous);
+            double left2 = interpolate(left, limit);
+            double right1 = interpolate(right, previous);
+            double right2 = interpolate(right, limit);
+            if (Math.abs(left1 - right1) > 0.3 || Math.abs(left2 - right2) > 0.3) {
+              double thickness = Math.max(left [4], right [4]);
+              addWall(mesh, new double [] {cut [0], cut [1]}, new double [] {cut [2], cut [3]}, previous, limit,
+                  Math.min(left1, right1) - thickness, Math.min(left2, right2) - thickness,
+                  Math.max(left1, right1), Math.max(left2, right2), normal, null, gableMaterial);
+            }
+          }
+        }
+        previous = limit;
+      }
+    }
+
     // The band around the roof
     Area footprint = this.geometry.getFootprint();
     List<double []> gutters = new ArrayList<double []>();
@@ -1714,18 +1937,22 @@ final class AssistantRoofModel {
       // A board under each eave, at its own height
       Area covered = AssistantMeshBuilder.getArea(AssistantRoofGeometry.toFloats(this.points));
       for (int edge = 0; edge < this.points.length; edge++) {
-        addSoffit(mesh, footprint, material, edge, covered);
+        for (double [] piece : getEavePieces(edge)) {
+          addSoffit(mesh, footprint, material, edge, covered, piece);
+        }
       }
     } else {
-      addSoffit(mesh, footprint, material, -1, AssistantMeshBuilder.getArea(AssistantRoofGeometry.toFloats(this.points)));
+      addSoffit(mesh, footprint, material, -1, AssistantMeshBuilder.getArea(AssistantRoofGeometry.toFloats(this.points)), null);
     }
   }
 
   /**
    * Adds a level board under the overhang of an eave, or of all of them if <code>onlyEdge</code> is -1.
    * @param covered what needs no board: it gets the boards added
+   * @param piece   the part {from, to, height} of the only edge that gets a board, or <code>null</code>
    */
-  private void addSoffit(AssistantMeshBuilder mesh, Area footprint, AssistantMeshBuilder.Material material, int onlyEdge, Area covered) {
+  private void addSoffit(AssistantMeshBuilder mesh, Area footprint, AssistantMeshBuilder.Material material, int onlyEdge, Area covered,
+                         double [] piece) {
     Area strips = new Area();
     double lowest = Double.POSITIVE_INFINITY;
     for (int edge = 0; edge < this.points.length; edge++) {
@@ -1739,12 +1966,15 @@ final class AssistantRoofModel {
       double ux = (next [0] - point [0]) / length;
       double uy = (next [1] - point [1]) / length;
       double [] normal = getInwardNormal(edge);
+      // From the corner of the overhang, or from where the eave changes height
+      double from = piece == null || piece [0] < 0.5 ? -overhang : piece [0];
+      double to = piece == null || piece [1] > length - 0.5 ? length + overhang : piece [1];
       strips.add(AssistantMeshBuilder.getArea(new float [][] {
-          {(float)(point [0] - ux * overhang), (float)(point [1] - uy * overhang)},
-          {(float)(next [0] + ux * overhang), (float)(next [1] + uy * overhang)},
-          {(float)(next [0] + ux * overhang - normal [0] * overhang), (float)(next [1] + uy * overhang - normal [1] * overhang)},
-          {(float)(point [0] - ux * overhang - normal [0] * overhang), (float)(point [1] - uy * overhang - normal [1] * overhang)}}));
-      lowest = Math.min(lowest, this.edgeEaveHeights [edge] - this.edgeSlopes [edge] * overhang);
+          {(float)(point [0] + ux * from), (float)(point [1] + uy * from)},
+          {(float)(point [0] + ux * to), (float)(point [1] + uy * to)},
+          {(float)(point [0] + ux * to - normal [0] * overhang), (float)(point [1] + uy * to - normal [1] * overhang)},
+          {(float)(point [0] + ux * from - normal [0] * overhang), (float)(point [1] + uy * from - normal [1] * overhang)}}));
+      lowest = Math.min(lowest, (piece != null ? piece [2] : this.edgeEaveHeights [edge]) - this.edgeSlopes [edge] * overhang);
     }
     if (lowest == Double.POSITIVE_INFINITY) {
       return;
