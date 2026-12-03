@@ -1,5 +1,21 @@
 # Changelog
 
+## [7.47.0](https://github.com/mjcipriano/sweethome3d/compare/v7.46.0...v7.47.0) (2026-12-03)
+
+
+### Features
+
+* building systems, part 1 - devices that follow their wall, circuits, panels and switched lights ([b7a6208](https://github.com/mjcipriano/sweethome3d/commit/b7a6208deb41738f8db372ef82d02b04cfd0677f))
+* cables, pipes and ducts inside the walls, X-ray pictures, a materials schedule, counter outlets and a lock of the devices ([d814af6](https://github.com/mjcipriano/sweethome3d/commit/d814af6ce74a75fd90765fbb57b17775a16a75e1)), closes [#305](https://github.com/mjcipriano/sweethome3d/issues/305)
+* device palette with click-to-place, plan presets, switch legs, circuit tags, legend, and switches clicked in a visit ([65c6b5e](https://github.com/mjcipriano/sweethome3d/commit/65c6b5e03681d362bc948242d7080d92e0d066b7)), closes [#305](https://github.com/mjcipriano/sweethome3d/issues/305)
+* devices of the building systems - outlets and switches as the real thing that follow their wall, circuits, panels and switched lights ([e881c3a](https://github.com/mjcipriano/sweethome3d/commit/e881c3afbd7a77c1db65e885209c2ed8e4195c70)), closes [#305](https://github.com/mjcipriano/sweethome3d/issues/305)
+
+
+### Bug Fixes
+
+* ceiling slopes on hand-drawn rooms, finishes keep textures, downspouts end on a lower roof, partitions short of the ceiling ([76e21c1](https://github.com/mjcipriano/sweethome3d/commit/76e21c1166b9f7e15ea791f0d083e02cdb9e9890))
+* ceiling slopes on rooms drawn by hand, finishes that keep textures, downspouts that end on a lower roof, partitions short of the ceiling ([88dc3bc](https://github.com/mjcipriano/sweethome3d/commit/88dc3bc7137077e1ccbe549b81ffbb83c76de82f))
+
 ## [7.46.0](https://github.com/mjcipriano/sweethome3d/compare/v7.45.0...v7.46.0) (2026-12-02)
 
 
