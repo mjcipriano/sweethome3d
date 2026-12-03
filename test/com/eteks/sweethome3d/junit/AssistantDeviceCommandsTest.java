@@ -273,6 +273,107 @@ public class AssistantDeviceCommandsTest {
   }
 
   @Test
+  public void testRunsRoutedCircuitsMaterialsAndLock() {
+    addBedroom();
+    Wall top = wall(0);
+    run("{\"action\":\"add_panel\",\"wall\":\"" + id(wall(2)) + "\",\"offset\":100,\"label\":\"Main panel\"},"
+        + "{\"action\":\"add_circuit\",\"name\":\"B-3\",\"panel\":\"Main panel\",\"breaker\":3,\"amps\":20},"
+        + "{\"action\":\"add_device\",\"type\":\"outlet\",\"wall\":\"" + id(top) + "\",\"offset\":300,\"circuit\":\"B-3\"},"
+        + "{\"action\":\"add_device\",\"type\":\"outlet\",\"wall\":\"" + id(top) + "\",\"offset\":450,\"circuit\":\"B-3\"},"
+        + "{\"action\":\"add_device\",\"type\":\"supply_stub\",\"wall\":\"" + id(wall(1)) + "\",\"offset\":200},"
+        + "{\"action\":\"add_device\",\"type\":\"drain_stub\",\"wall\":\"" + id(wall(1)) + "\",\"offset\":200}");
+    HomePieceOfFurniture outlet = getDevices("outlet").get(0);
+    // A cable from an outlet to the other one: up in the wall, over the ceiling, down in the wall; yellow on 20 A
+    String summary = run("{\"action\":\"add_run\",\"from\":\"" + id(outlet) + "\",\"to\":\"" + id(getDevices("outlet").get(1)) + "\"}");
+    assertTrue(summary, summary.contains("\"Cable 12/2 NM\" (electrical.power), up in the wall, across 260 cm above the floor"));
+    HomePieceOfFurniture cable = this.home.getFurniture().get(this.home.getFurniture().size() - 1);
+    assertNotNull(cable.getProperty("systemsRun"));
+    // From 30 cm up to 260, 150 cm across and back down: 6.1 m, inside the wall whose middle is at y = -5
+    assertEquals(summary, 30, cable.getElevation(), 1f);
+    assertEquals(231, cable.getHeight(), 2f);
+    assertEquals(-5f, cable.getY(), 1f);
+    assertTrue(cable.getProperty("systemsRun"), cable.getProperty("systemsRun").contains("\"length\":610"));
+    assertTrue(HomeItemTags.hasTag(cable, "electrical.runs"));
+    assertTrue(!cable.isMovable());
+    this.homeController.undo();
+    assertTrue(!this.home.getFurniture().contains(cable));
+
+    // The hot and the cold of a pair of stubs, and a drain that falls to its end under the floor
+    summary = run("{\"action\":\"add_run\",\"from\":\"" + id(getDevices("supply_stub").get(0)) + "\",\"to\":[100,390]}");
+    assertTrue(summary, summary.contains("\"Hot supply 1/2 in PEX\" and "));
+    assertTrue(summary, summary.contains("\"Cold supply 1/2 in PEX\" (plumbing.supply), down in the wall, across 15 cm under the floor"));
+    summary = run("{\"action\":\"add_run\",\"from\":\"" + id(getDevices("drain_stub").get(0)) + "\",\"to\":[100,390]}");
+    assertTrue(summary, summary.contains("falling 2.1 cm per meter"));
+    HomePieceOfFurniture drain = this.home.getFurniture().get(this.home.getFurniture().size() - 1);
+    assertTrue(summary, drain.getElevation() < -20);
+    summary = run("{\"action\":\"add_run\",\"from\":\"" + id(getDevices("drain_stub").get(0)) + "\",\"via\":\"vent\"}");
+    assertTrue(summary, summary.contains("straight up in the wall to 310 cm, as a vent"));
+    summary = run("{\"action\":\"add_run\",\"system\":\"hvac\",\"size\":\"8 in duct\",\"points\":[[100,100,270],[400,100,270],[400,300,270]]}");
+    assertTrue(summary, summary.contains("\"Duct 8 in duct\" (hvac.supply), through the 3 points given: 5 m"));
+    summary = run("{\"action\":\"add_run\",\"system\":\"steam\",\"points\":[[0,0,0],[10,0,0]]}");
+    assertTrue(summary, summary.contains("\"system\" is one of"));
+    summary = run("{\"action\":\"check_home\"}");
+    assertTrue(summary, !summary.contains("under the floor"));
+
+    // The devices of a circuit joined from its panel, twice without doubling the cables
+    summary = run("{\"action\":\"route_circuit\",\"circuit\":\"B-3\"}");
+    assertTrue(summary, summary.contains("Routed the circuit \"B-3\": 2 cables 12/2 NM"));
+    summary = run("{\"action\":\"route_circuit\",\"circuit\":\"B-3\"}");
+    assertTrue(summary, summary.contains("its 2 assumed runs were replaced"));
+    summary = run("{\"action\":\"system_schedule\",\"type\":\"materials\"}");
+    assertTrue(summary, summary.contains("Item | System | Size or plate | Count | Length (m)"));
+    assertTrue(summary, summary.contains("Outlet | electrical.power | white plate, 1 gang | 2 | -"));
+    assertTrue(summary, summary.contains("Cable | electrical.power | 12/2 NM | 2 | "));
+    assertTrue(summary, summary.contains("Duct | hvac.supply | 8 in duct | 1 | 5"));
+    assertTrue(summary, summary.contains("Pipe, hot | plumbing.supply | 1/2 in PEX | 1 | "));
+
+    // Locked, the devices aren't moved with the pointer
+    assertTrue(outlet.isMovable());
+    summary = run("{\"action\":\"set_plan_preset\",\"lock\":true}");
+    assertTrue(summary, summary.contains("are locked"));
+    assertTrue(!outlet.isMovable());
+    this.homeController.undo();
+    assertTrue(outlet.isMovable());
+
+    // check_home tells the warnings of the systems
+    run("{\"action\":\"add_device\",\"type\":\"outlet\",\"wall\":\"" + id(top) + "\",\"offset\":350,\"circuit\":\"Nowhere\"}");
+    summary = run("{\"action\":\"check_home\"}");
+    assertTrue(summary, summary.contains("Building systems: 2 warnings"));
+    assertTrue(summary, summary.contains("[circuit_undefined]"));
+  }
+
+  @Test
+  public void testCounterOutletsAndHeights() {
+    run("{\"action\":\"add_rectangular_room\",\"name\":\"Kitchen\",\"x\":0,\"y\":0,\"width\":400,\"depth\":300,\"thickness\":10,\"height\":250},"
+        + "{\"action\":\"add_door_or_window\",\"name\":\"Zz door\",\"x\":405,\"y\":220,\"angle\":90},"
+        + "{\"action\":\"create_furniture\",\"name\":\"Kitchen counter\",\"x\":150,\"y\":31,\"parts\":[{\"shape\":\"box\",\"x\":0,\"y\":0,"
+        + "\"z\":0,\"width\":300,\"depth\":62,\"height\":91}]}");
+    Room kitchen = this.home.getRooms().get(0);
+    String summary = run("{\"action\":\"auto_layout_systems\",\"room\":\"" + id(kitchen) + "\",\"heights\":\"us\"}");
+    // Three outlets over the 3 m of counter, 107 cm high, and switches at 122 cm
+    int overCounter = 0;
+    for (HomePieceOfFurniture outlet : getDevices("gfci_outlet")) {
+      if (Math.abs(outlet.getElevation() + outlet.getHeight() / 2 - 107) < 1) {
+        overCounter++;
+        assertEquals(summary, 6f, outlet.getY(), 0.5f);
+      } else {
+        assertEquals(summary, 30f, outlet.getElevation() + outlet.getHeight() / 2, 1f);
+      }
+    }
+    assertEquals(summary, 3, overCounter);
+    assertTrue(summary, summary.contains("over the counter"));
+    for (HomePieceOfFurniture device : this.home.getFurniture()) {
+      if (device.getProperty("symbolType") != null && device.getProperty("symbolType").endsWith("switch")) {
+        assertEquals(summary, 122f, device.getElevation() + device.getHeight() / 2, 1f);
+      }
+    }
+    // A grid of recessed lights in a kitchen
+    assertTrue(summary, getDevices("recessed_light").size() >= 2);
+    summary = run("{\"action\":\"auto_layout_systems\",\"room\":\"" + id(kitchen) + "\",\"heights\":\"tall\"}");
+    assertTrue(summary, summary.contains("\"heights\" is us"));
+  }
+
+  @Test
   public void testRoomLayoutByTheRulesAndChecks() {
     Room bedroom = addBedroom();
     HomePieceOfFurniture door = this.home.getFurniture().get(0);
@@ -341,7 +442,8 @@ public class AssistantDeviceCommandsTest {
 
     String reference = HomeAssistantContext.getCommandReference();
     for (String action : new String [] {"add_device", "modify_device", "adopt_device", "connect", "set_device_state", "add_circuit",
-                                        "add_panel", "system_schedule", "auto_layout_systems", "check_systems", "list_devices"}) {
+                                        "add_panel", "system_schedule", "auto_layout_systems", "check_systems", "list_devices",
+                                        "set_plan_preset", "add_run"}) {
       assertTrue(action, reference.contains("  {\"action\":\"" + action + "\""));
     }
   }

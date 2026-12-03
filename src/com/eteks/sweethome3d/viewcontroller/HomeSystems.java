@@ -142,6 +142,83 @@ public final class HomeSystems {
   }
 
   /**
+   * Returns <code>true</code> if a piece is a run: a cable, a pipe or a duct.
+   */
+  public static boolean isRun(HomePieceOfFurniture piece) {
+    return piece.getProperty(AssistantDeviceCommands.RUN_PROPERTY) != null;
+  }
+
+  /**
+   * Returns the system of a run, as <code>plumbing.dwv</code>, with <code>.hot</code> at the end of
+   * the one of a hot supply, or <code>null</code>.
+   */
+  public static String getRunSystem(HomePieceOfFurniture piece) {
+    Map<?, ?> run = AssistantDeviceCommands.getRun(piece);
+    return run == null || run.get("system") == null ? null
+        : run.get("system") + ("hot".equals(run.get("temperature")) ? ".hot" : "");
+  }
+
+  /**
+   * Returns the points {x, y} of a run in the plan, or <code>null</code>.
+   */
+  public static float [][] getRunPoints(HomePieceOfFurniture piece) {
+    Map<?, ?> run = AssistantDeviceCommands.getRun(piece);
+    if (run == null || !(run.get("points") instanceof List)) {
+      return null;
+    }
+    List<float []> points = new ArrayList<float []>();
+    for (Object point : (List<?>)run.get("points")) {
+      if (point instanceof List && ((List<?>)point).size() >= 2 && ((List<?>)point).get(0) instanceof Number
+          && ((List<?>)point).get(1) instanceof Number) {
+        points.add(new float [] {((Number)((List<?>)point).get(0)).floatValue(), ((Number)((List<?>)point).get(1)).floatValue()});
+      }
+    }
+    return points.toArray(new float [points.size()][]);
+  }
+
+  /**
+   * Returns <code>true</code> if the plan of a home with a preset draws a run.
+   */
+  public static boolean isRunShown(HomePieceOfFurniture piece, String preset) {
+    String system = getRunSystem(piece);
+    if (system == null || "architectural".equals(preset)) {
+      return false;
+    }
+    return preset == null || "everything".equals(preset) || system.startsWith(preset);
+  }
+
+  /**
+   * Returns the panel that feeds the circuit of a device, or <code>null</code>.
+   */
+  public static HomePieceOfFurniture getPanel(Home home, HomePieceOfFurniture device) {
+    String circuit = getCircuit(device);
+    String text = home.getProperty(AssistantDeviceCommands.CIRCUITS_PROPERTY);
+    if (circuit == null || text == null) {
+      return null;
+    }
+    try {
+      Object parsed = JSONParser.parse(text);
+      if (parsed instanceof List) {
+        for (Object item : (List<?>)parsed) {
+          if (item instanceof Map && circuit.equalsIgnoreCase(String.valueOf(((Map<?, ?>)item).get("name")))
+              && ((Map<?, ?>)item).get("panel") != null) {
+            List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
+            collect(home.getFurniture(), pieces);
+            for (HomePieceOfFurniture piece : pieces) {
+              if (piece.getId().equals(((Map<?, ?>)item).get("panel"))) {
+                return piece;
+              }
+            }
+          }
+        }
+      }
+    } catch (RuntimeException ex) {
+      // No panel
+    }
+    return null;
+  }
+
+  /**
    * Returns <code>true</code> if a preset fades the furniture, to let the devices of a trade be read.
    */
   public static boolean isFurnitureFaded(String preset) {

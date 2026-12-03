@@ -79,6 +79,60 @@ final class PlanSystemsPainter {
   }
 
   /**
+   * Paints the runs - cables, pipes and ducts - of a level as lines: cables solid, low voltage in
+   * dashes and dots, cold blue and hot red, drains thick and green, gas in yellow dashes, ducts as
+   * a double line.
+   */
+  static void paintRuns(Graphics2D g2D, Home home, Level level, String preset, float planScale) {
+    Graphics2D g = (Graphics2D)g2D.create();
+    List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>(home.getFurniture());
+    for (HomePieceOfFurniture piece : pieces) {
+      if (!piece.isVisible() || !piece.isAtLevel(level) || !HomeSystems.isRunShown(piece, preset)) {
+        continue;
+      }
+      float [][] points = HomeSystems.getRunPoints(piece);
+      String system = HomeSystems.getRunSystem(piece);
+      if (points == null || points.length < 2) {
+        continue;
+      }
+      java.awt.geom.Path2D path = new java.awt.geom.Path2D.Float();
+      path.moveTo(points [0][0], points [0][1]);
+      for (int i = 1; i < points.length; i++) {
+        path.lineTo(points [i][0], points [i][1]);
+      }
+      float unit = 1 / planScale;
+      if (system.startsWith("hvac")) {
+        // Two lines, the width of the duct apart
+        g.setColor(HVAC_COLOR);
+        g.setStroke(new BasicStroke(Math.max(15, 5 * unit), BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER));
+        g.draw(path);
+        g.setColor(Color.WHITE);
+        g.setStroke(new BasicStroke(Math.max(15, 5 * unit) - 2.4f * unit, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER));
+        g.draw(path);
+        continue;
+      } else if (system.equals("plumbing.dwv")) {
+        g.setColor(new Color(0x1E8449));
+        g.setStroke(new BasicStroke(3 * unit, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      } else if (system.equals("plumbing.gas")) {
+        g.setColor(new Color(0xC79A00));
+        g.setStroke(new BasicStroke(1.6f * unit, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 1, new float [] {8 * unit, 5 * unit}, 0));
+      } else if (system.startsWith("plumbing.supply")) {
+        g.setColor(system.endsWith(".hot") ? new Color(0xC0392B) : new Color(0x2E86C1));
+        g.setStroke(new BasicStroke(1.6f * unit, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      } else if (system.equals("electrical.low_voltage")) {
+        g.setColor(new Color(0x6C3483));
+        g.setStroke(new BasicStroke(1.2f * unit, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 1,
+            new float [] {9 * unit, 4 * unit, 2 * unit, 4 * unit}, 0));
+      } else {
+        g.setColor(ELECTRICAL_COLOR);
+        g.setStroke(new BasicStroke(1.2f * unit, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      }
+      g.draw(path);
+    }
+    g.dispose();
+  }
+
+  /**
    * Paints the switch legs and the circuits of the devices.
    */
   static void paintLinks(Graphics2D g2D, Home home, List<HomePieceOfFurniture> devices, float planScale) {
@@ -133,6 +187,49 @@ final class PlanSystemsPainter {
       g.fill(new Rectangle2D.Double(x - size * 0.15, y - size * 0.85, bounds.getWidth() + size * 0.3, size * 1.1));
       g.setColor(getColor(device));
       g.drawString(circuit, x, y);
+    }
+    // The home run of each circuit: an arrow from the device the closest to its panel, toward it
+    java.util.Map<String, HomePieceOfFurniture> closestDevices = new LinkedHashMap<String, HomePieceOfFurniture>();
+    java.util.Map<String, HomePieceOfFurniture> panels = new LinkedHashMap<String, HomePieceOfFurniture>();
+    for (HomePieceOfFurniture device : devices) {
+      String circuit = HomeSystems.getCircuit(device);
+      if (circuit == null || "panel".equals(HomeSystems.getTypeName(device))) {
+        continue;
+      }
+      HomePieceOfFurniture panel = panels.get(circuit);
+      if (panel == null && !panels.containsKey(circuit)) {
+        panel = HomeSystems.getPanel(home, device);
+        panels.put(circuit, panel);
+      }
+      if (panel != null && panel.getLevel() == device.getLevel()) {
+        HomePieceOfFurniture closest = closestDevices.get(circuit);
+        if (closest == null || Math.hypot(device.getX() - panel.getX(), device.getY() - panel.getY())
+                < Math.hypot(closest.getX() - panel.getX(), closest.getY() - panel.getY())) {
+          closestDevices.put(circuit, device);
+        }
+      }
+    }
+    g.setColor(ELECTRICAL_COLOR);
+    g.setStroke(new BasicStroke(1.3f / planScale, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+    for (java.util.Map.Entry<String, HomePieceOfFurniture> entry : closestDevices.entrySet()) {
+      HomePieceOfFurniture device = entry.getValue();
+      HomePieceOfFurniture panel = panels.get(entry.getKey());
+      double dx = panel.getX() - device.getX();
+      double dy = panel.getY() - device.getY();
+      double length = Math.hypot(dx, dy);
+      if (length < 40) {
+        continue;
+      }
+      dx /= length;
+      dy /= length;
+      double start = Math.max(device.getWidth(), device.getDepth()) / 2 + 2;
+      double arrow = Math.min(length - start, Math.max(30, 26 / planScale));
+      double tipX = device.getX() + dx * (start + arrow);
+      double tipY = device.getY() + dy * (start + arrow);
+      double head = Math.max(7, 6 / planScale);
+      g.draw(new Line2D.Double(device.getX() + dx * start, device.getY() + dy * start, tipX, tipY));
+      g.draw(new Line2D.Double(tipX, tipY, tipX - dx * head - dy * head * 0.5, tipY - dy * head + dx * head * 0.5));
+      g.draw(new Line2D.Double(tipX, tipY, tipX - dx * head + dy * head * 0.5, tipY - dy * head - dx * head * 0.5));
     }
     g.dispose();
   }

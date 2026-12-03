@@ -106,6 +106,8 @@ public class SystemsPalette extends JDialog {
   private final Map<String, Icon> icons = new HashMap<String, Icon>();
 
   private boolean           updatingList;
+  private boolean           escapeTaken;
+  private Object            planEscapeAction;
   private HomeSystems.Place place;
   private float []          point;
 
@@ -342,6 +344,11 @@ public class SystemsPalette extends JDialog {
       if (this.plan.getPointerTool() != null) {
         this.plan.setPointerTool(null);
       }
+      if (this.escapeTaken) {
+        // The Escape key of the plan is its own again
+        this.plan.getInputMap(JComponent.WHEN_FOCUSED).put(javax.swing.KeyStroke.getKeyStroke("ESCAPE"), this.planEscapeAction);
+        this.escapeTaken = false;
+      }
       this.place = null;
       this.point = null;
       setStatus(type == null ? "Choose a device."
@@ -349,7 +356,19 @@ public class SystemsPalette extends JDialog {
               + ("wall".equals(type.mount) ? " on the wall under the pointer." : " where the pointer is."));
       return;
     }
-    setStatus("Move over " + ("wall".equals(type.mount) ? "a wall" : "the plan") + " and click. Click the button again to stop.");
+    setStatus("Move over " + ("wall".equals(type.mount) ? "a wall" : "the plan") + " and click. Escape or the button stops.");
+    if (!this.escapeTaken) {
+      // Escape in the plan stops placing
+      javax.swing.KeyStroke escape = javax.swing.KeyStroke.getKeyStroke("ESCAPE");
+      this.planEscapeAction = this.plan.getInputMap(JComponent.WHEN_FOCUSED).get(escape);
+      this.plan.getInputMap(JComponent.WHEN_FOCUSED).put(escape, "stopPlacingDevices");
+      this.plan.getActionMap().put("stopPlacingDevices", new javax.swing.AbstractAction() {
+          public void actionPerformed(ActionEvent ev) {
+            stopPlacing();
+          }
+        });
+      this.escapeTaken = true;
+    }
     this.plan.setPointerTool(new PlanComponent.PointerTool() {
         public void pointerMoved(float x, float y) {
           movePointer(type, x, y);

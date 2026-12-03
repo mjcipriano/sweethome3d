@@ -2594,6 +2594,7 @@ a small plate, box or fixture at its real height.
 | `auto_layout_systems` | Places the devices of a room by the usual rules |
 | `check_systems` | Advice about what was placed |
 | `set_plan_preset` | What the plan shows of the systems, and its legend |
+| `add_run`, `route_circuit` | Cables, pipes and ducts inside the walls, and the cables of a circuit |
 | `list_devices` | The types of devices |
 
 A device is a symbol that knows its wall, its system and its circuit.
@@ -2717,11 +2718,61 @@ smoke detector, a device on a circuit that isn't defined, a circuit over
 - During a virtual visit in the 3D view, a click on a switch turns the lights
   it controls on or off.
 
-**Not there yet.** Wires, pipes and ducts inside the walls, the X-ray 3D
-view, home run arrows to the panel, symbols at a fixed paper size, walls
-drawn gray in a system plan, layers that can be locked, counter outlets,
-snapping to stud bays, and 3D thumbnails in the palette (it shows the plan
-symbols).
+**Runs: cables, pipes and ducts.**
+
+```json
+{"action":"add_run","from":"F12","to":"F40"}
+{"action":"add_run","from":"F31","to":[120,640]}
+{"action":"add_run","from":"F32","via":"vent"}
+{"action":"add_run","system":"hvac","size":"8 in duct","points":[[100,100,270],[400,100,270],[400,300,270]]}
+{"action":"route_circuit","circuit":"B-12"}
+{"action":"system_schedule","type":"materials"}
+```
+
+- `add_run` (or `route_run`) puts a cable, a pipe or a duct inside the
+  walls, the floor or the ceiling. From a device `from` to a device or a
+  point `to`, it goes up or down in the wall behind the device, across over
+  the ceiling (`"via":"ceiling"`, electrical and HVAC by default) or under
+  the floor (`"via":"floor"`, plumbing by default) along x then y, then to
+  its end.
+- A drain falls by `slope` (0.0208 by default, 1/4 in per foot) and ends
+  under its second end. From a `supply_stub`, the hot and the cold run as a
+  pair. `"via":"vent"` goes straight up through the roof.
+- `points` with `[x, y, height]` draws a run that was seen; it is `as_built`,
+  and the routed ones are `assumed`.
+- Colors follow the trades: 14 AWG cable white, 12 AWG yellow (chosen from
+  the amperes of the circuit), hot red, cold blue, PVC white, ABS black, gas
+  yellow, ducts galvanized. `size` names it: `12/2 NM`, `3/4 in PEX`,
+  `3 in PVC`, `8 in duct`.
+- `route_circuit` joins the devices of a circuit by assumed cables, from its
+  panel to the closest device and on to the next closest. Run again, it
+  replaces the cables it made.
+- The plan draws the runs as lines: cables solid, low voltage in dashes and
+  dots, cold blue and hot red, drains thick and green, gas in yellow dashes,
+  ducts as a double line. A plan preset shows the ones of its trade.
+- In 3D, `get_3d_image` with `"xray_walls":true` draws the walls three
+  quarters transparent for one picture, and Plan > Building systems > X-ray
+  walls in the 3D view does it in the window.
+- `system_schedule` with `"type":"materials"` lists the devices by type and
+  plate and the runs by system and size, with their lengths.
+- A run doesn't follow the walls or the devices that move: route it again.
+
+**More.**
+- `set_plan_preset` with `"lock":true` keeps the devices and the runs from
+  being moved with the pointer while furniture is arranged.
+- `auto_layout_systems` takes `"heights":"us"` (switches at 122 cm, outlets
+  at 30), `"ada"` (107 and 46) or `"metric"` (105 and 30), and puts a GFCI
+  outlet every 122 cm over the counters of a kitchen, 107 cm high.
+- `check_home` adds the warnings of the building systems to its answer.
+- An arrow from the device of a circuit the closest to its panel points to
+  the panel: its home run.
+
+**Not there yet.** Runs that avoid doors and windows or follow their walls,
+stud framing in the X-ray view, floors and ceilings seen through, symbols at
+a fixed paper size, walls drawn gray in a system plan, layers shown in the
+plan only or in 3D only, the wall space that goes on around a corner,
+snapping to stud bays, 3D thumbnails in the palette, and elevations with the
+devices.
 
 ### Framing estimate
 

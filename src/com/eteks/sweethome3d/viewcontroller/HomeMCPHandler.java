@@ -1613,6 +1613,9 @@ public class HomeMCPHandler {
     image3DProperties.put("states", property("object",
         "Draws pieces of furniture in another of their states for this picture only, without changing the home: "
         + "{\"F1\":\"reclined\"} (see the add_state and set_state commands), for views before and after"));
+    image3DProperties.put("xray_walls", property("boolean",
+        "true draws the walls three quarters transparent, for this picture only, to show the cables, the pipes and the ducts "
+        + "that add_run put inside them (a number from 0.1 to 0.95 gives another transparency)"));
     image3DProperties.put("xray", property("boolean", "true draws the trees and the shrubs built by add_tree and add_shrub pale "
         + "and seen through, to see what is behind them"));
     image3DProperties.put("season", enumProperty("Draws the generated trees and shrubs in this season for this picture, "
@@ -4031,6 +4034,7 @@ public class HomeMCPHandler {
     if (sweep == null && (!occludingPieces.isEmpty() || !onlyIds.isEmpty() || this.detached
                           || arguments.get("exclude_tags") != null || arguments.get("include_tags") != null
                           || arguments.get("hide_ids") != null || arguments.get("xray") != null
+                          || arguments.get("xray_walls") != null
                           || arguments.get("states") != null
                           || arguments.get("season") != null || arguments.get("cutaway") != null
                           || arguments.get("date") != null || arguments.get("time") != null)) {
@@ -4050,6 +4054,11 @@ public class HomeMCPHandler {
       }
       double cutaway = number(arguments, "cutaway", Double.NaN);
       drawnHome = this.home.clone();
+      if (arguments.get("xray_walls") != null && !Boolean.FALSE.equals(arguments.get("xray_walls"))) {
+        // The walls seen through, to show the cables, the pipes and the ducts inside them
+        double alpha = arguments.get("xray_walls") instanceof Number ? ((Number)arguments.get("xray_walls")).doubleValue() : 0.75;
+        drawnHome.getEnvironment().setWallsAlpha((float)Math.max(0.1, Math.min(0.95, alpha)));
+      }
       String sunText = "";
       if (arguments.get("date") != null || arguments.get("time") != null) {
         // The sun at a date and a time, for this picture

@@ -427,8 +427,40 @@ public class HomeToolsMenus {
         }
       });
     menu.add(legendItem);
+    final javax.swing.JCheckBoxMenuItem lockItem = new javax.swing.JCheckBoxMenuItem("Lock the devices and the runs");
+    lockItem.addActionListener(new java.awt.event.ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          runCommands(command("set_plan_preset", "lock", Boolean.valueOf(lockItem.isSelected())));
+        }
+      });
+    menu.add(lockItem);
+    final javax.swing.JCheckBoxMenuItem xrayItem = new javax.swing.JCheckBoxMenuItem("X-ray walls in the 3D view");
+    xrayItem.addActionListener(new java.awt.event.ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          // The walls seen through, to show the cables, the pipes and the ducts inside them
+          home.getEnvironment().setWallsAlpha(xrayItem.isSelected() ? 0.75f : 0);
+        }
+      });
+    menu.add(xrayItem);
+    menu.add(item("Route the circuit of the selected device", new Runnable() {
+        public void run() {
+          for (HomePieceOfFurniture piece : getSelected(HomePieceOfFurniture.class)) {
+            if (HomeSystems.getCircuit(piece) != null) {
+              showMessage("Route a circuit", runCommands(command("route_circuit", "circuit", HomeSystems.getCircuit(piece))));
+              return;
+            }
+          }
+          JOptionPane.showMessageDialog(SwingUtilities.getRootPane(parent), "Select a device that has a circuit first.");
+        }
+      }));
     menu.addMenuListener(new javax.swing.event.MenuListener() {
         public void menuSelected(javax.swing.event.MenuEvent ev) {
+          xrayItem.setSelected(home.getEnvironment().getWallsAlpha() > 0);
+          boolean locked = false;
+          for (HomePieceOfFurniture device : HomeSystems.getDevices(home)) {
+            locked |= !device.isMovable();
+          }
+          lockItem.setSelected(locked);
           String preset = HomeSystems.getPreset(home.getProperty(HomeSystems.PRESET_PROPERTY));
           for (int i = 0; i < presets.length; i++) {
             presetItems [i].setSelected(preset == null ? presets [i] == null : preset.equals(presets [i]));
@@ -451,6 +483,11 @@ public class HomeToolsMenus {
     menu.add(item("Panel schedule", new Runnable() {
         public void run() {
           showText("Panel schedule", runCommands(command("system_schedule", "type", "panel")), "panel");
+        }
+      }));
+    menu.add(item("Materials of the systems", new Runnable() {
+        public void run() {
+          showText("Materials of the systems", runCommands(command("system_schedule", "type", "materials")), "materials");
         }
       }));
     return menu;

@@ -3381,6 +3381,26 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     // when it shows the ones of a trade
     String systemsPreset = HomeSystems.getPreset(this.home.getProperty(HomeSystems.PRESET_PROPERTY));
     List<HomePieceOfFurniture> shownDevices = PlanSystemsPainter.getShownDevices(this.home, level, systemsPreset);
+    // The cables, the pipes and the ducts are drawn as lines, not as pieces
+    for (HomePieceOfFurniture piece : drawnFurniture) {
+      if (HomeSystems.isRun(piece)) {
+        List<HomePieceOfFurniture> withoutRuns = new ArrayList<HomePieceOfFurniture>();
+        List<HomePieceOfFurniture> namesWithoutRuns = new ArrayList<HomePieceOfFurniture>();
+        for (HomePieceOfFurniture drawnPiece : drawnFurniture) {
+          if (!HomeSystems.isRun(drawnPiece)) {
+            withoutRuns.add(drawnPiece);
+          }
+        }
+        for (HomePieceOfFurniture namedPiece : namedFurniture) {
+          if (!HomeSystems.isRun(namedPiece)) {
+            namesWithoutRuns.add(namedPiece);
+          }
+        }
+        drawnFurniture = withoutRuns;
+        namedFurniture = namesWithoutRuns;
+        break;
+      }
+    }
     if (systemsPreset != null) {
       List<HomePieceOfFurniture> plainFurniture = new ArrayList<HomePieceOfFurniture>();
       List<HomePieceOfFurniture> deviceFurniture = new ArrayList<HomePieceOfFurniture>();
@@ -3415,6 +3435,7 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     if (paintMode != PaintMode.CLIPBOARD) {
       paintCutOuts(g2D, this.home.getFurniture(), level, planScale, foregroundColor);
       // The switch legs, the circuits and the legend of the devices
+      PlanSystemsPainter.paintRuns(g2D, this.home, level, systemsPreset, planScale);
       PlanSystemsPainter.paintLinks(g2D, this.home, shownDevices, planScale);
       if (this.home.getProperty(HomeSystems.LEGEND_PROPERTY) != null) {
         PlanSystemsPainter.paintLegend(g2D, this.home, shownDevices,

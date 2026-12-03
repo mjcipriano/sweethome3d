@@ -259,7 +259,7 @@ class AssistantScheduleCommands {
   private static String getScheduleType(AssistantCommand command) throws IOException {
     String type = command.getString("type");
     if (type == null) {
-      throw new IOException("\"type\" is doors, windows, doors_and_windows, furniture, symbols (or devices), panel or rooms");
+      throw new IOException("\"type\" is doors, windows, doors_and_windows, furniture, symbols (or devices), panel, materials or rooms");
     }
     String text = type.trim().toLowerCase(Locale.ENGLISH).replace('-', '_').replace(' ', '_');
     if (text.equals("doors") || text.equals("door")) {
@@ -274,10 +274,13 @@ class AssistantScheduleCommands {
       return "symbols";
     } else if (text.equals("panel") || text.equals("panels") || text.equals("circuits") || text.equals("panel_schedule")) {
       return "panel";
+    } else if (text.equals("materials") || text.equals("material") || text.equals("takeoff") || text.equals("take_off")
+               || text.equals("plumbing") || text.equals("runs")) {
+      return "materials";
     } else if (text.equals("rooms") || text.equals("room")) {
       return "rooms";
     }
-    throw new IOException("\"type\" is doors, windows, doors_and_windows, furniture, symbols (or devices), panel or rooms");
+    throw new IOException("\"type\" is doors, windows, doors_and_windows, furniture, symbols (or devices), panel, materials or rooms");
   }
 
   /**
@@ -323,6 +326,8 @@ class AssistantScheduleCommands {
       return createSymbolSchedule(levels);
     } else if ("panel".equals(type)) {
       return this.executor.getDeviceCommands().createPanelSchedule(levels);
+    } else if ("materials".equals(type)) {
+      return this.executor.getDeviceCommands().createMaterialsSchedule(levels);
     } else {
       return createOpeningSchedule(!"windows".equals(type), !"doors".equals(type), levels,
           new LinkedHashMap<HomePieceOfFurniture, String>());

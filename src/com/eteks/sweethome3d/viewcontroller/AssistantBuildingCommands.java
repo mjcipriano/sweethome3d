@@ -202,6 +202,10 @@ class AssistantBuildingCommands {
       }
     } else if ("check_home".equals(action)) {
       notes.add(this.executor.checkHome(command.getParameters()));
+      String systems = this.executor.getDeviceCommands().getCheckSummary();
+      if (systems != null) {
+        notes.add(systems);
+      }
     } else if ("fix_home".equals(action)) {
       fixHome(command, tally, notes);
     } else if ("add_ceiling".equals(action)) {
