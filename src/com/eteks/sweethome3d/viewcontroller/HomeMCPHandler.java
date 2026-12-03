@@ -867,6 +867,14 @@ public class HomeMCPHandler {
      * <code>label</code> (starting at its point); the colors are ARGB or <code>null</code>.
      */
     byte [] paint(byte [] image, List<Object []> shapes);
+
+    /**
+     * Returns a white PNG image of the given size with the shapes drawn on it, or <code>null</code>
+     * if this painter can't draw one.
+     */
+    default byte [] paint(int width, int height, List<Object []> shapes) {
+      return null;
+    }
   }
 
   private volatile PlanOverlayPainter planOverlayPainter;
@@ -1854,6 +1862,15 @@ public class HomeMCPHandler {
         schema(commandsProperties), false));
     Map<String, Object> elevationProperties = new LinkedHashMap<String, Object>();
     elevationProperties.put("side", enumProperty("The side the building is seen from", "south", "north", "east", "west"));
+    elevationProperties.put("wall", property("string", "Instead of side, the id of a wall (W#): the drawing of one of its sides seen "
+        + "from the room, with its doors and windows, the devices of the building systems on it at their height, the runs in "
+        + "it and the ones that go through it"));
+    elevationProperties.put("room", property("string", "With wall, the id of the room it is seen from (R#)"));
+    elevationProperties.put("face", enumProperty("With wall, its side, seen from its start point to its end point "
+        + "(default: the one of the room, or the one with the most devices)", "left", "right"));
+    elevationProperties.put("xray", property("boolean", "With wall, draws the runs in the wall and the devices of its other side (default true)"));
+    elevationProperties.put("studs", property("boolean", "With wall, draws its studs as the framing estimate lays them (default false)"));
+    elevationProperties.put("stud_spacing", property("number", "With studs, the distance between them in cm (default 40.64)"));
     elevationProperties.put("width", property("number", "Width of the image in pixels (default 1200, at most 2000)"));
     elevationProperties.put("height", property("number", "Height of the image in pixels (default 700, at most 1500)"));
     elevationProperties.put("dimensions", property("boolean", "Draws the width of the building and the heights of its levels and of its top (default true)"));
@@ -1863,8 +1880,10 @@ public class HomeMCPHandler {
         "Returns an elevation of the building: a picture of one of its sides drawn square on from the real 3D "
         + "models (roofs, dormers, doors, windows, textures), without perspective to within 2 %, with the width "
         + "of the building and the heights of its levels and of its top in meters. The export_elevation command "
-        + "writes a schematic line drawing in SVG instead.",
-        schema(elevationProperties, "side"), true));
+        + "writes a schematic line drawing in SVG instead. With \"wall\" instead of \"side\", it draws one side of that wall "
+        + "seen from the room: its openings, its outlets, switches and other devices at their height, the cables, pipes and "
+        + "ducts in it, and its studs with \"studs\":true - where the wall can be drilled.",
+        schema(elevationProperties), true));
     Map<String, Object> stepsProperties = new LinkedHashMap<String, Object>();
     stepsProperties.put("steps", property("number", "How many changes (default 1, at most 50); get_history lists them"));
     tools.add(tool("undo", "Undo", "Undoes the last change made to the home, or the last \"steps\" changes.",
@@ -4748,9 +4767,13 @@ public class HomeMCPHandler {
     if (provider == null) {
       return toolResult("The home can't be rendered in 3D here.", true);
     }
+    if (string(arguments, "wall") != null) {
+      return getWallElevationImage(arguments);
+    }
     String side = string(arguments, "side") != null ? string(arguments, "side").toLowerCase() : "";
     if (!"south".equals(side) && !"north".equals(side) && !"east".equals(side) && !"west".equals(side)) {
-      return toolResult("\"side\" is south, north, east or west: the side the building is seen from.", true);
+      return toolResult("\"side\" is south, north, east or west: the side the building is seen from. "
+          + "Or give \"wall\":\"W#\" for the elevation of one side of a wall with its devices.", true);
     }
     int width = (int)Math.max(300, Math.min(2000, number(arguments, "width", 1200)));
     int height = (int)Math.max(200, Math.min(1500, number(arguments, "height", 700)));
@@ -4878,6 +4901,78 @@ public class HomeMCPHandler {
     }
     Map<String, Object> result = imageResult(picture);
     ((List<Object>)result.get("content")).add(textContent(text.toString()));
+    return result;
+  }
+
+  /**
+   * Returns the drawing of one side of a wall seen from the room: its openings, the devices that stand on
+   * it, the runs in it and its studs.
+   */
+  private Map<String, Object> getWallElevationImage(Map<String, Object> arguments) {
+    PlanOverlayPainter painter = this.planOverlayPainter;
+    if (painter == null) {
+      return toolResult("The elevation of a wall can't be drawn here.", true);
+    }
+    HomeItemIds.ensureIds(this.home);
+    Object item = HomeItemIds.find(this.home, string(arguments, "wall"));
+    if (!(item instanceof com.eteks.sweethome3d.model.Wall)) {
+      return toolResult("\"wall\" is the id of a wall, as W12: get_home lists them, and describe_item with a room "
+          + "gives the walls around it.", true);
+    }
+    com.eteks.sweethome3d.model.Wall wall = (com.eteks.sweethome3d.model.Wall)item;
+    if (wall.getLength() < 1 || wall.getArcExtent() != null && wall.getArcExtent() != 0) {
+      return toolResult("The elevation of a round wall can't be drawn: its devices are listed by describe_item.", true);
+    }
+    com.eteks.sweethome3d.model.Room room = null;
+    if (string(arguments, "room") != null) {
+      Object roomItem = HomeItemIds.find(this.home, string(arguments, "room"));
+      if (!(roomItem instanceof com.eteks.sweethome3d.model.Room)) {
+        return toolResult("\"room\" is the id of the room the wall is seen from, as R3.", true);
+      }
+      room = (com.eteks.sweethome3d.model.Room)roomItem;
+    }
+    String face = string(arguments, "face") != null ? string(arguments, "face").toLowerCase() : null;
+    if (face != null && !"left".equals(face) && !"right".equals(face)) {
+      return toolResult("\"face\" is left or right: the side of the wall, seen from its start point to its end point.", true);
+    }
+    boolean left = face != null ? "left".equals(face) : HomeWallElevation.getFace(this.home, wall, room);
+    int width = (int)Math.max(300, Math.min(2000, number(arguments, "width", 1200)));
+    int height = (int)Math.max(200, Math.min(1500, number(arguments, "height", 700)));
+    String saveTo = string(arguments, "save_to");
+    java.io.File savedFile = null;
+    if (saveTo != null) {
+      savedFile = new java.io.File(saveTo);
+      if (!isEditingAllowed()) {
+        return toolResult("Writing a file needs the permission to change things.", true);
+      } else if (!savedFile.isAbsolute() || !savedFile.getName().toLowerCase().endsWith(".png")
+          || savedFile.getParentFile() == null || !savedFile.getParentFile().isDirectory()) {
+        return toolResult("\"save_to\" must be the absolute path of a .png file in a folder that exists.", true);
+      } else if (savedFile.exists() && !bool(arguments, "replace", false)) {
+        return toolResult(savedFile + " exists: give \"replace\":true to replace it.", true);
+      }
+    }
+    double studSpacing = bool(arguments, "studs", false) ? Math.max(10, Math.min(150, number(arguments, "stud_spacing", 40.64))) : 0;
+    List<Object []> shapes = new ArrayList<Object []>();
+    String text = new HomeWallElevation(this.home, wall, left).draw(width, height, bool(arguments, "xray", true), studSpacing, shapes);
+    byte [] picture = painter.paint(width, height, shapes);
+    if (picture == null) {
+      return toolResult("The elevation of a wall can't be drawn here. " + text, true);
+    }
+    if (savedFile != null) {
+      try {
+        java.io.OutputStream out = new java.io.FileOutputStream(savedFile);
+        try {
+          out.write(picture);
+        } finally {
+          out.close();
+        }
+        text = "Saved to " + savedFile.getAbsolutePath() + ". " + text;
+      } catch (java.io.IOException ex) {
+        return toolResult("Couldn't write " + saveTo + ": " + ex.getMessage(), true);
+      }
+    }
+    Map<String, Object> result = imageResult(picture);
+    ((List<Object>)result.get("content")).add(textContent(text));
     return result;
   }
 
