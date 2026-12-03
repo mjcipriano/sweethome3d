@@ -2915,7 +2915,17 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
 
         @Override
         public void mouseClicked(MouseEvent ev) {
-          retargetMouseEventToNavigationPanelChildren(ev);
+          if (!retargetMouseEventToNavigationPanelChildren(ev)
+              && itemClickListener != null
+              && SwingUtilities.isLeftMouseButton(ev)
+              && ev.getClickCount() == 1
+              && home.getCamera() == home.getObserverCamera()) {
+            // In a virtual visit, a click on a switch turns its lights on or off
+            Selectable item = getClosestSelectableItemAt(ev.getX(), ev.getY());
+            if (item != null) {
+              itemClickListener.itemClicked(item);
+            }
+          }
         }
 
         @Override
@@ -3852,6 +3862,26 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
       }
     }
     return new Point2d(x, y);
+  }
+
+  /**
+   * What is told of the items clicked during a virtual visit.
+   */
+  public interface ItemClickListener {
+    /**
+     * An item of the home was clicked once with the left button, the camera being the one of the visitor.
+     */
+    public void itemClicked(Selectable item);
+  }
+
+  private ItemClickListener itemClickListener;
+
+  /**
+   * Sets the listener told of the items clicked during a virtual visit, as the switches that turn
+   * their lights on, or <code>null</code>.
+   */
+  public void setItemClickListener(ItemClickListener itemClickListener) {
+    this.itemClickListener = itemClickListener;
   }
 
   /**

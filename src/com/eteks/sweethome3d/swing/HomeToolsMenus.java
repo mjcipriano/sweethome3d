@@ -11,6 +11,7 @@
 package com.eteks.sweethome3d.swing;
 
 import java.awt.BorderLayout;
+import java.awt.Component;
 import java.awt.Font;
 import java.awt.GridLayout;
 import java.awt.event.ActionEvent;
@@ -51,6 +52,8 @@ import com.eteks.sweethome3d.viewcontroller.AssistantCommandParser;
 import com.eteks.sweethome3d.viewcontroller.HomeController;
 import com.eteks.sweethome3d.viewcontroller.HomeFurnitureStates;
 import com.eteks.sweethome3d.viewcontroller.HomeItemIds;
+import com.eteks.sweethome3d.viewcontroller.HomeSystems;
+import com.eteks.sweethome3d.viewcontroller.View;
 import com.eteks.sweethome3d.viewcontroller.JSONParser;
 
 /**
@@ -372,7 +375,12 @@ public class HomeToolsMenus {
    * Returns the menu that adds electrical and plumbing symbols.
    */
   public JMenu createSymbolsMenu() {
-    JMenu menu = new JMenu("Electrical and plumbing symbols");
+    final JMenu menu = new JMenu("Building systems");
+    menu.add(item("Device palette...", new Runnable() {
+        public void run() {
+          showPalette();
+        }
+      }));
     menu.add(item("Add a symbol...", new Runnable() {
         public void run() {
           addSymbol();
@@ -383,7 +391,187 @@ public class HomeToolsMenus {
           addOutlets();
         }
       }));
+    menu.add(item("Rough-in of the selected rooms...", new Runnable() {
+        public void run() {
+          layoutRooms();
+        }
+      }));
+    menu.add(item("Connect the selected switches and lights", new Runnable() {
+        public void run() {
+          connectSelection();
+        }
+      }));
+    menu.addSeparator();
+    // What the plan shows of the systems
+    final JMenu presetMenu = new JMenu("Plan preset");
+    final String [] presets = {null, "architectural", "electrical", "plumbing", "hvac", "everything"};
+    final String [] presetNames = {"Plan as usual", "Architectural: no device", "Electrical plan", "Plumbing plan", "HVAC plan",
+                                   "Every system"};
+    final javax.swing.JRadioButtonMenuItem [] presetItems = new javax.swing.JRadioButtonMenuItem [presets.length];
+    javax.swing.ButtonGroup group = new javax.swing.ButtonGroup();
+    for (int i = 0; i < presets.length; i++) {
+      final String preset = presets [i];
+      presetItems [i] = new javax.swing.JRadioButtonMenuItem(new AbstractAction(presetNames [i]) {
+          public void actionPerformed(ActionEvent ev) {
+            runCommands(command("set_plan_preset", "preset", preset != null ? preset : "none"));
+          }
+        });
+      group.add(presetItems [i]);
+      presetMenu.add(presetItems [i]);
+    }
+    menu.add(presetMenu);
+    final javax.swing.JCheckBoxMenuItem legendItem = new javax.swing.JCheckBoxMenuItem("Legend of the devices in the plan");
+    legendItem.addActionListener(new java.awt.event.ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          runCommands(command("set_plan_preset", "legend", Boolean.valueOf(legendItem.isSelected())));
+        }
+      });
+    menu.add(legendItem);
+    final javax.swing.JCheckBoxMenuItem lockItem = new javax.swing.JCheckBoxMenuItem("Lock the devices and the runs");
+    lockItem.addActionListener(new java.awt.event.ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          runCommands(command("set_plan_preset", "lock", Boolean.valueOf(lockItem.isSelected())));
+        }
+      });
+    menu.add(lockItem);
+    final javax.swing.JCheckBoxMenuItem xrayItem = new javax.swing.JCheckBoxMenuItem("X-ray walls in the 3D view");
+    xrayItem.addActionListener(new java.awt.event.ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          // The walls seen through, to show the cables, the pipes and the ducts inside them
+          home.getEnvironment().setWallsAlpha(xrayItem.isSelected() ? 0.75f : 0);
+        }
+      });
+    menu.add(xrayItem);
+    menu.add(item("Route the circuit of the selected device", new Runnable() {
+        public void run() {
+          for (HomePieceOfFurniture piece : getSelected(HomePieceOfFurniture.class)) {
+            if (HomeSystems.getCircuit(piece) != null) {
+              showMessage("Route a circuit", runCommands(command("route_circuit", "circuit", HomeSystems.getCircuit(piece))));
+              return;
+            }
+          }
+          JOptionPane.showMessageDialog(SwingUtilities.getRootPane(parent), "Select a device that has a circuit first.");
+        }
+      }));
+    menu.addMenuListener(new javax.swing.event.MenuListener() {
+        public void menuSelected(javax.swing.event.MenuEvent ev) {
+          xrayItem.setSelected(home.getEnvironment().getWallsAlpha() > 0);
+          boolean locked = false;
+          for (HomePieceOfFurniture device : HomeSystems.getDevices(home)) {
+            locked |= !device.isMovable();
+          }
+          lockItem.setSelected(locked);
+          String preset = HomeSystems.getPreset(home.getProperty(HomeSystems.PRESET_PROPERTY));
+          for (int i = 0; i < presets.length; i++) {
+            presetItems [i].setSelected(preset == null ? presets [i] == null : preset.equals(presets [i]));
+          }
+          legendItem.setSelected(home.getProperty(HomeSystems.LEGEND_PROPERTY) != null);
+        }
+
+        public void menuDeselected(javax.swing.event.MenuEvent ev) {
+        }
+
+        public void menuCanceled(javax.swing.event.MenuEvent ev) {
+        }
+      });
+    menu.addSeparator();
+    menu.add(item("Check the systems", new Runnable() {
+        public void run() {
+          showText("Check of the systems", runCommands(command("check_systems")), null);
+        }
+      }));
+    menu.add(item("Panel schedule", new Runnable() {
+        public void run() {
+          showText("Panel schedule", runCommands(command("system_schedule", "type", "panel")), "panel");
+        }
+      }));
+    menu.add(item("Materials of the systems", new Runnable() {
+        public void run() {
+          showText("Materials of the systems", runCommands(command("system_schedule", "type", "materials")), "materials");
+        }
+      }));
     return menu;
+  }
+
+  private SystemsPalette palette;
+
+  /**
+   * Shows the palette of the devices, which places them in the plan at each click.
+   */
+  private void showPalette() {
+    if (this.palette == null) {
+      View planView = this.controller.getPlanController().getView();
+      PlanComponent plan = planView instanceof Component ? SystemsPalette.findPlanComponent((Component)planView) : null;
+      this.palette = new SystemsPalette(SwingUtilities.getWindowAncestor(this.parent), this.home, plan,
+          new SystemsPalette.CommandRunner() {
+            public String run(Map<String, Object> command) {
+              return runCommands(command);
+            }
+          });
+    }
+    this.palette.display();
+  }
+
+  /**
+   * Places the devices of the selected rooms by the usual rules, once what would be placed was shown.
+   */
+  private void layoutRooms() {
+    List<Room> rooms = getSelected(Room.class);
+    if (rooms.isEmpty()) {
+      JOptionPane.showMessageDialog(SwingUtilities.getRootPane(this.parent), "Select the rooms first (double-click in a room selects it).");
+      return;
+    }
+    List<String> ids = getIds(rooms);
+    String preview = runCommands(command("auto_layout_systems", "rooms", ids, "dry_run", Boolean.TRUE));
+    JTextArea area = new JTextArea(preview.trim(), 18, 80);
+    area.setEditable(false);
+    area.setCaretPosition(0);
+    JTextField circuitField = new JTextField(10);
+    JPanel panel = new JPanel(new BorderLayout(0, 8));
+    panel.add(new JScrollPane(area), BorderLayout.CENTER);
+    panel.add(form("Circuit of the electrical devices (optional)", circuitField), BorderLayout.SOUTH);
+    if (!confirm("Rough-in of the selected rooms", panel)) {
+      return;
+    }
+    showMessage("Rough-in of the selected rooms", runCommands(command("auto_layout_systems", "rooms", ids,
+        "circuit", circuitField.getText().trim().length() > 0 ? circuitField.getText().trim() : null)));
+  }
+
+  /**
+   * Makes the selected switches control the selected lights.
+   */
+  private void connectSelection() {
+    List<HomePieceOfFurniture> switches = new ArrayList<HomePieceOfFurniture>();
+    List<HomePieceOfFurniture> lights = new ArrayList<HomePieceOfFurniture>();
+    for (HomePieceOfFurniture piece : getSelected(HomePieceOfFurniture.class)) {
+      if (HomeSystems.isSwitch(piece)) {
+        switches.add(piece);
+      } else {
+        lights.add(piece);
+      }
+    }
+    if (switches.isEmpty() || lights.isEmpty()) {
+      JOptionPane.showMessageDialog(SwingUtilities.getRootPane(this.parent),
+          "Select one or more switches and the lights they turn on, then choose this item again.");
+      return;
+    }
+    showMessage("Connect switches and lights", runCommands(command("connect", "switches", getIds(switches), "lights", getIds(lights))));
+  }
+
+  /**
+   * Makes a click on a switch during a virtual visit in a 3D view turn its lights on or off.
+   */
+  public void installVisitSwitches(View view3D) {
+    if (view3D instanceof HomeComponent3D) {
+      ((HomeComponent3D)view3D).setItemClickListener(new HomeComponent3D.ItemClickListener() {
+          public void itemClicked(Selectable item) {
+            if (item instanceof HomePieceOfFurniture && HomeSystems.isSwitch((HomePieceOfFurniture)item)) {
+              HomeItemIds.ensureIds(home);
+              runCommands(command("set_device_state", "id", HomeItemIds.getId(item), "on", "toggle"));
+            }
+          }
+        });
+    }
   }
 
   private void addSymbol() {

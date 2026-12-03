@@ -203,6 +203,7 @@ import com.eteks.sweethome3d.model.Wall;
 import com.eteks.sweethome3d.tools.OperatingSystem;
 import com.eteks.sweethome3d.viewcontroller.Object3DFactory;
 import com.eteks.sweethome3d.viewcontroller.FurniturePlanVisibility;
+import com.eteks.sweethome3d.viewcontroller.HomeSystems;
 import com.eteks.sweethome3d.viewcontroller.PlanController;
 import com.eteks.sweethome3d.viewcontroller.PlanView;
 import com.eteks.sweethome3d.viewcontroller.View;
@@ -1122,6 +1123,14 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
           repaintSelectionChange(ev.getOldSelectedItems(), ev.getSelectedItems());
         }
       });
+    // The preset of the plan and the legend of the devices of the building systems
+    PropertyChangeListener systemsListener = new PropertyChangeListener() {
+        public void propertyChange(PropertyChangeEvent ev) {
+          systemsChanged();
+        }
+      };
+    home.addPropertyChangeListener(HomeSystems.PRESET_PROPERTY, systemsListener);
+    home.addPropertyChangeListener(HomeSystems.LEGEND_PROPERTY, systemsListener);
     home.addPropertyChangeListener(Home.Property.BACKGROUND_IMAGE,
       new PropertyChangeListener() {
         public void propertyChange(PropertyChangeEvent ev) {
@@ -1380,11 +1389,20 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
    */
   private void addMouseListeners(final PlanController controller) {
     MouseInputAdapter mouseListener = new MouseInputAdapter() {
-        private Point lastMousePressedLocation;
+        private Point   lastMousePressedLocation;
+        private boolean toolPressed;
 
         @Override
         public void mousePressed(MouseEvent ev) {
           this.lastMousePressedLocation = ev.getPoint();
+          if (isEnabled() && !ev.isPopupTrigger() && pointerTool != null && SwingUtilities.isLeftMouseButton(ev)) {
+            // The tool that takes the pointer gets the click
+            SwingTools.requestFocusAtMousePress(PlanComponent.this);
+            this.toolPressed = true;
+            pointerTool.pointerPressed(convertXPixelToModel(ev.getX()), convertYPixelToModel(ev.getY()));
+            repaint();
+            return;
+          }
           if (isEnabled() && !ev.isPopupTrigger()) {
             SwingTools.requestFocusAtMousePress(PlanComponent.this);
             if (SwingUtilities.isLeftMouseButton(ev)) {
@@ -1434,6 +1452,13 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
               && !this.lastMousePressedLocation.equals(ev.getPoint())) {
             this.lastMousePressedLocation = null;
           }
+          if (pointerTool != null) {
+            if (isEnabled()) {
+              pointerTool.pointerMoved(convertXPixelToModel(ev.getX()), convertYPixelToModel(ev.getY()));
+              repaint();
+            }
+            return;
+          }
           if (this.lastMousePressedLocation == null) {
             if (isEnabled()) {
               controller.moveMouse(convertXPixelToModel(ev.getX()), convertYPixelToModel(ev.getY()));
@@ -1450,6 +1475,11 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
 
         @Override
         public void mouseReleased(MouseEvent ev) {
+          if (this.toolPressed) {
+            // The click went to the tool
+            this.toolPressed = false;
+            return;
+          }
           if (isEnabled() && !ev.isPopupTrigger() && SwingUtilities.isLeftMouseButton(ev)) {
             controller.releaseMouse(convertXPixelToModel(ev.getX()), convertYPixelToModel(ev.getY()));
 
@@ -1964,6 +1994,15 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
       Rectangle2D homeItemsBounds = getItemsBounds(g, getPaintedItems());
       if (homeItemsBounds != null) {
         this.planBoundsCache.add(homeItemsBounds);
+        if (this.home.getProperty(HomeSystems.LEGEND_PROPERTY) != null) {
+          // The legend of the devices, at the right of the plan
+          Rectangle2D legendBounds = PlanSystemsPainter.getLegendBounds(this.home,
+              PlanSystemsPainter.getShownDevices(this.home, this.home.getSelectedLevel(),
+                  HomeSystems.getPreset(this.home.getProperty(HomeSystems.PRESET_PROPERTY))), homeItemsBounds);
+          if (legendBounds != null) {
+            this.planBoundsCache.add(legendBounds);
+          }
+        }
       }
       for (float [] point : this.home.getObserverCamera().getPoints()) {
         this.planBoundsCache.add(point [0], point [1]);
@@ -3098,6 +3137,57 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
   private Overlay overlay;
 
   /**
+   * A tool that takes the pointer of the plan while it's set, as the one that places a device on a wall
+   * at each click.
+   */
+  public interface PointerTool {
+    /**
+     * The pointer moved to a point of the plan.
+     */
+    public void pointerMoved(float x, float y);
+
+    /**
+     * The left button was pressed at a point of the plan.
+     */
+    public void pointerPressed(float x, float y);
+
+    /**
+     * Paints what the tool shows, in the coordinates of the plan.
+     */
+    public void paint(Graphics2D g2D, Level level, float planScale);
+  }
+
+  private PointerTool pointerTool;
+
+  /**
+   * Sets the tool that takes the pointer of this plan, or <code>null</code> to give it back to the
+   * modes of the plan.
+   */
+  public void setPointerTool(PointerTool pointerTool) {
+    this.pointerTool = pointerTool;
+    setCursor(pointerTool != null ? Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR) : null);
+    repaint();
+  }
+
+  /**
+   * Returns the tool that takes the pointer of this plan, or <code>null</code>.
+   */
+  public PointerTool getPointerTool() {
+    return this.pointerTool;
+  }
+
+  /**
+   * Draws this plan again after a change of the devices of the building systems, of the preset of
+   * the plan or of its legend.
+   */
+  public void systemsChanged() {
+    this.sortedLevelFurniture = null;
+    this.planBoundsCacheValid = false;
+    revalidate();
+    repaint();
+  }
+
+  /**
    * Sets what is drawn over the plan on screen, or <code>null</code>.
    */
   public void setOverlay(Overlay overlay) {
@@ -3148,6 +3238,11 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
         Graphics2D overlayGraphics = (Graphics2D)g2D.create();
         this.overlay.paint(overlayGraphics, level, planScale);
         overlayGraphics.dispose();
+      }
+      if (this.pointerTool != null) {
+        Graphics2D toolGraphics = (Graphics2D)g2D.create();
+        this.pointerTool.paint(toolGraphics, level, planScale);
+        toolGraphics.dispose();
       }
 
       // Paint alignment feedback depending on aligned object class
@@ -3231,6 +3326,13 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
       Collections.sort(this.sortedLevelFurniture,
           new Comparator<HomePieceOfFurniture>() {
             public int compare(HomePieceOfFurniture piece1, HomePieceOfFurniture piece2) {
+              // The symbols of the electrical, plumbing and HVAC devices are drawn over the furniture,
+              // as on a drawing of these systems
+              boolean symbol1 = piece1.getProperty("symbolType") != null;
+              boolean symbol2 = piece2.getProperty("symbolType") != null;
+              if (symbol1 != symbol2) {
+                return symbol1 ? 1 : -1;
+              }
               return Float.compare(piece1.getGroundElevation(), piece2.getGroundElevation());
             }
           });
@@ -3275,10 +3377,71 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
         break;
       }
     }
+    // The preset of the plan chooses the devices of the building systems it shows, over faded furniture
+    // when it shows the ones of a trade
+    String systemsPreset = HomeSystems.getPreset(this.home.getProperty(HomeSystems.PRESET_PROPERTY));
+    List<HomePieceOfFurniture> shownDevices = PlanSystemsPainter.getShownDevices(this.home, level, systemsPreset);
+    // The cables, the pipes and the ducts are drawn as lines, not as pieces
+    for (HomePieceOfFurniture piece : drawnFurniture) {
+      if (HomeSystems.isRun(piece)) {
+        List<HomePieceOfFurniture> withoutRuns = new ArrayList<HomePieceOfFurniture>();
+        List<HomePieceOfFurniture> namesWithoutRuns = new ArrayList<HomePieceOfFurniture>();
+        for (HomePieceOfFurniture drawnPiece : drawnFurniture) {
+          if (!HomeSystems.isRun(drawnPiece)) {
+            withoutRuns.add(drawnPiece);
+          }
+        }
+        for (HomePieceOfFurniture namedPiece : namedFurniture) {
+          if (!HomeSystems.isRun(namedPiece)) {
+            namesWithoutRuns.add(namedPiece);
+          }
+        }
+        drawnFurniture = withoutRuns;
+        namedFurniture = namesWithoutRuns;
+        break;
+      }
+    }
+    if (systemsPreset != null) {
+      List<HomePieceOfFurniture> plainFurniture = new ArrayList<HomePieceOfFurniture>();
+      List<HomePieceOfFurniture> deviceFurniture = new ArrayList<HomePieceOfFurniture>();
+      for (HomePieceOfFurniture piece : drawnFurniture) {
+        if (!HomeSystems.isDevice(piece)) {
+          plainFurniture.add(piece);
+        } else if (HomeSystems.isShown(piece, systemsPreset)) {
+          deviceFurniture.add(piece);
+        }
+      }
+      List<HomePieceOfFurniture> names = new ArrayList<HomePieceOfFurniture>();
+      for (HomePieceOfFurniture piece : namedFurniture) {
+        if (HomeSystems.isDevice(piece) ? HomeSystems.isShown(piece, systemsPreset) : !HomeSystems.isFurnitureFaded(systemsPreset)) {
+          names.add(piece);
+        }
+      }
+      namedFurniture = names;
+      if (HomeSystems.isFurnitureFaded(systemsPreset)) {
+        Composite composite = g2D.getComposite();
+        g2D.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.2f));
+        paintFurniture(g2D, plainFurniture, selectedItems, level,
+            planScale, backgroundColor, foregroundColor, getFurnitureOutlineColor(), paintMode, true);
+        g2D.setComposite(composite);
+      } else {
+        paintFurniture(g2D, plainFurniture, selectedItems, level,
+            planScale, backgroundColor, foregroundColor, getFurnitureOutlineColor(), paintMode, true);
+      }
+      drawnFurniture = deviceFurniture;
+    }
     paintFurniture(g2D, drawnFurniture, selectedItems, level,
         planScale, backgroundColor, foregroundColor, getFurnitureOutlineColor(), paintMode, true);
     if (paintMode != PaintMode.CLIPBOARD) {
       paintCutOuts(g2D, this.home.getFurniture(), level, planScale, foregroundColor);
+      // The switch legs, the circuits and the legend of the devices
+      PlanSystemsPainter.paintRuns(g2D, this.home, level, systemsPreset, planScale);
+      PlanSystemsPainter.paintLinks(g2D, this.home, shownDevices, planScale);
+      if (this.home.getProperty(HomeSystems.LEGEND_PROPERTY) != null) {
+        PlanSystemsPainter.paintLegend(g2D, this.home, shownDevices,
+            PlanSystemsPainter.getLegendBounds(this.home, shownDevices, getItemsBounds(g2D, getPaintedItems())),
+            backgroundColor, foregroundColor, this, planScale);
+      }
     }
 
     checkCurrentThreadIsntInterrupted(paintMode);

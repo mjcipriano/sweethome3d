@@ -115,6 +115,7 @@ public class AssistantCommandExecutor {
   private final AssistantLayerCommands    layerCommands;
   private final AssistantLibraryCommands  libraryCommands;
   private final AssistantTrimCommands     trimCommands;
+  private final AssistantDeviceCommands   deviceCommands;
   private final AssistantDesignCommands   designCommands;
   private ModelSizeProvider               modelSizeProvider;
   private ModelImageFilter                modelImageFilter;
@@ -264,6 +265,7 @@ public class AssistantCommandExecutor {
     this.layerCommands = new AssistantLayerCommands(home, homeController, this);
     this.libraryCommands = new AssistantLibraryCommands(home, preferences, homeController, this);
     this.trimCommands = new AssistantTrimCommands(home, this);
+    this.deviceCommands = new AssistantDeviceCommands(home, homeController, this);
     this.designCommands = new AssistantDesignCommands(home, preferences, homeController, this, this.buildingCommands);
     this.structureCommands = new AssistantStructureCommands(home, preferences, homeController, this);
     this.ceilingCommands = new AssistantCeilingCommands(home, homeController, this);
@@ -637,6 +639,10 @@ public class AssistantCommandExecutor {
         ? " on the level \"" + level.getName() + "\"" + (level != this.home.getSelectedLevel() ? " (not the selected one)" : "") : "";
   }
 
+  AssistantDeviceCommands getDeviceCommands() {
+    return this.deviceCommands;
+  }
+
   AssistantTrimCommands getTrimCommands() {
     return this.trimCommands;
   }
@@ -807,6 +813,8 @@ public class AssistantCommandExecutor {
       List<String> results = new ArrayList<String>();
       boolean anyIssue = false;
       Object lastCreated = null;
+      // The devices moved along a wall by hand since the last turn, and the ones whose wall was moved by hand
+      this.deviceCommands.sync(tally, notes);
       for (AssistantCommand command : commands) {
         if (++applied > maxCommandCount) {
           notes.add("Stopped after " + maxCommandCount
@@ -865,6 +873,8 @@ public class AssistantCommandExecutor {
       this.cutOutCommands.syncRoofHoles(tally, notes);
       // The moldings that follow their walls, and the blinds and curtains that follow their window
       this.trimCommands.sync(tally, notes);
+      // The outlets, the switches and the other devices that follow their wall
+      this.deviceCommands.sync(tally, notes);
       if (commands.size() > 1 && anyIssue) {
         // The commands that worked, as ranges
         StringBuilder text = new StringBuilder("Results by command: ");
@@ -1367,6 +1377,7 @@ public class AssistantCommandExecutor {
                && !this.arrangeCommands.apply(action, command, tally, notes)
                && !this.fenceCommands.apply(action, command, tally, notes)
                && !this.gardenCommands.apply(action, command, tally, notes)
+               && !this.deviceCommands.apply(action, command, tally, notes)
                && !this.scheduleCommands.apply(action, command, tally, notes)
                && !this.sceneCommands.apply(action, command, tally, notes)
                && !this.wallFinishCommands.apply(action, command, tally, notes)

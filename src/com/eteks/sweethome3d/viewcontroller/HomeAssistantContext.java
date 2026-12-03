@@ -840,6 +840,7 @@ public class HomeAssistantContext {
         + AssistantOnlineModels.getReference()
         + AssistantPhotoCommands.getReference()
         + AssistantScheduleCommands.getReference()
+        + AssistantDeviceCommands.getReference()
         + AssistantSceneCommands.getReference()
         + AssistantHelp.getReference()
         + "To MODIFY items that already exist, reference them by the id shown in the project "

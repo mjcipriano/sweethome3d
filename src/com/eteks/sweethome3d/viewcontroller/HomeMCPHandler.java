@@ -1545,6 +1545,13 @@ public class HomeMCPHandler {
     imageProperties.put("target", property("string",
         "Instead of area: the id of a room, a piece or a wall (R1, F3...) to draw with what is around it, "
         + "or \"building\" for the walls of the home without the garden"));
+    imageProperties.put("preset", enumProperty(
+        "What this picture shows of the building systems, whatever the preset of the home: architectural (no device), "
+        + "electrical, plumbing or hvac (the devices of that trade over faded furniture, with their switch legs and "
+        + "their circuits), everything",
+        "architectural", "electrical", "plumbing", "hvac", "everything"));
+    imageProperties.put("systems_legend", property("boolean",
+        "true to draw the legend of the devices shown - their symbol, what they are and their count - at the right of the picture"));
     tools.add(tool("get_plan_image", "Picture of the plan",
         "Returns a PNG picture of the 2D plan of a level (walls, rooms, furniture, "
         + "dimensions), to see the layout or check the result of an edit. x grows to the right "
@@ -1606,6 +1613,9 @@ public class HomeMCPHandler {
     image3DProperties.put("states", property("object",
         "Draws pieces of furniture in another of their states for this picture only, without changing the home: "
         + "{\"F1\":\"reclined\"} (see the add_state and set_state commands), for views before and after"));
+    image3DProperties.put("xray_walls", property("boolean",
+        "true draws the walls three quarters transparent, for this picture only, to show the cables, the pipes and the ducts "
+        + "that add_run put inside them (a number from 0.1 to 0.95 gives another transparency)"));
     image3DProperties.put("xray", property("boolean", "true draws the trees and the shrubs built by add_tree and add_shrub pale "
         + "and seen through, to see what is behind them"));
     image3DProperties.put("season", enumProperty("Draws the generated trees and shrubs in this season for this picture, "
@@ -2484,9 +2494,41 @@ public class HomeMCPHandler {
                              bounds [3] - bounds [1] + 2 * margin};
       }
     }
-    byte [] image = provider == null ? null
-        : this.detached ? provider.getPlanImage(this.home, maxSize, level, area)
-        : provider.getPlanImage(maxSize, level, area);
+    // The preset and the legend of the building systems, for this picture only
+    String homePreset = this.home.getProperty(HomeSystems.PRESET_PROPERTY);
+    String homeLegend = this.home.getProperty(HomeSystems.LEGEND_PROPERTY);
+    boolean presetGiven = arguments.get("preset") instanceof String;
+    boolean legendGiven = arguments.get("systems_legend") != null;
+    if (presetGiven && HomeSystems.getPreset((String)arguments.get("preset")) == null) {
+      return toolResult("\"preset\" is one of " + HomeSystems.getPresets() + ".", true);
+    }
+    byte [] image;
+    try {
+      if (presetGiven) {
+        this.home.setProperty(HomeSystems.PRESET_PROPERTY, HomeSystems.getPreset((String)arguments.get("preset")));
+      }
+      if (legendGiven) {
+        if (!bool(arguments, "systems_legend", false)) {
+          this.home.setProperty(HomeSystems.LEGEND_PROPERTY, (String)null);
+        } else if (area != null) {
+          // At the right of the part of the plan that is drawn, which gets wider for it
+          this.home.setProperty(HomeSystems.LEGEND_PROPERTY, (area [0] + area [2] + 20) + ";" + (area [1] + 20));
+          area = new float [] {area [0], area [1], area [2] + 460, Math.max(area [3], 400)};
+        } else {
+          this.home.setProperty(HomeSystems.LEGEND_PROPERTY, "true");
+        }
+      }
+      image = provider == null ? null
+          : this.detached ? provider.getPlanImage(this.home, maxSize, level, area)
+          : provider.getPlanImage(maxSize, level, area);
+    } finally {
+      if (presetGiven) {
+        this.home.setProperty(HomeSystems.PRESET_PROPERTY, homePreset);
+      }
+      if (legendGiven) {
+        this.home.setProperty(HomeSystems.LEGEND_PROPERTY, homeLegend);
+      }
+    }
     if (image == null) {
       return toolResult(this.detached
           ? "No picture of the plan of a version is available here (or its plan is empty)."
@@ -3992,6 +4034,7 @@ public class HomeMCPHandler {
     if (sweep == null && (!occludingPieces.isEmpty() || !onlyIds.isEmpty() || this.detached
                           || arguments.get("exclude_tags") != null || arguments.get("include_tags") != null
                           || arguments.get("hide_ids") != null || arguments.get("xray") != null
+                          || arguments.get("xray_walls") != null
                           || arguments.get("states") != null
                           || arguments.get("season") != null || arguments.get("cutaway") != null
                           || arguments.get("date") != null || arguments.get("time") != null)) {
@@ -4011,6 +4054,11 @@ public class HomeMCPHandler {
       }
       double cutaway = number(arguments, "cutaway", Double.NaN);
       drawnHome = this.home.clone();
+      if (arguments.get("xray_walls") != null && !Boolean.FALSE.equals(arguments.get("xray_walls"))) {
+        // The walls seen through, to show the cables, the pipes and the ducts inside them
+        double alpha = arguments.get("xray_walls") instanceof Number ? ((Number)arguments.get("xray_walls")).doubleValue() : 0.75;
+        drawnHome.getEnvironment().setWallsAlpha((float)Math.max(0.1, Math.min(0.95, alpha)));
+      }
       String sunText = "";
       if (arguments.get("date") != null || arguments.get("time") != null) {
         // The sun at a date and a time, for this picture

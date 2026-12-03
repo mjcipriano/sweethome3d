@@ -2566,6 +2566,214 @@ a small plate, box or fixture at its real height.
   the count and the ids. It takes `height` and `circuit` like `add_symbol`.
 - `list_symbols` gives the types of symbols.
 
+### Building systems: devices, circuits and switches
+
+```json
+{"action":"add_device","type":"switch","beside":"F66","gang":2,"plate":"brass","height":122,"circuit":"B-12","status":"as_built","source":"photo 152000"}
+{"action":"add_device","type":"gfci_outlet","wall":"W3","offset":38,"from":"end","height":107}
+{"action":"modify_device","id":"F12","style":"rocker","plate":"white","offset":150}
+{"action":"adopt_device","id":"F1390","type":"switch","gang":2,"plate":"brass","circuit":"B-12"}
+{"action":"connect","switches":["F1390"],"lights":["F1401"]}
+{"action":"set_device_state","id":"F1390","on":true}
+{"action":"add_panel","wall":"W9","offset":60,"label":"Main panel","amps":200,"spaces":40}
+{"action":"add_circuit","name":"B-12","panel":"Main panel","breaker":12,"amps":15,"afci":true,"description":"Master bedroom"}
+{"action":"system_schedule","type":"panel"}
+{"action":"auto_layout_systems","room":"R10","dry_run":true}
+{"action":"check_systems"}
+{"action":"list_devices"}
+```
+
+| Command | What it does |
+| --- | --- |
+| `add_device` | Adds an outlet, a switch, a light, a low-voltage plate, a plumbing connection or a register |
+| `modify_device` | Moves a device along its wall or to another one, or changes its look, its type and its circuit |
+| `adopt_device` | Makes a piece that is already in the home a device |
+| `connect`, `set_device_state` | The lights a switch turns on, and turning it on or off |
+| `add_panel`, `add_circuit`, `modify_circuit`, `delete_circuit`, `list_circuits` | Panels and circuits |
+| `system_schedule` | The panel schedule, or the devices by type, room and circuit |
+| `auto_layout_systems` | Places the devices of a room by the usual rules |
+| `check_systems` | Advice about what was placed |
+| `set_plan_preset` | What the plan shows of the systems, and its legend |
+| `add_run`, `route_circuit` | Cables, pipes and ducts inside the walls, and the cables of a circuit |
+| `list_devices` | The types of devices |
+
+A device is a symbol that knows its wall, its system and its circuit.
+`add_symbol` and `add_device` are the same command, and the symbols of older
+homes are devices.
+
+**How they look.** Outlets, switches, data and TV plates are drawn as the real
+thing: a cover plate with its screws, receptacles with their slots, a GFCI
+with its two buttons, a toggle, a rocker or a dimmer.
+
+| Key | Values |
+| --- | --- |
+| `plate` | `white`, `ivory`, `almond`, `gray`, `black`, `brass`, `nickel`, `bronze`, `stainless` (the metal ones have a finish for ray-traced pictures) |
+| `gang` | 1 to 4 devices side by side under one plate |
+| `style` | For a switch: `toggle`, `rocker` or `dimmer` |
+
+More types than the table above: `gfci_outlet`, `usb_outlet`, `outlet_240`,
+`weatherproof_outlet`, `floor_outlet`, `four_way_switch`, `recessed_light`,
+`exhaust_fan`, `doorbell`, `supply_stub` (hot and cold with their shutoffs),
+`cold_stub`, `drain_stub`, `washer_box`, `shower_valve`, `shower_head`,
+`gas_stub`, `main_shutoff`, `cleanout`, `register`, `wall_register`,
+`ceiling_register` and `return_grille`. `list_devices` gives them all with
+their system and their default height.
+
+**Where they go.**
+- `wall` with `offset` (from the start of the wall, or from its end with
+  `"from":"end"`), or `beside` with the id of a door: the device goes to the
+  latch side of the door, `distance` cm from its casing (15 by default). The
+  latch side is read from the hinge of the door; a door without one gets the
+  side with the most wall.
+- A device follows its wall. When the wall moves, gets longer or is split,
+  the device stays on its face. Moved by hand along a wall, or to another
+  wall, it takes that place as its own. If its wall is deleted it stays where
+  it was and the answer says so.
+- `add_symbols` with a switch type puts one at the latch side of each door of
+  the room, not in the middle of each wall. `spacing` gives the old behavior.
+
+**Layers.** A device has two tags: its trade (`electrical`, `plumbing`,
+`hvac`) and its system (`electrical.power`, `electrical.lighting`,
+`electrical.low_voltage`, `electrical.panels`, `plumbing.supply`,
+`plumbing.dwv`, `plumbing.gas`, `hvac.supply`, `hvac.return`). `hide_layer`,
+`show_layer` and `select_layer` take either one. In the plan, the symbols are
+drawn over the furniture, with the letters of a drawing: S, S3, S4, SD, GFI,
+USB, WP, 240.
+
+**What is kept about a device.** `circuit`, `status` (`as_built`, `proposed`
+or `assumed`), `source` (a photo, a measure, a report), `load` in VA, `gfci`
+and `notes`. `adopt_device` gives all this to a piece that is already in the
+home, which keeps its model and its place.
+
+**Switches and lights.**
+- `connect` tells which lights switches turn on. Two switches for the same
+  lights are a three-way pair.
+- `set_device_state` turns a switch on or off (`"on":"toggle"` toggles it):
+  its lever moves, and its lights get their power back or none. Ceiling,
+  recessed and wall lights added as devices are real lights, lit in photos.
+
+**Circuits and panels.**
+- `add_panel` adds a panel; `add_circuit` a circuit with its `panel`, its
+  `breaker` (two numbers for two poles), `amps`, `poles`, `afci`, `gfci` and a
+  `description`. `modify_circuit` changes one by its name (`rename` for a new
+  name), `delete_circuit` removes it, `list_circuits` lists them.
+- `system_schedule` with `"type":"panel"` is the panel schedule: breaker,
+  circuit, amperes, poles, protection, rooms, count of devices, load in VA and
+  the part of the breaker it uses. A circuit over 80 % is told.
+  `export_schedule` with the same type writes it as CSV.
+- The load of a device is the one given with `load`, else 180 VA for each
+  receptacle and the usual power of the others. It is an estimate, not a load
+  calculation.
+
+**Layout of a room by the usual rules.** `auto_layout_systems` places:
+- outlets so that no point of a wall space 61 cm wide or more is farther than
+  183 cm from one (the 6 ft / 12 ft rule), none in a door; GFCI ones in a
+  bathroom, a kitchen, a laundry or a garage;
+- a switch at the latch side of each door, three-way when the room has two
+  doors or more;
+- a ceiling light in the middle of the room, or a grid of recessed lights in
+  a kitchen or a living room, connected to the switches;
+- a smoke detector in a bedroom and a hall, an exhaust fan in a bathroom;
+- supplies and drains behind the sinks, toilets, tubs and washers of the
+  room, found by their name.
+
+It keeps what the room already has, marks what it adds as `proposed`, and
+lists the devices that end up behind furniture. `"dry_run":true` lists
+everything and adds nothing.
+
+**Checks.** `check_systems` gives advice, not a check of a code: a device in
+a door or a window (`device_in_opening`), one behind furniture
+(`device_covered`), a switch far from any door, a room without switch, lights
+no switch controls, a wall space too far from an outlet (`outlet_spacing`),
+an outlet without GFCI in a wet room (`gfci_missing`), a bedroom without
+smoke detector, a device on a circuit that isn't defined, a circuit over
+80 % of its breaker.
+
+**The plan.**
+- Switch legs are dashed curves from a switch to the lights it controls, and
+  the circuit of a device is written beside it. They are drawn with the
+  devices, on the screen, in `get_plan_image` and in prints.
+- `set_plan_preset` chooses what the plan shows: `architectural` (no device;
+  they stay in the 3D view), `electrical`, `plumbing` or `hvac` (the devices
+  of that trade over furniture faded to 20 %), `everything`, or `none` for
+  the plan as usual. `"legend":true` draws the legend of the devices shown at
+  the right of the plan: their symbol, what they are and their count. Both
+  are kept with the home and can be undone.
+- `get_plan_image` takes `"preset"` and `"systems_legend":true` for one
+  picture, whatever the home is set to. With a `target` or an `area`, the
+  legend is drawn at the right of that part and the picture gets wider.
+
+**In the window.** Plan > Building systems has:
+- *Device palette*: the types by system with their plan symbol and a search
+  box; the cover plate, the style of a switch, the gangs, the height, the
+  circuit and the status of what is placed. *Place in the plan* puts a device
+  at each click on the wall under the pointer. While the pointer moves, the
+  plan shows the device and its distances to the two ends of the wall, and
+  the palette tells the distance to the closest door; a switch near a door
+  jumps to its latch side. Each device placed is one step of Undo.
+- *Rough-in of the selected rooms*: shows what `auto_layout_systems` would
+  place, then places it if you accept.
+- *Connect the selected switches and lights*, *Plan preset*, *Legend of the
+  devices in the plan*, *Check the systems* and *Panel schedule*.
+- During a virtual visit in the 3D view, a click on a switch turns the lights
+  it controls on or off.
+
+**Runs: cables, pipes and ducts.**
+
+```json
+{"action":"add_run","from":"F12","to":"F40"}
+{"action":"add_run","from":"F31","to":[120,640]}
+{"action":"add_run","from":"F32","via":"vent"}
+{"action":"add_run","system":"hvac","size":"8 in duct","points":[[100,100,270],[400,100,270],[400,300,270]]}
+{"action":"route_circuit","circuit":"B-12"}
+{"action":"system_schedule","type":"materials"}
+```
+
+- `add_run` (or `route_run`) puts a cable, a pipe or a duct inside the
+  walls, the floor or the ceiling. From a device `from` to a device or a
+  point `to`, it goes up or down in the wall behind the device, across over
+  the ceiling (`"via":"ceiling"`, electrical and HVAC by default) or under
+  the floor (`"via":"floor"`, plumbing by default) along x then y, then to
+  its end.
+- A drain falls by `slope` (0.0208 by default, 1/4 in per foot) and ends
+  under its second end. From a `supply_stub`, the hot and the cold run as a
+  pair. `"via":"vent"` goes straight up through the roof.
+- `points` with `[x, y, height]` draws a run that was seen; it is `as_built`,
+  and the routed ones are `assumed`.
+- Colors follow the trades: 14 AWG cable white, 12 AWG yellow (chosen from
+  the amperes of the circuit), hot red, cold blue, PVC white, ABS black, gas
+  yellow, ducts galvanized. `size` names it: `12/2 NM`, `3/4 in PEX`,
+  `3 in PVC`, `8 in duct`.
+- `route_circuit` joins the devices of a circuit by assumed cables, from its
+  panel to the closest device and on to the next closest. Run again, it
+  replaces the cables it made.
+- The plan draws the runs as lines: cables solid, low voltage in dashes and
+  dots, cold blue and hot red, drains thick and green, gas in yellow dashes,
+  ducts as a double line. A plan preset shows the ones of its trade.
+- In 3D, `get_3d_image` with `"xray_walls":true` draws the walls three
+  quarters transparent for one picture, and Plan > Building systems > X-ray
+  walls in the 3D view does it in the window.
+- `system_schedule` with `"type":"materials"` lists the devices by type and
+  plate and the runs by system and size, with their lengths.
+- A run doesn't follow the walls or the devices that move: route it again.
+
+**More.**
+- `set_plan_preset` with `"lock":true` keeps the devices and the runs from
+  being moved with the pointer while furniture is arranged.
+- `auto_layout_systems` takes `"heights":"us"` (switches at 122 cm, outlets
+  at 30), `"ada"` (107 and 46) or `"metric"` (105 and 30), and puts a GFCI
+  outlet every 122 cm over the counters of a kitchen, 107 cm high.
+- `check_home` adds the warnings of the building systems to its answer.
+- An arrow from the device of a circuit the closest to its panel points to
+  the panel: its home run.
+
+**Not there yet.** Runs that avoid doors and windows or follow their walls,
+stud framing in the X-ray view, floors and ceilings seen through, symbols at
+a fixed paper size, walls drawn gray in a system plan, layers shown in the
+plan only or in 3D only, the wall space that goes on around a corner,
+snapping to stud bays, 3D thumbnails in the palette, and elevations with the
+devices.
+
 ### Framing estimate
 
 `framing_estimate` counts the studs, plates and headers of straight walls

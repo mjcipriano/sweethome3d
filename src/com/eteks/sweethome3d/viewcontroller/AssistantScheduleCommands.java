@@ -75,7 +75,6 @@ class AssistantScheduleCommands {
   private final UserPreferences          preferences;
   private final HomeController           homeController;
   private final AssistantCommandExecutor executor;
-  private final Map<String, Object []>   symbolModels = new HashMap<String, Object []>();
 
   AssistantScheduleCommands(Home home, UserPreferences preferences, HomeController homeController, AssistantCommandExecutor executor) {
     this.home = home;
@@ -141,12 +140,10 @@ class AssistantScheduleCommands {
         schedule(getScheduleType(command), command, tally, notes);
       } else if ("export_schedule".equals(action)) {
         exportSchedule(command, notes);
-      } else if ("add_symbol".equals(action)) {
-        addSymbol(command, tally, notes);
-      } else if ("add_symbols".equals(action)) {
+      } else if ("system_schedule".equals(action)) {
+        schedule(command.getString("type") != null ? getScheduleType(command) : "panel", command, tally, notes);
+      } else if ("add_symbols".equals(action) || "add_devices".equals(action)) {
         addSymbols(command, tally, notes);
-      } else if ("list_symbols".equals(action)) {
-        listSymbols(notes);
       } else if ("framing_estimate".equals(action)) {
         estimateFraming(command, notes);
       } else {
@@ -262,7 +259,7 @@ class AssistantScheduleCommands {
   private static String getScheduleType(AssistantCommand command) throws IOException {
     String type = command.getString("type");
     if (type == null) {
-      throw new IOException("\"type\" is doors, windows, doors_and_windows, furniture, symbols or rooms");
+      throw new IOException("\"type\" is doors, windows, doors_and_windows, furniture, symbols (or devices), panel, materials or rooms");
     }
     String text = type.trim().toLowerCase(Locale.ENGLISH).replace('-', '_').replace(' ', '_');
     if (text.equals("doors") || text.equals("door")) {
@@ -273,12 +270,17 @@ class AssistantScheduleCommands {
       return "doors_and_windows";
     } else if (text.equals("furniture")) {
       return "furniture";
-    } else if (text.equals("symbols") || text.equals("symbol")) {
+    } else if (text.equals("symbols") || text.equals("symbol") || text.equals("devices") || text.equals("device")) {
       return "symbols";
+    } else if (text.equals("panel") || text.equals("panels") || text.equals("circuits") || text.equals("panel_schedule")) {
+      return "panel";
+    } else if (text.equals("materials") || text.equals("material") || text.equals("takeoff") || text.equals("take_off")
+               || text.equals("plumbing") || text.equals("runs")) {
+      return "materials";
     } else if (text.equals("rooms") || text.equals("room")) {
       return "rooms";
     }
-    throw new IOException("\"type\" is doors, windows, doors_and_windows, furniture, symbols or rooms");
+    throw new IOException("\"type\" is doors, windows, doors_and_windows, furniture, symbols (or devices), panel, materials or rooms");
   }
 
   /**
@@ -322,6 +324,10 @@ class AssistantScheduleCommands {
       return createFurnitureSchedule(levels);
     } else if ("symbols".equals(type)) {
       return createSymbolSchedule(levels);
+    } else if ("panel".equals(type)) {
+      return this.executor.getDeviceCommands().createPanelSchedule(levels);
+    } else if ("materials".equals(type)) {
+      return this.executor.getDeviceCommands().createMaterialsSchedule(levels);
     } else {
       return createOpeningSchedule(!"windows".equals(type), !"doors".equals(type), levels,
           new LinkedHashMap<HomePieceOfFurniture, String>());
@@ -949,21 +955,6 @@ class AssistantScheduleCommands {
 
   // ---- Symbols ----
 
-  private void listSymbols(List<String> notes) {
-    StringBuilder text = new StringBuilder("Symbols of add_symbol (type: what it is, where it is fixed, default height in cm):");
-    for (AssistantSymbols.Type type : AssistantSymbols.getTypes()) {
-      text.append("\n- ").append(type.name).append(": ").append(type.label).append(", ").append(type.category).append(", ");
-      if (type.mount == AssistantSymbols.WALL) {
-        text.append("on a wall, center at ").append(format(type.height));
-      } else if (type.mount == AssistantSymbols.CEILING) {
-        text.append("under the ceiling");
-      } else {
-        text.append("on the floor");
-      }
-    }
-    notes.add(text.toString());
-  }
-
   private AssistantSymbols.Type getSymbolType(AssistantCommand command, String defaultType) throws IOException {
     String name = command.getString("type") != null ? command.getString("type") : defaultType;
     AssistantSymbols.Type type = AssistantSymbols.getType(name);
@@ -972,186 +963,6 @@ class AssistantScheduleCommands {
           + AssistantSymbols.describeTypes());
     }
     return type;
-  }
-
-  /**
-   * Returns the model and the plan icon of a type of symbol, built once.
-   */
-  private Object [] getSymbolModel(AssistantSymbols.Type type) throws IOException {
-    Object [] model = this.symbolModels.get(type.name);
-    if (model == null) {
-      model = new Object [] {
-          AssistantFurnitureBuilder.build(AssistantSymbols.getParts(type), new ArrayList<String>()),
-          AssistantSymbols.createPlanIcon(type)};
-      this.symbolModels.put(type.name, model);
-    }
-    return model;
-  }
-
-  private double getCeilingHeight(Level level, Wall wall) {
-    if (wall != null) {
-      return HomeQuantities.getHeight(this.home, wall);
-    }
-    return level != null && level.getHeight() > 0 ? level.getHeight() : this.home.getWallHeight();
-  }
-
-  /**
-   * Creates the piece of a symbol.
-   * @param height the height of the center of a wall symbol, of the top of a ceiling one or of the
-   *               bottom of a floor one, or NaN for its default height
-   * @param normal the direction the symbol faces, or <code>null</code>
-   */
-  private HomePieceOfFurniture createSymbol(AssistantSymbols.Type type, Level level, double x, double y, double angle,
-                                            double height, Wall wall, double [] normal, String label, String circuit)
-      throws IOException {
-    Object [] symbolModel = getSymbolModel(type);
-    AssistantGeneratedModel model = (AssistantGeneratedModel)symbolModel [0];
-    HomePieceOfFurniture piece = this.executor.getShapeCommands().createPiece(
-        label != null ? label : type.label, model, level, true, "symbol");
-    piece.setPlanIcon((Content)symbolModel [1]);
-    piece.setX((float)x);
-    piece.setY((float)y);
-    piece.setAngle((float)angle);
-    double elevation;
-    if (type.mount == AssistantSymbols.WALL) {
-      elevation = (Double.isNaN(height) ? type.height : height) - model.getHeight() / 2;
-    } else if (type.mount == AssistantSymbols.CEILING) {
-      elevation = (Double.isNaN(height) ? getCeilingHeight(level, wall) : height) - model.getHeight();
-    } else {
-      elevation = Double.isNaN(height) ? type.height : height;
-    }
-    piece.setElevation((float)Math.max(0, elevation));
-    piece.setProperty(SYMBOL_TYPE_PROPERTY, type.name);
-    if (circuit != null && circuit.trim().length() > 0) {
-      piece.setProperty(SYMBOL_CIRCUIT_PROPERTY, circuit.trim());
-    }
-    piece.setProperty(HomeItemTags.TAGS_PROPERTY, type.category);
-    piece.setDescription(type.label + (circuit != null && circuit.trim().length() > 0 ? ", circuit " + circuit.trim() : ""));
-    if (label != null) {
-      // Written in the plan beside the symbol
-      float distance = Math.max(type.width, type.depth) / 2 + 12;
-      piece.setNameVisible(true);
-      piece.setNameStyle(new TextStyle(12));
-      piece.setNameXOffset(normal != null ? (float)(normal [0] * distance) : 0);
-      piece.setNameYOffset(normal != null ? (float)(normal [1] * distance) : distance);
-    }
-    return piece;
-  }
-
-  private Wall getWall(String token) throws IOException {
-    HomeObject item = HomeItemIds.find(this.home, token.trim());
-    if (!(item instanceof Wall)) {
-      throw new IOException("no wall has the id \"" + token + "\"");
-    }
-    if (!HomeQuantities.isStraight((Wall)item) || ((Wall)item).getLength() < 1) {
-      throw new IOException("a symbol is placed on a straight wall; on the round wall " + token
-          + " give \"x\", \"y\" and \"angle\" in place of \"wall\"");
-    }
-    return (Wall)item;
-  }
-
-  /**
-   * Returns {x, y, angle, normal x, normal y} of a symbol standing on a side of a wall.
-   */
-  private static double [] getPlaceOnWall(Wall wall, double offset, boolean left, AssistantSymbols.Type type) {
-    double length = wall.getLength();
-    double dx = (wall.getXEnd() - wall.getXStart()) / length;
-    double dy = (wall.getYEnd() - wall.getYStart()) / length;
-    double normalX = left ? dy : -dy;
-    double normalY = left ? -dx : dx;
-    double distance = wall.getThickness() / 2 + type.depth / 2;
-    return new double [] {wall.getXStart() + dx * offset + normalX * distance,
-                          wall.getYStart() + dy * offset + normalY * distance,
-                          Math.atan2(-normalX, normalY), normalX, normalY};
-  }
-
-  private void addSymbol(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
-    AssistantSymbols.Type type = getSymbolType(command, null);
-    double x = command.getDouble("x", Double.NaN);
-    double y = command.getDouble("y", Double.NaN);
-    double height = command.getDouble("height", command.getDouble("elevation", Double.NaN));
-    if (!Double.isNaN(height) && (height < 0 || !AssistantCommandExecutor.sizeSane(height))) {
-      throw new IOException("\"height\" is out of range");
-    }
-    String label = command.getString("label") != null && command.getString("label").trim().length() > 0
-        ? command.getString("label").trim() : null;
-    HomePieceOfFurniture piece;
-    String place;
-    if (command.getString("wall") != null) {
-      Wall wall = getWall(command.getString("wall"));
-      double length = wall.getLength();
-      double dx = (wall.getXEnd() - wall.getXStart()) / length;
-      double dy = (wall.getYEnd() - wall.getYStart()) / length;
-      boolean pointGiven = !Double.isNaN(x) && !Double.isNaN(y);
-      double offset = command.getDouble("offset", pointGiven
-          ? Math.max(0, Math.min(length, (x - wall.getXStart()) * dx + (y - wall.getYStart()) * dy)) : length / 2);
-      if (offset < 0 || offset > length) {
-        throw new IOException("\"offset\" goes from 0 to " + format(length) + " cm, the length of the wall "
-            + command.getString("wall").trim());
-      }
-      String side = command.getString("side");
-      boolean left;
-      String sideReason = "";
-      if (side != null) {
-        side = side.trim().toLowerCase(Locale.ENGLISH);
-        if (!side.equals("left") && !side.equals("right")) {
-          throw new IOException("\"side\" is left or right: the side of the wall seen from its start to its end");
-        }
-        left = side.equals("left");
-      } else {
-        // Left of the wall: dy, -dx
-        double pointSide = pointGiven ? (x - wall.getXStart()) * dy - (y - wall.getYStart()) * dx : 0;
-        if (Math.abs(pointSide) > 0.5) {
-          left = pointSide > 0;
-          sideReason = ", the side of the point given";
-        } else {
-          double [] leftPlace = getPlaceOnWall(wall, offset, true, type);
-          double [] rightPlace = getPlaceOnWall(wall, offset, false, type);
-          boolean roomAtLeft = false;
-          boolean roomAtRight = false;
-          for (Room room : this.home.getRooms()) {
-            if (room.getLevel() == wall.getLevel()) {
-              roomAtLeft |= room.containsPoint((float)leftPlace [0], (float)leftPlace [1], 0);
-              roomAtRight |= room.containsPoint((float)rightPlace [0], (float)rightPlace [1], 0);
-            }
-          }
-          left = roomAtLeft || !roomAtRight;
-          sideReason = roomAtLeft != roomAtRight ? ", the side of a room"
-              : "; give \"side\":\"right\" for the other side";
-        }
-      }
-      double [] wallPlace = getPlaceOnWall(wall, offset, left, type);
-      piece = createSymbol(type, wall.getLevel(), wallPlace [0], wallPlace [1], wallPlace [2], height, wall,
-          new double [] {wallPlace [3], wallPlace [4]}, label, command.getString("circuit"));
-      place = "on the " + (left ? "left" : "right") + " side of the wall " + getId(wall) + sideReason + ", "
-          + format(offset) + " cm from its start";
-    } else {
-      if (!AssistantCommandExecutor.coordinateSane(x) || !AssistantCommandExecutor.coordinateSane(y)
-          || Double.isNaN(x) || Double.isNaN(y)) {
-        throw new IOException("give \"wall\":\"W#\" and \"offset\", or \"x\" and \"y\"");
-      }
-      Level level = this.executor.getShapeCommands().getLevel(command, "add_symbol", notes);
-      piece = createSymbol(type, level, x, y, Math.toRadians(command.getDouble("angle", 0)), height, null, null,
-          label, command.getString("circuit"));
-      place = "at (" + format(x) + ", " + format(y) + ")";
-    }
-    this.executor.getShapeCommands().add(piece);
-    HomeItemTags.showTagsColumn(this.home);
-    tally [0]++;
-    notes.add("Added the " + type.category + " symbol " + getId(piece) + " \"" + piece.getName() + "\" (" + type.name + ") "
-        + place + ", " + describeHeight(type, piece)
-        + (piece.getProperty(SYMBOL_CIRCUIT_PROPERTY) != null
-            ? ", circuit \"" + piece.getProperty(SYMBOL_CIRCUIT_PROPERTY) + "\"" : ""));
-  }
-
-  private static String describeHeight(AssistantSymbols.Type type, HomePieceOfFurniture piece) {
-    if (type.mount == AssistantSymbols.WALL) {
-      return "its center " + format(piece.getElevation() + piece.getHeight() / 2) + " cm above the floor";
-    } else if (type.mount == AssistantSymbols.CEILING) {
-      return "its top " + format(piece.getElevation() + piece.getHeight()) + " cm above the floor";
-    } else {
-      return piece.getElevation() == 0 ? "on the floor" : format(piece.getElevation()) + " cm above the floor";
-    }
   }
 
   /**
@@ -1200,9 +1011,43 @@ class AssistantScheduleCommands {
           + "; place the symbols one by one with add_symbol");
     }
     List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
+    AssistantDeviceCommands devices = this.executor.getDeviceCommands();
     int moved = 0;
     int skipped = 0;
+    // Switches go where they are in a house: at the latch side of each door of the room
+    boolean byDoors = AssistantDevices.isSwitch(type) && !command.has("spacing");
+    int doors = 0;
     for (HomeQuantities.Facing facing : facings) {
+      if (!byDoors) {
+        break;
+      }
+      for (HomeQuantities.Opening opening : facing.wallQuantity.openings) {
+        if (!Double.isNaN(opening.start) && opening.start >= facing.start - 1 && opening.end <= facing.end + 1
+            && isDoor(opening.piece)) {
+          doors++;
+          double [] beside = AssistantDeviceCommands.getPlaceBesideDoor(facing.wallQuantity.wall, opening.piece, 15,
+              facing.start, facing.end);
+          if (beside == null) {
+            skipped++;
+            continue;
+          }
+          Wall wall = facing.wallQuantity.wall;
+          double [] place = AssistantDeviceCommands.getPlaceOnWall(wall, beside [0], facing.left, type.depth);
+          HomePieceOfFurniture piece = devices.createDevice(type, null, room.getLevel(), place [0], place [1], place [2], height,
+              devices.getCeilingHeight(room.getLevel(), wall), new double [] {place [3], place [4]}, null, command.getString("circuit"));
+          piece.setProperty(AssistantDeviceCommands.HOST_PROPERTY, AssistantDeviceCommands.formatHost(wall, facing.left, beside [0]));
+          pieces.add(piece);
+        }
+      }
+    }
+    if (byDoors && doors == 0) {
+      throw new IOException("no door was found in the walls of the room " + getId(room) + ": a switch stands at the latch side "
+          + "of a door; add_device places one on a wall, and \"spacing\" spreads switches along the walls");
+    }
+    for (HomeQuantities.Facing facing : facings) {
+      if (byDoors) {
+        break;
+      }
       double length = facing.getLength();
       if (length < 60) {
         // Too short a wall
@@ -1245,9 +1090,12 @@ class AssistantScheduleCommands {
         if (pieces.size() >= MAX_SYMBOLS_PER_COMMAND) {
           break;
         }
-        double [] place = getPlaceOnWall(facing.wallQuantity.wall, position, facing.left, type);
-        pieces.add(createSymbol(type, room.getLevel(), place [0], place [1], place [2], height, facing.wallQuantity.wall,
-            new double [] {place [3], place [4]}, null, command.getString("circuit")));
+        Wall wall = facing.wallQuantity.wall;
+        double [] place = AssistantDeviceCommands.getPlaceOnWall(wall, position, facing.left, type.depth);
+        HomePieceOfFurniture piece = devices.createDevice(type, null, room.getLevel(), place [0], place [1], place [2], height,
+            devices.getCeilingHeight(room.getLevel(), wall), new double [] {place [3], place [4]}, null, command.getString("circuit"));
+        piece.setProperty(AssistantDeviceCommands.HOST_PROPERTY, AssistantDeviceCommands.formatHost(wall, facing.left, position));
+        pieces.add(piece);
       }
     }
     if (pieces.isEmpty()) {
@@ -1261,9 +1109,11 @@ class AssistantScheduleCommands {
     HomeItemTags.showTagsColumn(this.home);
     tally [0] += pieces.size();
     notes.add("Added " + pieces.size() + " " + type.category + (pieces.size() == 1 ? " symbol " : " symbols ") + type.name
-        + " along the walls of the room " + getId(room)
+        + (byDoors ? " in the room " : " along the walls of the room ") + getId(room)
         + (room.getName() != null && room.getName().length() > 0 ? " \"" + room.getName() + "\"" : "")
-        + ", one every " + format(spacing) + " cm at most on each wall, " + describeHeight(type, pieces.get(0)) + ": "
+        + (byDoors ? ", one at the latch side of each door, 15 cm from its casing, "
+            : ", one every " + format(spacing) + " cm at most on each wall, ")
+        + AssistantDeviceCommands.describeHeight(type, pieces.get(0)) + ": "
         + join(ids, " ")
         + (moved > 0 ? "; " + moved + " moved beside a door or a window" : "")
         + (skipped > 0 ? "; " + skipped + " left out for lack of room beside an opening" : "")

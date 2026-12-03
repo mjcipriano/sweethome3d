@@ -1,0 +1,476 @@
+/*
+ * HomeSystems.java 3 dec. 2026
+ *
+ * Sweet Home 3D, Copyright (c) 2026 Space Mushrooms <info@sweethome3d.com>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ */
+package com.eteks.sweethome3d.viewcontroller;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+import com.eteks.sweethome3d.model.Content;
+import com.eteks.sweethome3d.model.Home;
+import com.eteks.sweethome3d.model.HomeFurnitureGroup;
+import com.eteks.sweethome3d.model.HomePieceOfFurniture;
+import com.eteks.sweethome3d.model.Level;
+import com.eteks.sweethome3d.model.Wall;
+
+/**
+ * What the views need to know about the devices of the building systems of a home - outlets, switches,
+ * lights, plumbing connections, registers: which pieces are devices, what a plan preset shows, the
+ * lights a switch turns on, and where a device goes on a wall under the pointer.
+ * @author Sweet Home 3D
+ */
+public final class HomeSystems {
+  /** The property of a home that keeps the preset of its plan: one of {@link #getPresets()}, or none. */
+  public static final String PRESET_PROPERTY = "systemsPlanPreset";
+  /** The property of a home set to <code>"true"</code> when its plan shows the legend of its devices. */
+  public static final String LEGEND_PROPERTY = "systemsPlanLegend";
+
+  private static final List<String> PRESETS = Arrays.asList("architectural", "electrical", "plumbing", "hvac", "everything");
+
+  private HomeSystems() {
+  }
+
+  /**
+   * Returns the presets of a plan: <code>architectural</code> hides the devices, <code>electrical</code>,
+   * <code>plumbing</code> and <code>hvac</code> show the ones of a trade over faded furniture, and
+   * <code>everything</code> shows them all.
+   */
+  public static List<String> getPresets() {
+    return PRESETS;
+  }
+
+  /**
+   * Returns the name of a preset, or <code>null</code> if it's unknown or the one of a plain plan.
+   */
+  public static String getPreset(String name) {
+    if (name == null) {
+      return null;
+    }
+    String text = name.trim().toLowerCase(Locale.ENGLISH).replace(' ', '_');
+    if (text.endsWith("_plan")) {
+      text = text.substring(0, text.length() - 5);
+    }
+    if (text.equals("all") || text.equals("systems")) {
+      text = "everything";
+    } else if (text.equals("architecture") || text.equals("none_of_the_systems")) {
+      text = "architectural";
+    }
+    return PRESETS.contains(text) ? text : null;
+  }
+
+  private static AssistantSymbols.Type getType(HomePieceOfFurniture piece) {
+    return AssistantSymbols.getType(piece.getProperty(AssistantScheduleCommands.SYMBOL_TYPE_PROPERTY));
+  }
+
+  /**
+   * Returns <code>true</code> if a piece is a device of a building system.
+   */
+  public static boolean isDevice(HomePieceOfFurniture piece) {
+    return piece.getProperty(AssistantScheduleCommands.SYMBOL_TYPE_PROPERTY) != null && getType(piece) != null;
+  }
+
+  /**
+   * Returns the trade of a device: electrical, plumbing or hvac, or <code>null</code>.
+   */
+  public static String getCategory(HomePieceOfFurniture piece) {
+    AssistantSymbols.Type type = getType(piece);
+    return type != null ? type.category : null;
+  }
+
+  /**
+   * Returns the name of the type of a device, as <code>gfci_outlet</code>, or <code>null</code>.
+   */
+  public static String getTypeName(HomePieceOfFurniture piece) {
+    AssistantSymbols.Type type = getType(piece);
+    return type != null ? type.name : null;
+  }
+
+  /**
+   * Returns what a type of device is called, as "GFCI outlet".
+   */
+  public static String getTypeLabel(String typeName) {
+    AssistantSymbols.Type type = AssistantSymbols.getType(typeName);
+    return type != null ? type.label : typeName;
+  }
+
+  public static boolean isSwitch(HomePieceOfFurniture piece) {
+    AssistantSymbols.Type type = getType(piece);
+    return type != null && AssistantDevices.isSwitch(type);
+  }
+
+  /**
+   * Returns the circuit of a device, or <code>null</code>.
+   */
+  public static String getCircuit(HomePieceOfFurniture piece) {
+    return piece.getProperty(AssistantScheduleCommands.SYMBOL_CIRCUIT_PROPERTY);
+  }
+
+  /**
+   * Returns <code>true</code> if the plan of a home with a preset shows a piece: every piece that
+   * isn't a device, and the devices of the trade of the preset.
+   */
+  public static boolean isShown(HomePieceOfFurniture piece, String preset) {
+    AssistantSymbols.Type type = getType(piece);
+    if (type == null || preset == null || "everything".equals(preset)) {
+      return true;
+    } else if ("architectural".equals(preset)) {
+      return false;
+    } else if ("hvac".equals(preset)) {
+      return AssistantSymbols.HVAC.equals(type.category) || "thermostat".equals(type.name) || "exhaust_fan".equals(type.name);
+    }
+    return preset.equals(type.category);
+  }
+
+  /**
+   * Returns <code>true</code> if a piece is a run: a cable, a pipe or a duct.
+   */
+  public static boolean isRun(HomePieceOfFurniture piece) {
+    return piece.getProperty(AssistantDeviceCommands.RUN_PROPERTY) != null;
+  }
+
+  /**
+   * Returns the system of a run, as <code>plumbing.dwv</code>, with <code>.hot</code> at the end of
+   * the one of a hot supply, or <code>null</code>.
+   */
+  public static String getRunSystem(HomePieceOfFurniture piece) {
+    Map<?, ?> run = AssistantDeviceCommands.getRun(piece);
+    return run == null || run.get("system") == null ? null
+        : run.get("system") + ("hot".equals(run.get("temperature")) ? ".hot" : "");
+  }
+
+  /**
+   * Returns the points {x, y} of a run in the plan, or <code>null</code>.
+   */
+  public static float [][] getRunPoints(HomePieceOfFurniture piece) {
+    Map<?, ?> run = AssistantDeviceCommands.getRun(piece);
+    if (run == null || !(run.get("points") instanceof List)) {
+      return null;
+    }
+    List<float []> points = new ArrayList<float []>();
+    for (Object point : (List<?>)run.get("points")) {
+      if (point instanceof List && ((List<?>)point).size() >= 2 && ((List<?>)point).get(0) instanceof Number
+          && ((List<?>)point).get(1) instanceof Number) {
+        points.add(new float [] {((Number)((List<?>)point).get(0)).floatValue(), ((Number)((List<?>)point).get(1)).floatValue()});
+      }
+    }
+    return points.toArray(new float [points.size()][]);
+  }
+
+  /**
+   * Returns <code>true</code> if the plan of a home with a preset draws a run.
+   */
+  public static boolean isRunShown(HomePieceOfFurniture piece, String preset) {
+    String system = getRunSystem(piece);
+    if (system == null || "architectural".equals(preset)) {
+      return false;
+    }
+    return preset == null || "everything".equals(preset) || system.startsWith(preset);
+  }
+
+  /**
+   * Returns the panel that feeds the circuit of a device, or <code>null</code>.
+   */
+  public static HomePieceOfFurniture getPanel(Home home, HomePieceOfFurniture device) {
+    String circuit = getCircuit(device);
+    String text = home.getProperty(AssistantDeviceCommands.CIRCUITS_PROPERTY);
+    if (circuit == null || text == null) {
+      return null;
+    }
+    try {
+      Object parsed = JSONParser.parse(text);
+      if (parsed instanceof List) {
+        for (Object item : (List<?>)parsed) {
+          if (item instanceof Map && circuit.equalsIgnoreCase(String.valueOf(((Map<?, ?>)item).get("name")))
+              && ((Map<?, ?>)item).get("panel") != null) {
+            List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
+            collect(home.getFurniture(), pieces);
+            for (HomePieceOfFurniture piece : pieces) {
+              if (piece.getId().equals(((Map<?, ?>)item).get("panel"))) {
+                return piece;
+              }
+            }
+          }
+        }
+      }
+    } catch (RuntimeException ex) {
+      // No panel
+    }
+    return null;
+  }
+
+  /**
+   * Returns <code>true</code> if a preset fades the furniture, to let the devices of a trade be read.
+   */
+  public static boolean isFurnitureFaded(String preset) {
+    return "electrical".equals(preset) || "plumbing".equals(preset) || "hvac".equals(preset);
+  }
+
+  private static void collect(List<HomePieceOfFurniture> furniture, List<HomePieceOfFurniture> pieces) {
+    for (HomePieceOfFurniture piece : furniture) {
+      if (piece instanceof HomeFurnitureGroup) {
+        collect(((HomeFurnitureGroup)piece).getFurniture(), pieces);
+      } else {
+        pieces.add(piece);
+      }
+    }
+  }
+
+  /**
+   * Returns the devices of a home.
+   */
+  public static List<HomePieceOfFurniture> getDevices(Home home) {
+    List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
+    collect(home.getFurniture(), pieces);
+    for (int i = pieces.size() - 1; i >= 0; i--) {
+      if (!isDevice(pieces.get(i))) {
+        pieces.remove(i);
+      }
+    }
+    return pieces;
+  }
+
+  /**
+   * Returns the pieces a switch turns on.
+   */
+  public static List<HomePieceOfFurniture> getControlled(Home home, HomePieceOfFurniture device) {
+    List<HomePieceOfFurniture> controlled = new ArrayList<HomePieceOfFurniture>();
+    String controls = device.getProperty(AssistantDeviceCommands.CONTROLS_PROPERTY);
+    if (controls != null) {
+      List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
+      collect(home.getFurniture(), pieces);
+      List<String> ids = Arrays.asList(controls.split(" "));
+      for (HomePieceOfFurniture piece : pieces) {
+        if (ids.contains(piece.getId())) {
+          controlled.add(piece);
+        }
+      }
+    }
+    return controlled;
+  }
+
+  /**
+   * Returns the names of the circuits of a home: the ones <code>add_circuit</code> defined, then the
+   * ones its devices name.
+   */
+  public static List<String> getCircuitNames(Home home) {
+    List<String> names = new ArrayList<String>();
+    String text = home.getProperty(AssistantDeviceCommands.CIRCUITS_PROPERTY);
+    if (text != null) {
+      try {
+        Object parsed = JSONParser.parse(text);
+        if (parsed instanceof List) {
+          for (Object circuit : (List<?>)parsed) {
+            if (circuit instanceof Map && ((Map<?, ?>)circuit).get("name") != null) {
+              names.add(String.valueOf(((Map<?, ?>)circuit).get("name")));
+            }
+          }
+        }
+      } catch (RuntimeException ex) {
+        // No circuit
+      }
+    }
+    for (HomePieceOfFurniture device : getDevices(home)) {
+      String circuit = getCircuit(device);
+      if (circuit != null && !names.contains(circuit)) {
+        names.add(circuit);
+      }
+    }
+    return names;
+  }
+
+  /**
+   * A type of device, for a palette.
+   */
+  public static final class DeviceType {
+    public final String  name;
+    public final String  label;
+    /** electrical, plumbing or hvac. */
+    public final String  category;
+    /** As <code>electrical.power</code>. */
+    public final String  system;
+    /** wall, ceiling or floor. */
+    public final String  mount;
+    /** The default height of its center on a wall, or NaN. */
+    public final float   height;
+    public final boolean plate;
+    public final boolean switchStyles;
+
+    private DeviceType(AssistantSymbols.Type type) {
+      this.name = type.name;
+      this.label = type.label;
+      this.category = type.category;
+      this.system = AssistantDevices.getSystem(type);
+      this.mount = type.mount == AssistantSymbols.WALL ? "wall" : type.mount == AssistantSymbols.CEILING ? "ceiling" : "floor";
+      this.height = type.mount == AssistantSymbols.WALL ? type.height : Float.NaN;
+      this.plate = AssistantDevices.hasPlate(type);
+      this.switchStyles = AssistantDevices.isSwitch(type);
+    }
+
+    @Override
+    public String toString() {
+      return this.label;
+    }
+  }
+
+  /**
+   * Returns the types of devices, sorted by system.
+   */
+  public static List<DeviceType> getDeviceTypes() {
+    List<DeviceType> types = new ArrayList<DeviceType>();
+    for (String system : AssistantDevices.SYSTEMS) {
+      for (AssistantSymbols.Type type : AssistantSymbols.getTypes()) {
+        if (system.equals(AssistantDevices.getSystem(type))) {
+          types.add(new DeviceType(type));
+        }
+      }
+    }
+    return types;
+  }
+
+  public static List<String> getPlates() {
+    return AssistantDevices.PLATES;
+  }
+
+  public static List<String> getSwitchStyles() {
+    return AssistantDevices.SWITCH_STYLES;
+  }
+
+  /**
+   * Returns the picture that draws a type of device in a plan, or <code>null</code>.
+   */
+  public static Content createPlanIcon(String typeName, String style) {
+    AssistantSymbols.Type type = AssistantSymbols.getType(typeName);
+    try {
+      return type != null ? AssistantSymbols.createPlanIcon(type, style) : null;
+    } catch (IOException ex) {
+      return null;
+    }
+  }
+
+  /**
+   * Returns {width, depth} of the drawing of a type of device in a plan.
+   */
+  public static float [] getPlanSize(String typeName) {
+    AssistantSymbols.Type type = AssistantSymbols.getType(typeName);
+    return type != null ? new float [] {type.width, type.depth} : new float [] {16, 12};
+  }
+
+  /**
+   * Where a device goes on a wall.
+   */
+  public static final class Place {
+    public Wall    wall;
+    /** <code>true</code> at the left of the wall seen from its start to its end. */
+    public boolean left;
+    /** The distance from the start of the wall. */
+    public double  offset;
+    public double  x;
+    public double  y;
+    public double  angle;
+    public double  fromEnd;
+    /** The door or the window the closest along the wall, with the distance from its casing, or <code>null</code>. */
+    public HomePieceOfFurniture opening;
+    public double  fromCasing;
+    /** <code>true</code> if the device was brought to the latch side of a door. */
+    public boolean atLatch;
+    /** <code>true</code> if the device stands in the opening of a door or of a window. */
+    public boolean inOpening;
+  }
+
+  /**
+   * Returns the place on the closest wall of a level of a device of a type brought near a point, or
+   * <code>null</code> if no straight wall is closer than <code>maxDistance</code> cm from its faces.
+   * A switch near a door snaps to the latch side of the door, 15 cm from its casing.
+   */
+  public static Place getPlaceOnWall(Home home, Level level, String typeName, float x, float y, float maxDistance) {
+    AssistantSymbols.Type type = AssistantSymbols.getType(typeName);
+    if (type == null) {
+      return null;
+    }
+    Wall closest = null;
+    double closestDistance = Double.MAX_VALUE;
+    for (Wall wall : home.getWalls()) {
+      if (wall.isAtLevel(level) && HomeQuantities.isStraight(wall) && wall.getLength() >= 1) {
+        double distance = java.awt.geom.Line2D.ptSegDist(wall.getXStart(), wall.getYStart(), wall.getXEnd(), wall.getYEnd(), x, y)
+            - wall.getThickness() / 2;
+        if (distance < closestDistance && distance <= maxDistance) {
+          closestDistance = distance;
+          closest = wall;
+        }
+      }
+    }
+    if (closest == null) {
+      return null;
+    }
+    Place place = new Place();
+    place.wall = closest;
+    double length = closest.getLength();
+    double dx = (closest.getXEnd() - closest.getXStart()) / length;
+    double dy = (closest.getYEnd() - closest.getYStart()) / length;
+    place.offset = Math.max(0, Math.min(length, (x - closest.getXStart()) * dx + (y - closest.getYStart()) * dy));
+    place.left = (x - closest.getXStart()) * dy - (y - closest.getYStart()) * dx > 0;
+    place.offset = Math.rint(place.offset);
+    // The doors and the windows of the wall
+    double height = type.height;
+    place.fromCasing = Double.MAX_VALUE;
+    for (HomePieceOfFurniture piece : home.getFurniture()) {
+      if (!piece.isDoorOrWindow() || !piece.isAtLevel(level)
+          || java.awt.geom.Line2D.ptSegDist(closest.getXStart(), closest.getYStart(), closest.getXEnd(), closest.getYEnd(),
+                 piece.getX(), piece.getY()) > closest.getThickness() / 2 + piece.getDepth() / 2 + 3) {
+        continue;
+      }
+      double center = (piece.getX() - closest.getXStart()) * dx + (piece.getY() - closest.getYStart()) * dy;
+      double start = center - piece.getWidth() / 2;
+      double end = center + piece.getWidth() / 2;
+      boolean door = AssistantScheduleCommands.isDoor(piece);
+      if (door && AssistantDevices.isSwitch(type)) {
+        double [] beside = AssistantDeviceCommands.getPlaceBesideDoor(closest, piece, 15, 0, length);
+        if (beside != null && Math.abs(beside [0] - place.offset) < 30) {
+          place.offset = beside [0];
+          place.atLatch = beside [1] > 0;
+        }
+      }
+      boolean atHeight = piece.getElevation() < height + 10 && piece.getElevation() + piece.getHeight() > height - 10;
+      if (place.offset > start && place.offset < end && atHeight && type.mount == AssistantSymbols.WALL) {
+        place.inOpening = true;
+        place.opening = piece;
+        place.fromCasing = 0;
+      } else if (!place.inOpening) {
+        double distance = place.offset <= start ? start - place.offset : place.offset - end;
+        if (distance >= 0 && distance < place.fromCasing) {
+          place.fromCasing = distance;
+          place.opening = piece;
+        }
+      }
+    }
+    if (place.opening == null) {
+      place.fromCasing = Double.NaN;
+    }
+    place.fromEnd = length - place.offset;
+    double [] wallPlace = AssistantDeviceCommands.getPlaceOnWall(closest, place.offset, place.left, type.depth);
+    place.x = wallPlace [0];
+    place.y = wallPlace [1];
+    place.angle = wallPlace [2];
+    return place;
+  }
+}

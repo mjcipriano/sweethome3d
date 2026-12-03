@@ -1459,6 +1459,8 @@ public class HomePane extends JRootPane implements HomeView {
       }));
     planMenu.add(toolsMenus.createGardenMenu());
     planMenu.add(toolsMenus.createSymbolsMenu());
+    // A click on a switch during a virtual visit turns its lights on or off
+    toolsMenus.installVisitSwitches(controller.getHomeController3D().getView());
     planMenu.add(toolsMenus.createMeasureItem());
     planMenu.addSeparator();
     addActionToMenu(ActionType.ZOOM_IN, planMenu);

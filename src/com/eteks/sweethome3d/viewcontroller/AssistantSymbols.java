@@ -43,9 +43,11 @@ final class AssistantSymbols {
 
   static final String ELECTRICAL = "electrical";
   static final String PLUMBING = "plumbing";
+  static final String HVAC = "hvac";
 
   private static final int ELECTRICAL_COLOR = 0xA93226;
   private static final int PLUMBING_COLOR = 0x1F618D;
+  private static final int HVAC_COLOR = 0x1E8449;
   private static final int ICON_SIZE = 96;
 
   /**
@@ -91,7 +93,29 @@ final class AssistantSymbols {
       new Type("shower_drain", "Shower drain", PLUMBING, FLOOR, 0, 14, 14),
       new Type("hose_bib", "Hose bib", PLUMBING, WALL, 45, 16, 12),
       new Type("water_heater", "Water heater", PLUMBING, FLOOR, 0, 55, 55),
-      new Type("floor_drain", "Floor drain", PLUMBING, FLOOR, 0, 16, 16)};
+      new Type("floor_drain", "Floor drain", PLUMBING, FLOOR, 0, 16, 16),
+      new Type("gfci_outlet", "GFCI outlet", ELECTRICAL, WALL, 30, 16, 12),
+      new Type("usb_outlet", "USB outlet", ELECTRICAL, WALL, 30, 16, 12),
+      new Type("outlet_240", "240 V outlet", ELECTRICAL, WALL, 30, 16, 12),
+      new Type("weatherproof_outlet", "Weatherproof outlet", ELECTRICAL, WALL, 45, 16, 12),
+      new Type("floor_outlet", "Floor outlet", ELECTRICAL, FLOOR, 0, 14, 14),
+      new Type("four_way_switch", "Four-way switch", ELECTRICAL, WALL, 110, 16, 12),
+      new Type("recessed_light", "Recessed light", ELECTRICAL, CEILING, Float.NaN, 16, 16),
+      new Type("exhaust_fan", "Exhaust fan", ELECTRICAL, CEILING, Float.NaN, 28, 28),
+      new Type("doorbell", "Doorbell", ELECTRICAL, WALL, 110, 12, 10),
+      new Type("supply_stub", "Hot and cold supply", PLUMBING, WALL, 50, 32, 12),
+      new Type("cold_stub", "Cold supply", PLUMBING, WALL, 20, 16, 12),
+      new Type("drain_stub", "Drain", PLUMBING, WALL, 45, 16, 12),
+      new Type("washer_box", "Washer box", PLUMBING, WALL, 107, 28, 12),
+      new Type("shower_valve", "Shower valve", PLUMBING, WALL, 122, 18, 12),
+      new Type("shower_head", "Shower head", PLUMBING, WALL, 203, 16, 22),
+      new Type("gas_stub", "Gas valve", PLUMBING, WALL, 20, 16, 12),
+      new Type("main_shutoff", "Main water shutoff", PLUMBING, WALL, 60, 16, 12),
+      new Type("cleanout", "Cleanout", PLUMBING, FLOOR, 0, 14, 14),
+      new Type("register", "Floor register", HVAC, FLOOR, 0, 30, 10),
+      new Type("wall_register", "Wall register", HVAC, WALL, 20, 30, 12),
+      new Type("ceiling_register", "Ceiling register", HVAC, CEILING, Float.NaN, 30, 30),
+      new Type("return_grille", "Return grille", HVAC, WALL, 35, 50, 12)};
 
   private AssistantSymbols() {
   }
@@ -132,6 +156,42 @@ final class AssistantSymbols {
       text = "toilet_rough";
     } else if (text.equals("hose_bibb") || text.equals("spigot")) {
       text = "hose_bib";
+    } else if (text.equals("gfci") || text.equals("gfi") || text.equals("gfi_outlet") || text.equals("gfci_receptacle")) {
+      text = "gfci_outlet";
+    } else if (text.equals("usb")) {
+      text = "usb_outlet";
+    } else if (text.equals("240v_outlet") || text.equals("dryer_outlet") || text.equals("range_outlet") || text.equals("240_outlet")) {
+      text = "outlet_240";
+    } else if (text.equals("exterior_outlet") || text.equals("outdoor_outlet") || text.equals("wp_outlet")) {
+      text = "weatherproof_outlet";
+    } else if (text.equals("floor_box")) {
+      text = "floor_outlet";
+    } else if (text.equals("4_way_switch") || text.equals("4way_switch")) {
+      text = "four_way_switch";
+    } else if (text.equals("can") || text.equals("can_light") || text.equals("recessed_can") || text.equals("downlight")) {
+      text = "recessed_light";
+    } else if (text.equals("bath_fan") || text.equals("bath_exhaust_fan")) {
+      text = "exhaust_fan";
+    } else if (text.equals("doorbell_button")) {
+      text = "doorbell";
+    } else if (text.equals("coax")) {
+      text = "tv";
+    } else if (text.equals("supply") || text.equals("supply_stubs") || text.equals("shutoffs")) {
+      text = "supply_stub";
+    } else if (text.equals("toilet_supply") || text.equals("cold_supply") || text.equals("ice_maker")) {
+      text = "cold_stub";
+    } else if (text.equals("drain") || text.equals("trap_arm")) {
+      text = "drain_stub";
+    } else if (text.equals("washer") || text.equals("washer_outlet_box")) {
+      text = "washer_box";
+    } else if (text.equals("gas") || text.equals("gas_valve")) {
+      text = "gas_stub";
+    } else if (text.equals("main_water_shutoff") || text.equals("water_shutoff")) {
+      text = "main_shutoff";
+    } else if (text.equals("floor_register") || text.equals("supply_register")) {
+      text = "register";
+    } else if (text.equals("return") || text.equals("return_air") || text.equals("return_air_grille")) {
+      text = "return_grille";
     }
     for (Type type : TYPES) {
       if (type.name.equals(text)) {
@@ -248,6 +308,109 @@ final class AssistantSymbols {
       parts.add(part("cylinder", -12, 0, 150, 3, 3, 6, 0x2E86C1));
       parts.add(part("cylinder", 12, 0, 150, 3, 3, 6, 0xC0392B));
       return parts;
+    } else if ("doorbell".equals(name)) {
+      plate = 0xE6E6E2;
+      parts.add(part("box", 0, back + 0.5, 0, 3.2, 1, 8, plate));
+      Map<String, Object> button = pipe(0, back + 1.2, 3.2, 1.6, 0.5, 0xFFF3C4);
+      button.put("glow", Double.valueOf(0.6));
+      parts.add(button);
+      middle = 4;
+    } else if ("supply_stub".equals(name) || "cold_stub".equals(name)) {
+      plate = 0xC8CCD0;
+      // An escutcheon, a stub and a quarter-turn valve for each supply: hot at the left, cold at the right
+      double [] places = "cold_stub".equals(name) ? new double [] {0} : new double [] {-10, 10};
+      for (int i = 0; i < places.length; i++) {
+        int color = places.length == 2 && i == 0 ? 0xC0392B : 0x2E86C1;
+        parts.add(pipe(places [i], back + 0.2, 2.2, 5.6, 0.4, plate));
+        parts.add(pipe(places [i], back + 3, 4.2, 1.6, 6, 0xB87333));
+        parts.add(part("box", places [i], back + 6.5, 3.2, 2.6, 2.6, 3.6, plate));
+        parts.add(part("box", places [i], back + 6.5, 6.8, 3.6, 1, 0.8, color));
+      }
+      middle = 5;
+    } else if ("drain_stub".equals(name)) {
+      plate = 0xC8CCD0;
+      parts.add(pipe(0, back + 0.2, 0, 8, 0.4, plate));
+      parts.add(pipe(0, back + 4, 1.9, 4.2, 8, 0xF2F2EE));
+      middle = 4;
+    } else if ("washer_box".equals(name)) {
+      plate = 0xF0F0EC;
+      parts.add(part("box", 0, back + 0.4, 0, 25, 0.8, 18, plate));
+      parts.add(part("box", 0, back + 0.9, 1.5, 21, 0.2, 15, 0xD8D8D2));
+      parts.add(pipe(-7, back + 2.5, 9, 2.2, 3, 0xC0392B));
+      parts.add(pipe(7, back + 2.5, 9, 2.2, 3, 0x2E86C1));
+      parts.add(pipe(0, back + 1.4, 3, 5, 1, 0x3A3A3A));
+      middle = 9;
+    } else if ("shower_valve".equals(name)) {
+      plate = 0xC8CCD0;
+      parts.add(pipe(0, back + 0.4, 0, 17, 0.8, plate));
+      parts.add(pipe(0, back + 2.4, 5.5, 6, 3.2, plate));
+      parts.add(part("box", 0, back + 4.6, 7.7, 1.6, 1.2, 8, plate));
+      middle = 8.5;
+    } else if ("shower_head".equals(name)) {
+      plate = 0xC8CCD0;
+      parts.add(pipe(0, back + 0.3, 3, 6, 0.6, plate));
+      Map<String, Object> arm = pipe(0, back + 8, 4.5, 1.8, 15, plate);
+      arm.put("pitch", Double.valueOf(-20));
+      parts.add(arm);
+      Map<String, Object> head = part("cylinder", 0, back + 16.5, 0, 10, 10, 2.4, plate);
+      head.put("pitch", Double.valueOf(-25));
+      parts.add(head);
+      return parts;
+    } else if ("gas_stub".equals(name)) {
+      plate = 0xC8CCD0;
+      parts.add(pipe(0, back + 0.2, 1, 5.6, 0.4, plate));
+      parts.add(pipe(0, back + 3.5, 2.8, 2.2, 7, 0xE0B020));
+      parts.add(part("box", 0, back + 7.5, 5, 4.2, 1.2, 1, 0xE0B020));
+      middle = 4;
+    } else if ("main_shutoff".equals(name)) {
+      plate = 0xB87333;
+      parts.add(pipe(0, back + 3, 3, 3, 6, plate));
+      parts.add(part("box", 0, back + 6, 1.5, 4.5, 4.5, 6, 0xB08D3C));
+      parts.add(part("box", 0, back + 9, 8, 9, 1.4, 1.2, 0xC0392B));
+      middle = 5;
+    } else if ("cleanout".equals(name)) {
+      parts.add(part("cylinder", 0, 0, 0, type.width, type.depth, 0.8, 0xF4F4F0));
+      parts.add(part("box", 0, 0, 0.8, 4, 4, 0.8, 0xDDDDD8));
+      return parts;
+    } else if ("floor_outlet".equals(name)) {
+      Map<String, Object> cover = part("cylinder", 0, 0, 0, type.width, type.depth, 0.5, 0xC9A24A);
+      cover.put("finish", "brushed_metal");
+      cover.put("tint", "#C9A24A");
+      parts.add(cover);
+      parts.add(part("cylinder", -3, 0, 0.5, 4.2, 4.2, 0.12, 0x8A6E2F));
+      parts.add(part("cylinder", 3, 0, 0.5, 4.2, 4.2, 0.12, 0x8A6E2F));
+      return parts;
+    } else if ("recessed_light".equals(name)) {
+      // A trim ring flush under the ceiling around its lamp
+      parts.add(part("cylinder", 0, 0, 0.1, type.width, type.depth, 0.5, 0xFAFAF7));
+      Map<String, Object> lens = part("cylinder", 0, 0, 0, 11, 11, 0.3, 0xFFF4D6);
+      lens.put("glow", Double.valueOf(0.9));
+      parts.add(lens);
+      return parts;
+    } else if ("exhaust_fan".equals(name)) {
+      parts.add(part("box", 0, 0, 0.2, type.width, type.depth, 1, 0xFAFAF7));
+      for (int i = -4; i <= 4; i++) {
+        parts.add(part("box", 0, i * 2.6, 0, type.width - 6, 0.9, 0.3, 0xC9C9C4));
+      }
+      return parts;
+    } else if ("register".equals(name) || "ceiling_register".equals(name)) {
+      boolean ceiling = "ceiling_register".equals(name);
+      parts.add(part("box", 0, 0, ceiling ? 0.2 : 0, type.width, type.depth, 0.6, ceiling ? 0xFAFAF7 : 0x8C7B62));
+      int count = (int)(type.depth / 2) - 1;
+      for (int i = 0; i < count; i++) {
+        parts.add(part("box", 0, (i - (count - 1) / 2.) * 2, ceiling ? 0 : 0.6, type.width - 4, 0.8, 0.25, ceiling ? 0xB9B9B4 : 0x4E4436));
+      }
+      return parts;
+    } else if ("wall_register".equals(name) || "return_grille".equals(name)) {
+      plate = 0xF5F4EF;
+      double height = "return_grille".equals(name) ? 35 : 15;
+      parts.add(part("box", 0, back + 0.4, 0, type.width, 0.8, height, plate));
+      for (double z = 2.5; z < height - 2; z += 2.2) {
+        Map<String, Object> louver = part("box", 0, back + 1, z, type.width - 5, 0.5, 1.2, 0xDADAD4);
+        louver.put("pitch", Double.valueOf(-30));
+        parts.add(louver);
+      }
+      middle = height / 2;
     }
     // A plate on a wall is too thin to be read in the plan: four specks of half a millimeter
     // give the piece the size of its drawing
@@ -264,7 +427,26 @@ final class AssistantSymbols {
    * the back of the symbol at its top.
    */
   static Content createPlanIcon(Type type) throws IOException {
-    Canvas canvas = new Canvas(type.width, type.depth, PLUMBING.equals(type.category) ? PLUMBING_COLOR : ELECTRICAL_COLOR);
+    return createPlanIcon(type, null);
+  }
+
+  /**
+   * Returns the picture that draws a type of symbol in the plan.
+   * @param style the style of a switch, a dimmer being drawn with its own letters, or <code>null</code>
+   */
+  static Content createPlanIcon(Type type, String style) throws IOException {
+    return createPlanIcon(type, style, false);
+  }
+
+  /**
+   * Returns the picture that draws a type of symbol in the plan.
+   * @param flippedText <code>true</code> to write its letters upside down, for a symbol turned half a
+   *        turn in the plan, where they are read upright
+   */
+  static Content createPlanIcon(Type type, String style, boolean flippedText) throws IOException {
+    Canvas canvas = new Canvas(type.width, type.depth, PLUMBING.equals(type.category) ? PLUMBING_COLOR
+        : HVAC.equals(type.category) ? HVAC_COLOR : ELECTRICAL_COLOR);
+    canvas.flippedText = flippedText;
     String name = type.name;
     float back = -type.depth / 2;
     if ("outlet".equals(name) || "double_outlet".equals(name)) {
@@ -275,14 +457,92 @@ final class AssistantSymbols {
         canvas.line(-4.6f, -1.8f, 4.6f, -1.8f);
         canvas.line(-4.6f, 1.8f, 4.6f, 1.8f);
       }
-    } else if ("switch".equals(name) || "three_way_switch".equals(name)) {
-      canvas.disc(0, -3.2f, 2.2f);
-      canvas.line(0, -3.2f, 5, 4.5f);
-      canvas.line(5, 4.5f, 7.2f, 3);
-      if ("three_way_switch".equals(name)) {
-        canvas.line(0, -3.2f, -5, 4.5f);
-        canvas.line(-5, 4.5f, -7.2f, 3);
+    } else if ("gfci_outlet".equals(name) || "usb_outlet".equals(name) || "weatherproof_outlet".equals(name)
+               || "outlet_240".equals(name)) {
+      // A receptacle with the letters that tell its kind beside it
+      canvas.ring(-3.6f, -0.6f, 3.6f);
+      canvas.line(-4.9f, back, -4.9f, 3.2f);
+      canvas.line(-2.3f, back, -2.3f, 3.2f);
+      if ("outlet_240".equals(name)) {
+        canvas.line(-3.6f, back, -3.6f, 3.2f);
       }
+      canvas.text("gfci_outlet".equals(name) ? "GFI" : "usb_outlet".equals(name) ? "USB"
+          : "outlet_240".equals(name) ? "240" : "WP", 0.6f, -2.6f, 4.4f);
+    } else if ("floor_outlet".equals(name)) {
+      canvas.rectangle(-6, -6, 6, 6);
+      canvas.ring(0, 0, 4);
+      canvas.line(-1.4f, -3.8f, -1.4f, 3.8f);
+      canvas.line(1.4f, -3.8f, 1.4f, 3.8f);
+    } else if (name.endsWith("switch")) {
+      // S, S3, S4 or SD as on an electrical drawing, on a tick that stands on the wall
+      String letters = "dimmer".equals(style) ? "SD" : "three_way_switch".equals(name) ? "S3"
+          : "four_way_switch".equals(name) ? "S4" : "S";
+      canvas.line(0, back, 0, back + 2);
+      canvas.text(letters, letters.length() == 1 ? -2.2f : -4.6f, -3.2f, 7);
+    } else if ("recessed_light".equals(name)) {
+      canvas.ring(0, 0, 7);
+      canvas.ring(0, 0, 4);
+    } else if ("exhaust_fan".equals(name)) {
+      canvas.rectangle(-13, -13, 13, 13);
+      canvas.ring(0, 0, 8.5f);
+      canvas.line(-6, -6, 6, 6);
+      canvas.line(-6, 6, 6, -6);
+    } else if ("doorbell".equals(name)) {
+      canvas.line(0, back, 0, -3);
+      canvas.ring(0, 0, 3);
+      canvas.disc(0, 0, 1.2f);
+    } else if ("supply_stub".equals(name) || "cold_stub".equals(name)) {
+      canvas.line(-type.width / 2 + 1, back + 0.6f, type.width / 2 - 1, back + 0.6f);
+      if ("supply_stub".equals(name)) {
+        canvas.ring(-10, 0, 3);
+        canvas.text("H", -11.6f, -2.2f, 4.4f);
+        canvas.ring(10, 0, 3);
+        canvas.text("C", 8.5f, -2.2f, 4.4f);
+      } else {
+        canvas.ring(0, 0, 3.6f);
+        canvas.text("C", -1.5f, -2.2f, 4.4f);
+      }
+    } else if ("drain_stub".equals(name)) {
+      canvas.line(-6, back + 0.6f, 6, back + 0.6f);
+      canvas.ring(0, 0.5f, 4);
+      canvas.disc(0, 0.5f, 1.6f);
+    } else if ("washer_box".equals(name)) {
+      canvas.rectangle(-12.5f, back + 0.6f, 12.5f, 4.5f);
+      canvas.text("W", -2.4f, -3, 6);
+    } else if ("shower_valve".equals(name)) {
+      canvas.line(0, back, 0, -4.5f);
+      canvas.ring(0, 0, 4.5f);
+      canvas.line(-4.5f, 0, 4.5f, 0);
+    } else if ("shower_head".equals(name)) {
+      canvas.line(0, back, 0, 2);
+      canvas.ring(0, 5.5f, 4.5f);
+      canvas.disc(0, 5.5f, 1.2f);
+    } else if ("gas_stub".equals(name)) {
+      canvas.line(0, back, 0, -4.5f);
+      canvas.ring(0, 0, 4.5f);
+      canvas.text("G", -1.6f, -2.4f, 4.8f);
+    } else if ("main_shutoff".equals(name)) {
+      // The two triangles of a valve
+      canvas.line(-6, -3.5f, 6, 3.5f);
+      canvas.line(6, 3.5f, 6, -3.5f);
+      canvas.line(6, -3.5f, -6, 3.5f);
+      canvas.line(-6, 3.5f, -6, -3.5f);
+      canvas.line(0, 0, 0, back);
+    } else if ("cleanout".equals(name)) {
+      canvas.ring(0, 0, 6);
+      canvas.text("CO", -4, -2.4f, 4.8f);
+    } else if ("register".equals(name) || "wall_register".equals(name) || "ceiling_register".equals(name)) {
+      // A supply register: a rectangle with its two diagonals
+      float halfWidth = type.width / 2 - 1;
+      float halfDepth = Math.min(type.depth / 2 - 1, "ceiling_register".equals(name) ? 14 : 4);
+      float center = "wall_register".equals(name) ? back + halfDepth + 0.6f : 0;
+      canvas.rectangle(-halfWidth, center - halfDepth, halfWidth, center + halfDepth);
+      canvas.line(-halfWidth, center - halfDepth, halfWidth, center + halfDepth);
+      canvas.line(-halfWidth, center + halfDepth, halfWidth, center - halfDepth);
+    } else if ("return_grille".equals(name)) {
+      // A return: a rectangle with one diagonal
+      canvas.rectangle(-24, back + 0.6f, 24, back + 8.6f);
+      canvas.line(-24, back + 8.6f, 24, back + 0.6f);
     } else if ("wall_light".equals(name)) {
       canvas.line(0, back, 0, -4.5f);
       canvas.ring(0, 0, 4.5f);
@@ -359,6 +619,7 @@ final class AssistantSymbols {
     private final float          stroke;
     private final int            color;
     private final List<float []> shapes = new ArrayList<float []>();
+    private boolean              flippedText;
 
     Canvas(float width, float depth, int color) {
       this.width = width;
@@ -381,6 +642,61 @@ final class AssistantSymbols {
 
     void triangle(float x1, float y1, float x2, float y2, float x3, float y3) {
       this.shapes.add(new float [] {3, x1, y1, x2, y2, x3, y3});
+    }
+
+    /**
+     * Writes capital letters and digits with strokes, from the left of their top.
+     * @param size the height of the letters
+     */
+    void text(String text, float x, float y, float size) {
+      float unit = size / 6;
+      // Turned half a turn around its middle
+      float centerX = x + ((text.length() - 1) * 5.4f + 4) * unit / 2;
+      float centerY = y + size / 2;
+      int sign = this.flippedText ? -1 : 1;
+      for (int i = 0; i < text.length(); i++) {
+        String strokes = getStrokes(text.charAt(i));
+        if (strokes != null) {
+          for (String stroke : strokes.split("\\|")) {
+            String [] points = stroke.trim().split(" ");
+            for (int j = 0; j + 1 < points.length; j++) {
+              String [] point = points [j].split(",");
+              String [] next = points [j + 1].split(",");
+              line(centerX + sign * (x + Float.parseFloat(point [0]) * unit - centerX),
+                  centerY + sign * (y + Float.parseFloat(point [1]) * unit - centerY),
+                  centerX + sign * (x + Float.parseFloat(next [0]) * unit - centerX),
+                  centerY + sign * (y + Float.parseFloat(next [1]) * unit - centerY));
+            }
+          }
+        }
+        x += 5.4f * unit;
+      }
+    }
+
+    /**
+     * Returns the strokes of a character in a grid 4 wide and 6 high, each one a list of points.
+     */
+    private static String getStrokes(char c) {
+      switch (c) {
+        case 'S' : return "4,1 3,0 1,0 0,1 0,2 1,3 3,3 4,4 4,5 3,6 1,6 0,5";
+        case '3' : return "0,1 1,0 3,0 4,1 4,2 3,3 1.5,3|3,3 4,4 4,5 3,6 1,6 0,5";
+        case '4' : return "3,6 3,0 0,4 4,4";
+        case 'D' : return "0,0 0,6 2.5,6 4,4.5 4,1.5 2.5,0 0,0";
+        case 'G' : return "4,1 3,0 1,0 0,1 0,5 1,6 3,6 4,5 4,3 2,3";
+        case 'F' : return "4,0 0,0 0,6|0,3 3,3";
+        case 'I' : return "2,0 2,6|1,0 3,0|1,6 3,6";
+        case 'W' : return "0,0 1,6 2,2 3,6 4,0";
+        case 'P' : return "0,6 0,0 3,0 4,1 4,2 3,3 0,3";
+        case 'T' : return "0,0 4,0|2,0 2,6";
+        case 'U' : return "0,0 0,5 1,6 3,6 4,5 4,0";
+        case 'B' : return "0,0 0,6 3,6 4,5 4,4 3,3 0,3|3,3 4,2 4,1 3,0 0,0";
+        case '2' : return "0,1 1,0 3,0 4,1 4,2 0,6 4,6";
+        case '0' :
+        case 'O' : return "1,0 3,0 4,1 4,5 3,6 1,6 0,5 0,1 1,0";
+        case 'C' : return "4,1 3,0 1,0 0,1 0,5 1,6 3,6 4,5";
+        case 'H' : return "0,0 0,6|4,0 4,6|0,3 4,3";
+        default : return null;
+      }
     }
 
     void rectangle(float x1, float y1, float x2, float y2) {
