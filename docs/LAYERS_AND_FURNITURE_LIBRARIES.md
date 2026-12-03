@@ -40,6 +40,16 @@ the pieces that have a tag, or that are of a type:
 
 ![The window of layers and tags](images/layers-and-tags.png)
 
+When the home has devices of the building systems (outlets, lights, drains,
+registers) or their runs, the window shows a second table, **Systems**: one
+row per trade (Electrical, Plumbing, HVAC) and one per layer under it
+(Power, Lighting, Supply, Drains and vents...). Each row has two boxes,
+**Plan** and **3D**: untick one to leave the layer out of that view only.
+The runs may show in the plan while the 3D view shows the devices only.
+Unticking the box of a trade does it for all its layers. **Select devices**
+selects the devices and the runs of the chosen rows. These boxes don't
+change the *Visible* box of the pieces.
+
 Roofs and the ground built by the house modeling commands are tagged `roof`
 and `terrain`: untick these rows to look into the house or to hide the garden.
 

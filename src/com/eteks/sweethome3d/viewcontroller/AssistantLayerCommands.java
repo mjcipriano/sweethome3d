@@ -56,9 +56,19 @@ class AssistantLayerCommands {
     } else if ("show_layer".equals(action) || "hide_layer".equals(action) || "set_layer_visible".equals(action)) {
       boolean visible = "show_layer".equals(action)
           || "set_layer_visible".equals(action) && command.getBoolean("visible", true);
-      setLayerVisible(command, visible, tally, notes);
+      if (command.getString("system") != null) {
+        setSystemLayerVisible(command, visible, tally, notes);
+      } else {
+        setLayerVisible(command, visible, tally, notes);
+      }
     } else if ("select_layer".equals(action)) {
-      List<HomePieceOfFurniture> furniture = getLayer(command, notes, action);
+      List<HomePieceOfFurniture> furniture = command.getString("system") == null ? getLayer(command, notes, action)
+          : HomeSystems.parseLayer(command.getString("system")) != null
+              ? HomeSystems.getLayerPieces(this.home, HomeSystems.parseLayer(command.getString("system")))
+              : null;
+      if (furniture == null && command.getString("system") != null) {
+        notes.add("Ignored " + action + ": unknown system \"" + command.getString("system") + "\" (" + HomeSystems.getLayers() + ")");
+      }
       if (furniture != null) {
         this.home.setSelectedItems(new ArrayList<Selectable>(furniture));
         notes.add("Selected " + furniture.size() + (furniture.size() == 1 ? " piece" : " pieces"));
@@ -148,11 +158,106 @@ class AssistantLayerCommands {
   }
 
   /**
+   * Shows or hides the devices and the runs of a layer of the building systems, in the plan, in the
+   * 3D view or in both. The pieces themselves stay visible: each view leaves out the layers hidden in it.
+   */
+  private void setSystemLayerVisible(AssistantCommand command, boolean visible, int [] tally, List<String> notes) {
+    String action = command.getAction();
+    String layer = HomeSystems.parseLayer(command.getString("system"));
+    if (layer == null) {
+      notes.add("Ignored " + action + ": unknown system \"" + command.getString("system") + "\" (" + HomeSystems.getLayers() + ")");
+      return;
+    }
+    this.executor.warnUnknownKeys(command, java.util.Arrays.asList("action", "system", "in", "visible"));
+    String view = command.getString("in") != null ? command.getString("in").trim().toLowerCase(java.util.Locale.ENGLISH) : "both";
+    boolean plan = view.equals("plan") || view.equals("2d") || view.equals("plan_only") || view.equals("both") || view.equals("all");
+    boolean view3D = view.equals("3d") || view.equals("3d_only") || view.equals("both") || view.equals("all");
+    if (!plan && !view3D) {
+      notes.add("Ignored " + action + ": \"in\" is \"plan\", \"3d\" or \"both\"");
+      return;
+    }
+    if (visible && command.getString("in") != null && (view.equals("plan_only") || view.equals("3d_only"))) {
+      // Shown in one view, hidden in the other one
+      changeHiddenLayers(layer, view.equals("plan_only"), true);
+      changeHiddenLayers(layer, !view.equals("plan_only"), false);
+    } else {
+      if (plan) {
+        changeHiddenLayers(layer, true, visible);
+      }
+      if (view3D) {
+        changeHiddenLayers(layer, false, visible);
+      }
+    }
+    int count = HomeSystems.getLayerPieces(this.home, layer).size();
+    tally [4] += count;
+    notes.add("The layer " + layer + " (" + count + (count == 1 ? " device or run" : " devices and runs") + ") is "
+        + describeViews(layer) + ". " + describeSystemLayers(this.home));
+  }
+
+  private String describeViews(String layer) {
+    boolean plan = !HomeSystems.isLayerHidden(this.home, layer, true);
+    boolean view3D = !HomeSystems.isLayerHidden(this.home, layer, false);
+    return plan && view3D ? "shown in the plan and in the 3D view"
+        : plan ? "shown in the plan only"
+        : view3D ? "shown in the 3D view only"
+        : "hidden in the plan and in the 3D view";
+  }
+
+  private void changeHiddenLayers(String layer, boolean plan, boolean visible) {
+    final String name = plan ? HomeSystems.HIDDEN_IN_PLAN_PROPERTY : HomeSystems.HIDDEN_IN_3D_PROPERTY;
+    final String oldValue = this.home.getProperty(name);
+    final String value = HomeSystems.getHiddenLayers(this.home, layer, plan, visible);
+    if (value == null ? oldValue == null : value.equals(oldValue)) {
+      return;
+    }
+    this.home.setProperty(name, value);
+    this.executor.beginTurnUpdate();
+    final Home home = this.home;
+    this.homeController.getUndoableEditSupport().postEdit(new javax.swing.undo.AbstractUndoableEdit() {
+        @Override
+        public void undo() {
+          super.undo();
+          home.setProperty(name, oldValue);
+        }
+
+        @Override
+        public void redo() {
+          super.redo();
+          home.setProperty(name, value);
+        }
+
+        @Override
+        public String getPresentationName() {
+          return "AI assistant edit";
+        }
+      });
+  }
+
+  /**
+   * Returns the layers of the building systems of a home that have devices or runs, with the views
+   * that leave them out, or an empty text if it has none.
+   */
+  static String describeSystemLayers(Home home) {
+    StringBuilder text = new StringBuilder();
+    for (String layer : HomeSystems.getLayers()) {
+      int count = layer.indexOf('.') > 0 ? HomeSystems.getLayerPieces(home, layer).size() : 0;
+      if (count > 0) {
+        boolean plan = !HomeSystems.isLayerHidden(home, layer, true);
+        boolean view3D = !HomeSystems.isLayerHidden(home, layer, false);
+        text.append(text.length() == 0 ? "Layers of the building systems: " : ", ").append(layer).append(" (").append(count)
+            .append(plan && view3D ? "" : plan ? ", plan only" : view3D ? ", 3D only" : ", hidden").append(')');
+      }
+    }
+    return text.toString();
+  }
+
+  /**
    * Returns the layers of <code>home</code> with the count of their pieces
    * and of the hidden ones.
    */
   static String describeLayers(Home home) {
-    StringBuilder text = new StringBuilder("Layers by tag: ");
+    String systems = describeSystemLayers(home);
+    StringBuilder text = new StringBuilder((systems.length() > 0 ? systems + "; " : "") + "Layers by tag: ");
     List<String> tags = HomeItemTags.getAllTags(home);
     if (tags.isEmpty()) {
       text.append("none");

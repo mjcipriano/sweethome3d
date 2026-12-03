@@ -5001,39 +5001,59 @@ final class AssistantDeviceCommands {
 
   /**
    * Returns the distance along the walls from a point of a wall space to an outlet: on the same wall
-   * space, or around the corner where the wall space of the outlet meets it, as wall space continues
-   * around a corner. A door, or two corners, between them make it infinite.
+   * space, or around the corners where wall spaces meet up to the one of the outlet, as wall space
+   * continues around corners. A door between them makes it infinite.
    * @param outletPlace {wall, whether it's on its left side, distance from its start}
    */
   private static double getDistanceAlongWalls(HomeQuantities.Facing facing, double [] space, double at, Object [] outletPlace,
                                               List<HomeQuantities.Facing> facings, double height) {
+    return getDistanceAlongWalls(facing, space, at, outletPlace, facings, height, 900, new ArrayList<String>());
+  }
+
+  /**
+   * @param budget  the distance in cm beyond which an outlet is of no use
+   * @param visited the wall spaces already followed
+   */
+  private static double getDistanceAlongWalls(HomeQuantities.Facing facing, double [] space, double at, Object [] outletPlace,
+                                              List<HomeQuantities.Facing> facings, double height, double budget,
+                                              List<String> visited) {
     Wall outletWall = (Wall)outletPlace [0];
     boolean outletLeft = ((Boolean)outletPlace [1]).booleanValue();
     double outletOffset = ((Double)outletPlace [2]).doubleValue();
-    if (facing.wallQuantity.wall == outletWall && facing.left == outletLeft) {
-      return outletOffset >= space [0] - CASING - 1 && outletOffset <= space [1] + CASING + 1 ? Math.abs(at - outletOffset) : Double.MAX_VALUE;
+    if (facing.wallQuantity.wall == outletWall && facing.left == outletLeft
+        && outletOffset >= space [0] - CASING - 1 && outletOffset <= space [1] + CASING + 1) {
+      return Math.abs(at - outletOffset);
     }
+    if (visited.size() >= 8) {
+      return Double.MAX_VALUE;
+    }
+    visited.add(System.identityHashCode(facing.wallQuantity.wall) + (facing.left ? "L" : "R") + Math.round(space [0]));
     double best = Double.MAX_VALUE;
-    for (HomeQuantities.Facing other : facings) {
-      if (other.wallQuantity.wall != outletWall || other.left != outletLeft || outletOffset < other.start - 2 || outletOffset > other.end + 2) {
+    for (double end : space) {
+      if (Math.abs(end - facing.start) > 2 && Math.abs(end - facing.end) > 2 || Math.abs(at - end) > budget) {
+        // A door ends this wall space, or the corner is too far
         continue;
       }
-      for (double [] otherSpace : getWallSpaces(other, height)) {
-        if (outletOffset < otherSpace [0] - CASING - 1 || outletOffset > otherSpace [1] + CASING + 1) {
+      double [] corner = getPlaceOnWall(facing.wallQuantity.wall, end, facing.left, 0);
+      for (HomeQuantities.Facing other : facings) {
+        if (other == facing || other.wallQuantity.wall == facing.wallQuantity.wall && other.left == facing.left) {
           continue;
         }
-        for (double end : space) {
-          if (Math.abs(end - facing.start) > 2 && Math.abs(end - facing.end) > 2) {
+        for (double [] otherSpace : getWallSpaces(other, height)) {
+          if (visited.contains(System.identityHashCode(other.wallQuantity.wall) + (other.left ? "L" : "R") + Math.round(otherSpace [0]))) {
             continue;
           }
-          double [] corner = getPlaceOnWall(facing.wallQuantity.wall, end, facing.left, 0);
           for (double otherEnd : otherSpace) {
             if (Math.abs(otherEnd - other.start) > 2 && Math.abs(otherEnd - other.end) > 2) {
               continue;
             }
-            double [] otherCorner = getPlaceOnWall(outletWall, otherEnd, outletLeft, 0);
+            double [] otherCorner = getPlaceOnWall(other.wallQuantity.wall, otherEnd, other.left, 0);
             if (Math.hypot(corner [0] - otherCorner [0], corner [1] - otherCorner [1]) < 35) {
-              best = Math.min(best, Math.abs(at - end) + Math.abs(outletOffset - otherEnd));
+              double beyond = getDistanceAlongWalls(other, otherSpace, otherEnd, outletPlace, facings, height,
+                  budget - Math.abs(at - end), new ArrayList<String>(visited));
+              if (beyond < Double.MAX_VALUE) {
+                best = Math.min(best, Math.abs(at - end) + beyond);
+              }
             }
           }
         }

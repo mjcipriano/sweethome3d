@@ -1131,6 +1131,7 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
       };
     home.addPropertyChangeListener(HomeSystems.PRESET_PROPERTY, systemsListener);
     home.addPropertyChangeListener(HomeSystems.LEGEND_PROPERTY, systemsListener);
+    home.addPropertyChangeListener(HomeSystems.HIDDEN_IN_PLAN_PROPERTY, systemsListener);
     home.addPropertyChangeListener(Home.Property.BACKGROUND_IMAGE,
       new PropertyChangeListener() {
         public void propertyChange(PropertyChangeEvent ev) {
@@ -3383,6 +3384,23 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
         }
         break;
       }
+    }
+    if (this.home.getProperty(HomeSystems.HIDDEN_IN_PLAN_PROPERTY) != null) {
+      // The devices of the layers shown in the 3D view only
+      List<HomePieceOfFurniture> planFurniture = new ArrayList<HomePieceOfFurniture>();
+      for (HomePieceOfFurniture piece : drawnFurniture) {
+        if (!HomeSystems.isLayerHidden(this.home, piece, true)) {
+          planFurniture.add(piece);
+        }
+      }
+      drawnFurniture = planFurniture;
+      List<HomePieceOfFurniture> planNames = new ArrayList<HomePieceOfFurniture>();
+      for (HomePieceOfFurniture piece : namedFurniture) {
+        if (!HomeSystems.isLayerHidden(this.home, piece, true)) {
+          planNames.add(piece);
+        }
+      }
+      namedFurniture = planNames;
     }
     // The preset of the plan chooses the devices of the building systems it shows, over faded furniture
     // when it shows the ones of a trade

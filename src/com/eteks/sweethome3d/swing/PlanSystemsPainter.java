@@ -71,7 +71,8 @@ final class PlanSystemsPainter {
   static List<HomePieceOfFurniture> getShownDevices(Home home, Level level, String preset) {
     List<HomePieceOfFurniture> devices = new ArrayList<HomePieceOfFurniture>();
     for (HomePieceOfFurniture device : HomeSystems.getDevices(home)) {
-      if (device.isVisible() && device.isAtLevel(level) && HomeSystems.isShown(device, preset)) {
+      if (device.isVisible() && device.isAtLevel(level) && HomeSystems.isShown(device, preset)
+          && !HomeSystems.isLayerHidden(home, device, true)) {
         devices.add(device);
       }
     }
@@ -109,7 +110,8 @@ final class PlanSystemsPainter {
     Graphics2D g = (Graphics2D)g2D.create();
     List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>(home.getFurniture());
     for (HomePieceOfFurniture piece : pieces) {
-      if (!piece.isVisible() || !piece.isAtLevel(level) || !HomeSystems.isRunShown(piece, preset)) {
+      if (!piece.isVisible() || !piece.isAtLevel(level) || !HomeSystems.isRunShown(piece, preset)
+          || HomeSystems.isLayerHidden(home, piece, true)) {
         continue;
       }
       float [][] points = HomeSystems.getRunPoints(piece);

@@ -1308,7 +1308,7 @@ Paths are absolute paths on the computer that runs Sweet Home 3D. See
 | Command | What it does |
 | --- | --- |
 | `add_tags`, `remove_tags`, `set_tags` | Tags of furniture, doors and windows: `tags`. Instead of ids: `type` and / or `with_tag` |
-| `hide_layer`, `show_layer`, `select_layer` | Every piece with a `tag`, or of a `type`; `"tag":"untagged"` = the pieces without tag |
+| `hide_layer`, `show_layer`, `select_layer` | Every piece with a `tag`, or of a `type`; `"tag":"untagged"` = the pieces without tag. With `"system":"electrical.lighting"` and `"in":"plan"` or `"3d"`, a layer of the building systems in one view only (see "Building systems") |
 
 ## Labels and dimensions
 
@@ -2732,6 +2732,24 @@ supply collar, or from its return with `"system":"hvac.return"`.
 `show_layer` and `select_layer` take either one. In the plan, the symbols are
 drawn over the furniture, with the letters of a drawing: S, S3, S4, SD, GFI,
 USB, WP, 240.
+
+A layer of the building systems may also be left out of one view only, the
+pieces staying visible:
+
+```json
+{"action":"hide_layer","system":"electrical.lighting","in":"3d"}
+{"action":"show_layer","system":"plumbing","in":"plan_only"}
+{"action":"select_layer","system":"hvac.supply"}
+```
+
+- `system` is a trade or one of its layers, for its devices and its runs.
+- `in` is `plan`, `3d` or `both` (the default). With `show_layer`,
+  `plan_only` and `3d_only` show the layer in one view and hide it in the
+  other one: the runs in the plan while the 3D view shows the devices only.
+- The plan, its pictures and its prints leave out the layers hidden in the
+  plan; the 3D view and its pictures leave out the ones hidden in 3D.
+- `list_layers` tells where each layer shows. The choice is saved with the
+  home, and undone as any command.
 
 **What is kept about a device.** `circuit`, `status` (`as_built`, `proposed`
 or `assumed`), `source` (a photo, a measure, a report), `load` in VA, `gfci`

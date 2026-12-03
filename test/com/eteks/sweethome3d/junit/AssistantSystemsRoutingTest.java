@@ -20,6 +20,7 @@
 package com.eteks.sweethome3d.junit;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -47,6 +48,7 @@ import com.eteks.sweethome3d.viewcontroller.AssistantCommandParser;
 import com.eteks.sweethome3d.viewcontroller.HomeAssistantContext;
 import com.eteks.sweethome3d.viewcontroller.HomeController;
 import com.eteks.sweethome3d.viewcontroller.HomeItemIds;
+import com.eteks.sweethome3d.viewcontroller.HomeSystems;
 import com.eteks.sweethome3d.viewcontroller.HomeItemTags;
 
 /**
@@ -512,6 +514,62 @@ public class AssistantSystemsRoutingTest {
   }
 
   /**
+   * The layers of the building systems are shown in the plan and in the 3D view separately (#310).
+   */
+  @Test
+  public void testSystemLayersPerView() {
+    addBedroom();
+    run("{\"action\":\"add_device\",\"type\":\"ceiling_light\",\"x\":250,\"y\":200},"
+        + "{\"action\":\"add_device\",\"type\":\"outlet\",\"x\":250,\"y\":8}");
+    HomePieceOfFurniture light = getDevices("ceiling_light").get(0);
+    HomePieceOfFurniture outlet = getDevices("outlet").get(0);
+    assertEquals("electrical.lighting", HomeSystems.getLayer(light));
+    assertEquals("electrical.power", HomeSystems.getLayer(outlet));
+    String summary = run("{\"action\":\"hide_layer\",\"system\":\"electrical.lighting\",\"in\":\"3d\"}");
+    assertTrue(summary, summary.contains("The layer electrical.lighting (1 device or run) is shown in the plan only"));
+    assertTrue(summary, summary.contains("electrical.lighting (1, plan only)"));
+    assertTrue(HomeSystems.isLayerHidden(this.home, light, false));
+    assertFalse(HomeSystems.isLayerHidden(this.home, light, true));
+    assertFalse(HomeSystems.isLayerHidden(this.home, outlet, false));
+    // The piece itself stays visible
+    assertTrue(light.isVisible());
+    // The whole trade out of the plan, then one of its layers back in it
+    run("{\"action\":\"hide_layer\",\"system\":\"electrical\",\"in\":\"plan\"}");
+    assertEquals("electrical", this.home.getProperty(HomeSystems.HIDDEN_IN_PLAN_PROPERTY));
+    assertTrue(HomeSystems.isLayerHidden(this.home, outlet, true));
+    summary = run("{\"action\":\"show_layer\",\"system\":\"Electrical / Power\",\"in\":\"plan\"}");
+    assertFalse(summary, HomeSystems.isLayerHidden(this.home, outlet, true));
+    assertTrue(summary, HomeSystems.isLayerHidden(this.home, light, true));
+    summary = run("{\"action\":\"list_layers\"}");
+    assertTrue(summary, summary.contains("electrical.lighting (1, hidden)"));
+    assertTrue(summary, summary.contains("electrical.power (1)"));
+    // Shown in one view only
+    summary = run("{\"action\":\"show_layer\",\"system\":\"electrical.lighting\",\"in\":\"3d_only\"}");
+    assertTrue(summary, summary.contains("shown in the 3D view only"));
+    summary = run("{\"action\":\"select_layer\",\"system\":\"electrical\"}");
+    assertEquals(summary, 2, this.home.getSelectedItems().size());
+    summary = run("{\"action\":\"hide_layer\",\"system\":\"gas\"}");
+    assertTrue(summary, summary.contains("unknown system"));
+    // The group of the Layers window: the trade, then its layers
+    com.eteks.sweethome3d.swing.FurnitureLayersView.SystemLayersTableModel model =
+        new com.eteks.sweethome3d.swing.FurnitureLayersView.SystemLayersTableModel(this.home);
+    assertEquals(3, model.getRowCount());
+    assertEquals("Electrical", model.getValueAt(0, 2));
+    assertEquals("Lighting", model.getValueAt(2, 2).toString().trim());
+    assertEquals(Boolean.FALSE, model.getValueAt(2, 0));
+    assertEquals(Boolean.TRUE, model.getValueAt(2, 1));
+    model.setValueAt(Boolean.TRUE, 2, 0);
+    assertFalse(HomeSystems.isLayerHidden(this.home, light, true));
+    model.setValueAt(Boolean.FALSE, 0, 1);
+    assertTrue(HomeSystems.isLayerHidden(this.home, outlet, false));
+    assertEquals(Boolean.FALSE, model.getValueAt(1, 1));
+    // Everything shown again leaves no property
+    run("{\"action\":\"show_layer\",\"system\":\"electrical\"}");
+    assertNull(this.home.getProperty(HomeSystems.HIDDEN_IN_PLAN_PROPERTY));
+    assertNull(this.home.getProperty(HomeSystems.HIDDEN_IN_3D_PROPERTY));
+  }
+
+  /**
    * Wall space continues around a corner: a short wall beside the outlet of the next wall gets none (#310).
    */
   @Test
@@ -532,6 +590,15 @@ public class AssistantSystemsRoutingTest {
     run("{\"action\":\"delete\",\"ids\":[\"" + id(getDevices("outlet").get(0)) + "\"]}");
     summary = run("{\"action\":\"check_systems\"}");
     assertTrue(summary, summary.contains("outlet_spacing"));
+    // In a smaller room, one outlet serves the wall across the room too, two corners away: 50 + 60 + 50 cm
+    run("{\"action\":\"delete\",\"ids\":[\"" + id(getDevices("outlet").get(0)) + "\"]},"
+        + "{\"action\":\"add_rectangular_room\",\"name\":\"Nook\",\"x\":500,\"y\":0,\"width\":100,\"depth\":60,"
+        + "\"thickness\":10,\"height\":250}");
+    summary = run("{\"action\":\"auto_layout_systems\",\"room\":\"" + id(this.home.getRooms().get(1)) + "\",\"systems\":[\"electrical\"]}");
+    assertEquals(summary, 1, getDevices("outlet").size());
+    assertTrue(summary, summary.contains("160 cm at most along the walls from an outlet"));
+    summary = run("{\"action\":\"check_systems\",\"room\":\"" + id(this.home.getRooms().get(1)) + "\"}");
+    assertTrue(summary, !summary.contains("outlet_spacing"));
   }
 
   /**

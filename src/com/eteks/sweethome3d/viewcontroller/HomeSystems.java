@@ -45,6 +45,11 @@ public final class HomeSystems {
   /** The property of a home set to <code>"true"</code> when its plan shows the legend of its devices. */
   public static final String LEGEND_PROPERTY = "systemsPlanLegend";
 
+  /** The property of a home that keeps the layers of its systems its plan doesn't show, separated by spaces. */
+  public static final String HIDDEN_IN_PLAN_PROPERTY = "systemsHiddenInPlan";
+  /** The property of a home that keeps the layers of its systems its 3D view doesn't show, separated by spaces. */
+  public static final String HIDDEN_IN_3D_PROPERTY = "systemsHiddenIn3D";
+
   private static final List<String> PRESETS = Arrays.asList("architectural", "electrical", "plumbing", "hvac", "everything");
 
   private HomeSystems() {
@@ -139,6 +144,137 @@ public final class HomeSystems {
       return AssistantSymbols.HVAC.equals(type.category) || "thermostat".equals(type.name) || "exhaust_fan".equals(type.name);
     }
     return preset.equals(type.category);
+  }
+
+  /**
+   * Returns the layers of the building systems: each trade, as <code>electrical</code>, followed
+   * by its own layers, as <code>electrical.lighting</code>.
+   */
+  public static List<String> getLayers() {
+    List<String> layers = new ArrayList<String>();
+    for (String system : AssistantDevices.SYSTEMS) {
+      String trade = system.substring(0, system.indexOf('.'));
+      if (!layers.contains(trade)) {
+        layers.add(trade);
+      }
+      layers.add(system);
+    }
+    return layers;
+  }
+
+  /**
+   * Returns the layer a text names, as <code>electrical.lighting</code> for "Electrical / Lighting",
+   * or <code>null</code> if it isn't one.
+   */
+  public static String parseLayer(String text) {
+    if (text == null) {
+      return null;
+    }
+    String layer = text.trim().toLowerCase(Locale.ENGLISH).replace(" / ", ".").replace('/', '.').replace(' ', '_');
+    return getLayers().contains(layer) ? layer : null;
+  }
+
+  /**
+   * Returns the layer of a device or of a run, as <code>plumbing.dwv</code>, or <code>null</code>
+   * for an other piece.
+   */
+  public static String getLayer(HomePieceOfFurniture piece) {
+    if (isRun(piece)) {
+      Map<?, ?> run = AssistantDeviceCommands.getRun(piece);
+      return run != null && run.get("system") != null ? run.get("system").toString() : null;
+    }
+    AssistantSymbols.Type type = getType(piece);
+    return type != null ? AssistantDevices.getSystem(type) : null;
+  }
+
+  /**
+   * Returns the devices and the runs of a layer, or of the layers of a trade.
+   */
+  public static List<HomePieceOfFurniture> getLayerPieces(Home home, String layer) {
+    List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
+    collect(home.getFurniture(), pieces);
+    for (int i = pieces.size() - 1; i >= 0; i--) {
+      String pieceLayer = getLayer(pieces.get(i));
+      if (pieceLayer == null || !pieceLayer.equals(layer) && !pieceLayer.startsWith(layer + ".")) {
+        pieces.remove(i);
+      }
+    }
+    return pieces;
+  }
+
+  private static List<String> getHiddenLayers(Home home, boolean plan) {
+    String hidden = home.getProperty(plan ? HIDDEN_IN_PLAN_PROPERTY : HIDDEN_IN_3D_PROPERTY);
+    List<String> layers = new ArrayList<String>();
+    if (hidden != null) {
+      for (String layer : hidden.trim().split("\\s+")) {
+        if (layer.length() > 0) {
+          layers.add(layer);
+        }
+      }
+    }
+    return layers;
+  }
+
+  /**
+   * Returns <code>true</code> if a layer, or the trade it belongs to, isn't shown in the plan
+   * (or in the 3D view) of a home.
+   */
+  public static boolean isLayerHidden(Home home, String layer, boolean plan) {
+    if (layer == null || home.getProperty(plan ? HIDDEN_IN_PLAN_PROPERTY : HIDDEN_IN_3D_PROPERTY) == null) {
+      return false;
+    }
+    for (String hidden : getHiddenLayers(home, plan)) {
+      if (layer.equals(hidden) || layer.startsWith(hidden + ".")) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Returns <code>true</code> if a piece is a device or a run of a layer that the plan (or the
+   * 3D view) of a home doesn't show. The piece itself stays visible: the other view shows it.
+   */
+  public static boolean isLayerHidden(Home home, HomePieceOfFurniture piece, boolean plan) {
+    return home.getProperty(plan ? HIDDEN_IN_PLAN_PROPERTY : HIDDEN_IN_3D_PROPERTY) != null
+        && isLayerHidden(home, getLayer(piece), plan);
+  }
+
+  /**
+   * Returns the value of the property of the hidden layers once a layer, or a trade with all
+   * its layers, is shown or hidden in the plan (or in the 3D view), or <code>null</code> if none
+   * is hidden any more.
+   */
+  public static String getHiddenLayers(Home home, String layer, boolean plan, boolean visible) {
+    List<String> hidden = getHiddenLayers(home, plan);
+    if (visible) {
+      String trade = layer.indexOf('.') > 0 ? layer.substring(0, layer.indexOf('.')) : null;
+      if (trade != null && hidden.remove(trade)) {
+        // The other layers of the trade stay hidden
+        for (String other : getLayers()) {
+          if (other.startsWith(trade + ".") && !other.equals(layer) && !hidden.contains(other)) {
+            hidden.add(other);
+          }
+        }
+      }
+      for (int i = hidden.size() - 1; i >= 0; i--) {
+        if (hidden.get(i).equals(layer) || hidden.get(i).startsWith(layer + ".")) {
+          hidden.remove(i);
+        }
+      }
+    } else if (!isLayerHidden(home, layer, plan)) {
+      for (int i = hidden.size() - 1; i >= 0; i--) {
+        if (hidden.get(i).startsWith(layer + ".")) {
+          hidden.remove(i);
+        }
+      }
+      hidden.add(layer);
+    }
+    StringBuilder text = new StringBuilder();
+    for (String hiddenLayer : hidden) {
+      text.append(text.length() > 0 ? " " : "").append(hiddenLayer);
+    }
+    return text.length() > 0 ? text.toString() : null;
   }
 
   /**

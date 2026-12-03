@@ -320,6 +320,7 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
   private PropertyChangeListener                   elevationChangeListener;
   private PropertyChangeListener                   wallsAlphaListener;
   private PropertyChangeListener                   drawingModeListener;
+  private PropertyChangeListener                   systemLayersListener;
   private PropertyChangeListener                   modelLODListener;
   private SelectionListener                        selectionListener;
   private CollectionListener<Level>                levelListener;
@@ -1624,6 +1625,7 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
     }
     homeEnvironment.removePropertyChangeListener(HomeEnvironment.Property.WALLS_ALPHA, this.wallsAlphaListener);
     homeEnvironment.removePropertyChangeListener(HomeEnvironment.Property.DRAWING_MODE, this.drawingModeListener);
+    this.home.removePropertyChangeListener(com.eteks.sweethome3d.viewcontroller.HomeSystems.HIDDEN_IN_3D_PROPERTY, this.systemLayersListener);
     homeEnvironment.removePropertyChangeListener(HomeEnvironment.Property.SUBPART_SIZE_UNDER_LIGHT, this.subpartSizeListener);
     this.home.getCamera().removePropertyChangeListener(this.cameraChangeListener);
     this.home.removePropertyChangeListener(Home.Property.CAMERA, this.elevationChangeListener);
@@ -5309,6 +5311,13 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
       };
     this.home.getEnvironment().addPropertyChangeListener(
         HomeEnvironment.Property.DRAWING_MODE, this.drawingModeListener);
+    // The layers of the building systems shown in the plan only
+    this.systemLayersListener = new PropertyChangeListener() {
+        public void propertyChange(PropertyChangeEvent ev) {
+          updateDollHouseView();
+        }
+      };
+    this.home.addPropertyChangeListener(com.eteks.sweethome3d.viewcontroller.HomeSystems.HIDDEN_IN_3D_PROPERTY, this.systemLayersListener);
   }
 
   /**
@@ -5344,6 +5353,12 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
             hiddenFurniture);
         ((com.eteks.sweethome3d.j3d.HomePieceOfFurniture3D)object3D).setHiddenInView(!hiddenFurniture.isEmpty());
       }
+    }
+    if (object3D instanceof com.eteks.sweethome3d.j3d.HomePieceOfFurniture3D
+        && homeObject instanceof HomePieceOfFurniture
+        && com.eteks.sweethome3d.viewcontroller.HomeSystems.isLayerHidden(this.home, (HomePieceOfFurniture)homeObject, false)) {
+      // A device or a run of a layer shown in the plan only
+      ((com.eteks.sweethome3d.j3d.HomePieceOfFurniture3D)object3D).setHiddenInView(true);
     }
     if (index == -1) {
       group.addChild(object3D);
@@ -5428,12 +5443,15 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
         ((com.eteks.sweethome3d.j3d.Wall3D)entry.getValue()).setHiddenInView(hiddenWalls.contains(entry.getKey()));
       } else if (entry.getValue() instanceof com.eteks.sweethome3d.j3d.HomePieceOfFurniture3D) {
         ((com.eteks.sweethome3d.j3d.HomePieceOfFurniture3D)entry.getValue()).setHiddenInView(
-            hiddenFurniture.contains(entry.getKey()));
+            hiddenFurniture.contains(entry.getKey())
+            || entry.getKey() instanceof HomePieceOfFurniture
+                && com.eteks.sweethome3d.viewcontroller.HomeSystems.isLayerHidden(this.home, (HomePieceOfFurniture)entry.getKey(), false));
       }
       if (this.openGLView != null
           && (entry.getKey() instanceof Wall
               || entry.getKey() instanceof HomePieceOfFurniture
-                  && ((HomePieceOfFurniture)entry.getKey()).isDoorOrWindow())) {
+                  && (((HomePieceOfFurniture)entry.getKey()).isDoorOrWindow()
+                      || com.eteks.sweethome3d.viewcontroller.HomeSystems.getLayer((HomePieceOfFurniture)entry.getKey()) != null))) {
         this.openGLView.markObjectDirty(entry.getValue());
       }
     }
