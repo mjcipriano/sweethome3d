@@ -155,7 +155,8 @@ final class AssistantDeviceCommands {
         + "  {\"action\":\"import_directory\",\"panel\":\"F40\",\"entries\":[{\"breaker\":25,\"label\":\"up bath & hall & foyer\","
         + "\"amps\":15},{\"breaker\":\"2/4\",\"label\":\"Heat upstairs\",\"amps\":40}],\"assign\":true,\"dry_run\":true}  (enters "
         + "the directory of a panel as it reads: a line changes the circuit that is in its space, its amps kept unless given, or adds "
-        + "one named by its space, with the rooms its label names - up and down for the floors, foyer for an entry - or the ones "
+        + "one named by its space, with the rooms its label names - up and down at its start for the floor of all its rooms, "
+        + "foyer for an entry - or the ones "
         + "\"rooms\":[\"R18\"] gives in an entry; "
         + "\"assign\" puts on it the electrical devices of those rooms that have no circuit)\n"
         + "  {\"action\":\"add_panel\",\"wall\":\"W9\",\"offset\":60,\"label\":\"Main panel\",\"amps\":200,\"spaces\":40}  (an electrical panel, "
@@ -2574,18 +2575,25 @@ final class AssistantDeviceCommands {
       if (words.length() == 0) {
         continue;
       }
-      // The rooms whose name tells the floor, then the ones of that floor, then the ones of any floor
+      // The rooms of the floor that the label tells whose name tells it too, then the other ones of that floor,
+      // then the ones of an other floor whose name tells it, then the ones of any floor: a "Hallway Front (under
+      // upstairs hallway)" of the ground floor isn't upstairs when an "Upstairs Hallway" is
       List<Room> found = new ArrayList<Room>();
-      for (int pass = floor != 0 ? 0 : 2; pass < 4 && found.isEmpty(); pass++) {
+      boolean oneFloor = highest < lowest + 1;
+      for (int pass = floor != 0 ? 0 : 3; pass < 5 && found.isEmpty(); pass++) {
         for (Room room : named) {
           String name = room.getName().toLowerCase(Locale.ENGLISH);
           double elevation = HomeDefects.getElevation(room.getLevel());
-          if (pass == 0 && !name.matches(floor > 0 ? ".*\\b(up|upper|upstairs|2nd|second)\\b.*" : ".*\\b(down|lower|downstairs|1st|first|main)\\b.*")
-              || pass == 1 && (highest < lowest + 1 || (floor > 0 ? elevation < highest - 1 : elevation > highest - 1))) {
+          boolean told = pass < 3
+              && name.matches(floor > 0 ? ".*\\b(up|upper|upstairs|2nd|second)\\b.*" : ".*\\b(down|lower|downstairs|1st|first|main)\\b.*");
+          boolean onFloor = !oneFloor && (floor > 0 ? elevation >= highest - 1 : elevation <= highest - 1);
+          if (pass == 0 && !(told && (oneFloor || onFloor))
+              || pass == 1 && !onFloor
+              || pass == 2 && !told) {
             continue;
           }
           // "bedroom 2" may be a room named "Room 2"
-          if (pass < 3 ? hasLabelWords(name, words)
+          if (pass < 4 ? hasLabelWords(name, words)
               : words.matches("bedroom \\d+") && name.matches(".*\\broom\\b.*") && hasLabelWord(name, words.substring(8))) {
             found.add(room);
           }
@@ -2774,6 +2782,7 @@ final class AssistantDeviceCommands {
         }
       }
       List<String> roomNames = new ArrayList<String>();
+      List<String> deviceIds = new ArrayList<String>();
       int devices = 0;
       for (Room room : rooms) {
         roomNames.add(getId(room) + " \"" + getRoomName(room) + "\"");
@@ -2782,6 +2791,9 @@ final class AssistantDeviceCommands {
           if (AssistantSymbols.ELECTRICAL.equals(type.category) && !"panel".equals(type.name) && !"outlet_240".equals(type.name)
               && device.getProperty(AssistantScheduleCommands.SYMBOL_CIRCUIT_PROPERTY) == null) {
             devices++;
+            if (deviceIds.size() < 20) {
+              deviceIds.add(getId(device));
+            }
             if (assign) {
               assignments.add(new Object [] {device, name});
             }
@@ -2793,7 +2805,8 @@ final class AssistantDeviceCommands {
           + (rooms.isEmpty() ? "no room matched (\"rooms\":[\"R#\"] in the entry gives them)" : join(roomNames, ", ") + roomsSource
               + (roomRemarks.isEmpty() ? "" : " - " + join(roomRemarks, ", ") + ": \"rooms\":[\"R#\"] in the entry chooses among them")
               + (devices > 0 ? " (" + devices
-              + (devices == 1 ? " electrical device" : " electrical devices") + " without circuit" + (assign ? ", put on it)" : ")") : "")));
+              + (devices == 1 ? " electrical device" : " electrical devices") + " without circuit" + (assign ? ", put on it" : "")
+              + ": " + join(deviceIds, ", ") + (devices > deviceIds.size() ? " and " + (devices - deviceIds.size()) + " more" : "") + ")" : "")));
     }
     if (dryRun) {
       notes.add("Dry run of import_directory: " + added + (added == 1 ? " circuit" : " circuits") + " would be added and " + changed
@@ -3648,6 +3661,23 @@ final class AssistantDeviceCommands {
       }
       return riser;
     }
+
+    /**
+     * Returns <code>true</code> if a run that goes up or down in a wall at <code>offset</code> from its start
+     * between two heights crosses no door and no window.
+     */
+    boolean isRiserFree(Wall wall, double offset, double from, double to) {
+      HomeQuantities.WallQuantity quantity = this.quantities.get(wall);
+      if (quantity != null) {
+        for (HomeQuantities.Opening opening : quantity.openings) {
+          if (!Double.isNaN(opening.start) && offset > opening.start + 1 && offset < opening.end - 1
+              && opening.bottom < Math.max(from, to) - 1 && opening.top > Math.min(from, to) + 1) {
+            return false;
+          }
+        }
+      }
+      return true;
+    }
   }
 
   /**
@@ -4015,6 +4045,65 @@ final class AssistantDeviceCommands {
             + " cm: the floor is too thin for it there");
       }
     }
+    return problems;
+  }
+
+  /**
+   * Returns what check_systems tells about a run: an end away from its device ([run_detached]), then what
+   * {@link #getRunProblems(HomePieceOfFurniture, List, RunPlan, RunPlan, double) getRunProblems} finds on its level
+   * and on the level above that it goes up to. All of them are warnings, except [run_diagonal], an information.
+   * A circuit that is routed again compares its cables with this too, so the two can't disagree.
+   * @param plans the plans of the levels, completed with the ones that miss
+   */
+  private List<String> getRunCheck(HomePieceOfFurniture piece, Map<Level, RunPlan> plans) {
+    List<String> problems = new ArrayList<String>();
+    Map<?, ?> run = getRun(piece);
+    if (run == null) {
+      return problems;
+    }
+    RunPlan plan = plans.get(piece.getLevel());
+    if (plan == null) {
+      plan = new RunPlan(piece.getLevel(), null, null, false);
+      plans.put(piece.getLevel(), plan);
+    }
+    // A run whose device moved away from its end
+    List<double []> runPoints = getRunPoints(run);
+    String [] endKeys = {"from", "to"};
+    for (int i = 0; i < 2 && runPoints.size() >= 2; i++) {
+      if (run.get(endKeys [i]) != null) {
+        HomePieceOfFurniture device = findPieceById(String.valueOf(run.get(endKeys [i])));
+        double [] end = runPoints.get(i == 0 ? 0 : runPoints.size() - 1);
+        if (device == null) {
+          problems.add("[run_detached] " + describe(piece) + " " + (i == 0 ? "starts" : "ends")
+              + " at a device that is gone: delete it or route it again");
+        } else {
+          double [] anchor = getAnchor(device, String.valueOf(run.get("system")));
+          double distance = Math.hypot(anchor [0] - end [0], anchor [1] - end [1]);
+          if (distance > 30) {
+            problems.add("[run_detached] " + describe(piece) + " " + (i == 0 ? "starts " : "ends ") + format(Math.round(distance))
+                + " cm from " + describe(device) + ", which moved: "
+                + ("assumed".equals(run.get("status")) ? "route it again (route_circuit, or add_run after deleting it)"
+                    : "it is as built - draw it again with add_run and \"points\" if the device really moved"));
+          }
+        }
+      }
+    }
+    // The level above that a run goes up to, where its upper part is in the walls of that level
+    RunPlan upperPlan = null;
+    double rise = 0;
+    for (int i = 0; i < 2; i++) {
+      HomePieceOfFurniture device = run.get(endKeys [i]) != null ? findPieceById(String.valueOf(run.get(endKeys [i]))) : null;
+      if (device != null && device.getLevel() != null && piece.getLevel() != null && device.getLevel() != piece.getLevel()
+          && HomeDefects.getElevation(device.getLevel()) > HomeDefects.getElevation(piece.getLevel()) + 1) {
+        upperPlan = plans.get(device.getLevel());
+        if (upperPlan == null) {
+          upperPlan = new RunPlan(device.getLevel(), null, null, false);
+          plans.put(device.getLevel(), upperPlan);
+        }
+        rise = HomeDefects.getElevation(device.getLevel()) - HomeDefects.getElevation(piece.getLevel());
+      }
+    }
+    problems.addAll(getRunProblems(piece, runPoints, plan, upperPlan, rise));
     return problems;
   }
 
@@ -4901,19 +4990,19 @@ final class AssistantDeviceCommands {
     routeCircuit(command, tally, notes, false);
   }
 
-  private static int countShownProblems(List<String> problems) {
-    int count = 0;
-    for (String problem : problems) {
-      if (problem.startsWith("[run_in_room]") || problem.startsWith("[run_through_opening]")) {
-        count++;
-      }
-    }
-    return count;
+  /**
+   * Counts a problem of a run as check_systems does: a warning in <code>counts [0]</code>, or an information
+   * ([run_diagonal]) in <code>counts [1]</code>.
+   */
+  private static void countRunProblem(String problem, int [] counts) {
+    counts [problem.startsWith("[run_diagonal]") ? 1 : 0]++;
   }
 
   /**
-   * @param keepIfWorse if <code>true</code>, a circuit whose new cables would show in a room or cross an opening
-   *          where the ones it has don't keeps the ones it has
+   * @param keepIfWorse if <code>true</code>, a circuit whose new cables would get more warnings of check_systems
+   *          than the ones it has (an opening crossed on their level or on the one they go up to, a room they
+   *          show in, a ceiling they hang under, an end away from its device), or as many warnings and more
+   *          parts that follow no wall, keeps the ones it has
    * @return why the circuit kept its cables, or <code>null</code> if it was routed
    */
   private String routeCircuit(AssistantCommand command, int [] tally, List<String> notes, boolean keepIfWorse) throws IOException {
@@ -5015,30 +5104,56 @@ final class AssistantDeviceCommands {
       if (upper.getLevel() == level) {
         to = getRunEnd(upperAnchor, upper);
       } else if (getHostWall(upper.getProperty(HOST_PROPERTY)) != null) {
-        // Up through the floor of the upper level, in the wall of the device
-        to = getRunEnd(new double [] {upperAnchor [0], upperAnchor [1], upperAnchor [2] + rise}, null);
+        // Up through the floor of the upper level, in the wall of the device, beside the door or the window
+        // of that level that is under the device
+        double [] foot = {upperAnchor [0], upperAnchor [1]};
+        RunEnd upperEnd = getRunEnd(upperAnchor, upper);
+        if (upperEnd.wall != null) {
+          Wall wall = upperEnd.wall;
+          double riser = getPlan(plans, command, upper.getLevel(), false).getRiser(wall, upperEnd.offset, height - rise, upperAnchor [2]);
+          if (Math.abs(riser - upperEnd.offset) > 0.5) {
+            foot = new double [] {upperAnchor [0] + (wall.getXEnd() - wall.getXStart()) / wall.getLength() * (riser - upperEnd.offset),
+                                  upperAnchor [1] + (wall.getYEnd() - wall.getYStart()) / wall.getLength() * (riser - upperEnd.offset)};
+            upperPoints.add(new double [] {upperAnchor [0], upperAnchor [1], upperAnchor [2] + rise});
+          }
+        }
+        to = getRunEnd(new double [] {foot [0], foot [1], upperAnchor [2] + rise}, null);
         to.freeHeight = height;
         risers++;
       } else {
-        // Up in the wall of the upper level the closest to the device, then over its ceiling
-        double [] foot = {upperAnchor [0], upperAnchor [1]};
-        double closestWall = Double.MAX_VALUE;
-        for (Wall wall : this.home.getWalls()) {
-          if (wall.getLevel() == upper.getLevel() && HomeQuantities.isStraight(wall) && wall.getLength() >= 1) {
-            double along = Math.max(0, Math.min(1, ((upperAnchor [0] - wall.getXStart()) * (wall.getXEnd() - wall.getXStart())
-                + (upperAnchor [1] - wall.getYStart()) * (wall.getYEnd() - wall.getYStart())) / (wall.getLength() * wall.getLength())));
-            double x = wall.getXStart() + (wall.getXEnd() - wall.getXStart()) * along;
-            double y = wall.getYStart() + (wall.getYEnd() - wall.getYStart()) * along;
-            if (Math.hypot(x - upperAnchor [0], y - upperAnchor [1]) < closestWall) {
-              closestWall = Math.hypot(x - upperAnchor [0], y - upperAnchor [1]);
-              foot = new double [] {x, y};
-            }
-          }
-        }
+        // Up in the wall of the upper level the closest to the device, beside its doors and its windows as on
+        // the lower level, then over its ceiling
         double over = rise + Math.max(getCeilingHeight(upper.getLevel(), null),
             getCeilingHeightAt(upper.getLevel(), upperAnchor [0], upperAnchor [1], null)) + 10;
+        RunPlan upperPlan = getPlan(plans, command, upper.getLevel(), false);
+        double [] foot = {upperAnchor [0], upperAnchor [1]};
+        double [] above = null;
+        double closestWall = Double.MAX_VALUE;
+        boolean closestFree = false;
+        for (Wall wall : upperPlan.walls) {
+          double directionX = (wall.getXEnd() - wall.getXStart()) / wall.getLength();
+          double directionY = (wall.getYEnd() - wall.getYStart()) / wall.getLength();
+          double along = Math.max(0, Math.min(wall.getLength(),
+              (upperAnchor [0] - wall.getXStart()) * directionX + (upperAnchor [1] - wall.getYStart()) * directionY));
+          double x = wall.getXStart() + directionX * along;
+          double y = wall.getYStart() + directionY * along;
+          // Where the cable goes up in that wall: at the closest point, or at the side of the opening that is there
+          double riser = upperPlan.getRiser(wall, along, height - rise, over - rise);
+          boolean free = upperPlan.isRiserFree(wall, riser, height - rise, over - rise);
+          double distance = Math.hypot(x - upperAnchor [0], y - upperAnchor [1]) + Math.abs(riser - along);
+          if (free && !closestFree || free == closestFree && distance < closestWall) {
+            closestWall = distance;
+            closestFree = free;
+            foot = new double [] {wall.getXStart() + directionX * riser, wall.getYStart() + directionY * riser};
+            above = Math.abs(riser - along) > 0.5 ? new double [] {x, y} : null;
+          }
+        }
         to = getRunEnd(new double [] {foot [0], foot [1], over}, null);
         to.freeHeight = height;
+        if (above != null) {
+          // Over the opening along its wall, then square to it
+          upperPoints.add(new double [] {above [0], above [1], over});
+        }
         upperPoints.add(new double [] {upperAnchor [0], upperAnchor [1], over});
         upperPoints.add(new double [] {upperAnchor [0], upperAnchor [1], upperAnchor [2] + rise});
         risers++;
@@ -5085,29 +5200,45 @@ final class AssistantDeviceCommands {
       newRuns.add(piece);
       count++;
       total += getRunLength(piece);
-      problems.addAll(levelsRoute != null
-          ? getRunProblems(piece, getRunPoints(getRun(piece)), plan, levelsRoute.upperPlan, levelsRoute.rise)
-          : getRunProblems(piece, getRunPoints(getRun(piece)), plan));
       last = closest;
     }
-    if (keepIfWorse && !oldRuns.isEmpty() && countShownProblems(problems) > 0) {
-      // Routed again because a device moved: not for a way that shows where the one it has doesn't
-      List<String> oldProblems = new ArrayList<String>();
-      for (Selectable oldRun : oldRuns) {
-        HomePieceOfFurniture piece = (HomePieceOfFurniture)oldRun;
-        oldProblems.addAll(getRunProblems(piece, getRunPoints(getRun(piece)), getPlan(plans, command, piece.getLevel(), false)));
+    // Checked as check_systems does, on the level of each cable and on the one it goes up to
+    Map<Level, RunPlan> checkPlans = new HashMap<Level, RunPlan>(plans);
+    if (keepIfWorse && !oldRuns.isEmpty()) {
+      // Routed again because a device moved: not for a way with more warnings than the one it has
+      int [] newCounts = new int [2];
+      List<String> newWarnings = new ArrayList<String>();
+      List<String> newInfos = new ArrayList<String>();
+      for (HomePieceOfFurniture piece : newRuns) {
+        // The new cables aren't in the home and have no id yet: what is wrong is told without them
+        String label = describe(piece) + " ";
+        for (String problem : getRunCheck(piece, checkPlans)) {
+          countRunProblem(problem, newCounts);
+          int index = problem.indexOf(label);
+          String text = index >= 0 ? problem.substring(0, index) + problem.substring(index + label.length()) : problem;
+          (problem.startsWith("[run_diagonal]") ? newInfos : newWarnings).add(text);
+        }
       }
-      if (countShownProblems(problems) > countShownProblems(oldProblems)) {
-        List<String> shown = new ArrayList<String>();
-        for (String problem : problems) {
-          if (problem.startsWith("[run_in_room]") || problem.startsWith("[run_through_opening]")) {
-            shown.add(problem);
+      if (newCounts [0] > 0) {
+        int [] oldCounts = new int [2];
+        for (Selectable oldRun : oldRuns) {
+          for (String problem : getRunCheck((HomePieceOfFurniture)oldRun, checkPlans)) {
+            // Their ends away from the device that moved are why they are routed again
+            if (!problem.startsWith("[run_detached]")) {
+              countRunProblem(problem, oldCounts);
+            }
           }
         }
-        return "its new way would be worse (" + join(shown, "; ") + ")"
-            + (circuit != null && circuit.get("keepout") != null ? "" : "; it has no keepout kept with it: modify_circuit with \"name\":\""
-                + name + "\" and \"keepout\":[\"a room\"] gives it one")
-            + ", then route_circuit with \"circuit\":\"" + name + "\" routes it";
+        boolean tie = newCounts [0] == oldCounts [0];
+        if (newCounts [0] > oldCounts [0] || tie && newCounts [1] > oldCounts [1]) {
+          if (tie) {
+            newWarnings.addAll(newInfos);
+          }
+          return "its new way " + join(newWarnings, " and ")
+              + (circuit != null && circuit.get("keepout") != null ? "" : "; it has no keepout kept with it: modify_circuit with \"name\":\""
+                  + name + "\" and \"keepout\":[\"a room\"] gives it one")
+              + ", then route_circuit with \"circuit\":\"" + name + "\" routes it";
+        }
       }
     }
     if (!oldRuns.isEmpty()) {
@@ -5118,6 +5249,11 @@ final class AssistantDeviceCommands {
     for (HomePieceOfFurniture piece : newRuns) {
       this.executor.getShapeCommands().add(piece);
       tally [0]++;
+    }
+    // The cables get their ids before what is to look at names them, as check_systems will
+    HomeItemIds.ensureIds(this.home);
+    for (HomePieceOfFurniture piece : newRuns) {
+      problems.addAll(getRunCheck(piece, checkPlans));
     }
     notes.add("Routed the circuit \"" + name + "\": " + count + (count == 1 ? " cable " : " cables ") + size + ", " + format(total / 100)
         + " m, " + (panel != null ? "from the panel " + describe(panel) + " " : "")
@@ -6326,51 +6462,11 @@ final class AssistantDeviceCommands {
         continue;
       }
       runCount++;
-      RunPlan plan = plans.get(piece.getLevel());
-      if (plan == null) {
-        plan = new RunPlan(piece.getLevel(), null, null, false);
-        plans.put(piece.getLevel(), plan);
-      }
-      // A run whose device moved away from its end
-      List<double []> runPoints = getRunPoints(run);
-      String [] endKeys = {"from", "to"};
-      for (int i = 0; i < 2 && runPoints.size() >= 2; i++) {
-        if (run.get(endKeys [i]) != null) {
-          HomePieceOfFurniture device = findPieceById(String.valueOf(run.get(endKeys [i])));
-          double [] end = runPoints.get(i == 0 ? 0 : runPoints.size() - 1);
-          if (device == null) {
-            warnings.add("[run_detached] " + describe(piece) + " " + (i == 0 ? "starts" : "ends")
-                + " at a device that is gone: delete it or route it again");
-          } else {
-            double [] anchor = getAnchor(device, String.valueOf(run.get("system")));
-            double distance = Math.hypot(anchor [0] - end [0], anchor [1] - end [1]);
-            if (distance > 30) {
-              warnings.add("[run_detached] " + describe(piece) + " " + (i == 0 ? "starts " : "ends ") + format(Math.round(distance))
-                  + " cm from " + describe(device) + ", which moved: "
-                  + ("assumed".equals(run.get("status")) ? "route it again (route_circuit, or add_run after deleting it)"
-                      : "it is as built - draw it again with add_run and \"points\" if the device really moved"));
-            }
-          }
-        }
-      }
-      // The level above that a run goes up to, where its upper part is in the walls of that level
-      RunPlan upperPlan = null;
-      double rise = 0;
-      for (int i = 0; i < 2; i++) {
-        HomePieceOfFurniture device = run.get(endKeys [i]) != null ? findPieceById(String.valueOf(run.get(endKeys [i]))) : null;
-        if (device != null && device.getLevel() != null && piece.getLevel() != null && device.getLevel() != piece.getLevel()
-            && HomeDefects.getElevation(device.getLevel()) > HomeDefects.getElevation(piece.getLevel()) + 1) {
-          upperPlan = plans.get(device.getLevel());
-          if (upperPlan == null) {
-            upperPlan = new RunPlan(device.getLevel(), null, null, false);
-            plans.put(device.getLevel(), upperPlan);
-          }
-          rise = HomeDefects.getElevation(device.getLevel()) - HomeDefects.getElevation(piece.getLevel());
-        }
-      }
-      for (String problem : getRunProblems(piece, runPoints, plan, upperPlan, rise)) {
+      for (String problem : getRunCheck(piece, plans)) {
         if (problem.startsWith("[run_diagonal]")) {
           infos.add(problem + ": add_run and route_circuit follow the walls unless \"strategy\":\"direct\"");
+        } else if (problem.startsWith("[run_detached]")) {
+          warnings.add(problem);
         } else {
           warnings.add(problem + ": delete it and route it again (add_run, route_circuit), or give its \"points\"");
         }
