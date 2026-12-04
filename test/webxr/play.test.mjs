@@ -1,5 +1,5 @@
 import assert from 'node:assert';
-import {levelAt, roomAt, placeCoins, collectCoins, nearestLights, automaticDoors, mapProjection, mapSpan}
+import {levelAt, roomAt, nearestLights, automaticDoors, mapProjection, mapSpan}
     from '../../pluginsrc/com/eteks/sweethome3d/plugin/webxr/webxr-game-play.js';
 import {createWorld, createPlayer, step, findDoor, rebuild}
     from '../../pluginsrc/com/eteks/sweethome3d/plugin/webxr/webxr-game-physics.js';
@@ -30,24 +30,6 @@ assert.strictEqual(roomAt(scene, 2, 2, 0).name, 'Living room');
 assert.strictEqual(roomAt(scene, 0.5, 0.5, 0).name, 'Nook', 'the smallest room at a point');
 assert.strictEqual(roomAt(scene, 6, 2, 1).name, 'Bedroom');
 assert.strictEqual(roomAt(scene, 20, 2, 0), null);
-
-// Coins: in the rooms, away from walls and furniture, apart from each other, the same each time
-const coins = placeCoins(scene, 10);
-assert.strictEqual(coins.length, 10);
-assert.deepStrictEqual(placeCoins(scene, 10), coins);
-for (const coin of coins) {
-  assert.ok(roomAt(scene, coin.x, coin.z, coin.level), 'a coin in a room');
-  assert.ok(!(coin.level === 0 && Math.abs(coin.x - 2) < 1.05 && Math.abs(coin.z - 2.5) < 0.7), 'not in the table');
-  assert.ok(coin.level !== 0 || Math.abs(coin.x - 4) > 0.35, 'not in the wall');
-  assert.ok(Math.abs(coin.y - (coin.level === 0 ? 0.9 : 3.6)) < 1e-9);
-}
-assert.ok(coins.some(coin => coin.level === 1), 'on each level');
-assert.strictEqual(collectCoins(coins, {x: coins[0].x + 0.3, y: coins[0].y - 0.9, z: coins[0].z}), 1);
-assert.strictEqual(collectCoins(coins, {x: coins[0].x, y: coins[0].y - 0.9, z: coins[0].z}), 0, 'taken once');
-assert.strictEqual(collectCoins(coins, {x: coins[1].x, y: coins[1].y + 3, z: coins[1].z}), 0, 'not from the level above');
-assert.deepStrictEqual(placeCoins({rooms: []}), []);
-// One coin for 6 square meters of floor: 80 square meters here, the nook being too small
-assert.strictEqual(placeCoins(scene).length, 13);
 
 // The lights of the night: lit, on the level, the nearest first
 assert.deepStrictEqual(nearestLights(scene, 1.5, 1, 0).map(light => light.key), ['lamp', 'far']);

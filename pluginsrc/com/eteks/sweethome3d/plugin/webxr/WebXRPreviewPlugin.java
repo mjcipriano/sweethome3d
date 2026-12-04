@@ -70,7 +70,7 @@ public class WebXRPreviewPlugin extends Plugin {
 
   /** The files of the viewer copied from the plugin resources to each export. */
   private static final String [] VIEWER_RESOURCES = {"webxr-viewer.js", "webxr-walk.js", "webxr-merge.js",
-                                                     "webxr-game.js", "webxr-game-physics.js", "webxr-game-play.js",
+                                                     "webxr-game.js", "webxr-game-physics.js", "webxr-game-play.js", "webxr-game-avatar.js",
                                                      "webxr-notes.js", "webxr-notes-ui.js", "webxr-use.js",
                                                      // three.js 0.155.0 (MIT license), kept with the pages
                                                      // so that they need no Internet access

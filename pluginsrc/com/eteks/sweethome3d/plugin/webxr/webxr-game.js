@@ -9,10 +9,13 @@ import * as physics from './webxr-game-physics.js';
 import {createNotesUI} from './webxr-notes-ui.js';
 import * as visitUse from './webxr-use.js';
 import * as play from './webxr-game-play.js';
+import {createAvatar} from './webxr-game-avatar.js';
 
 // The model is exported in centimeters
 const MODEL_SCALE = 0.01;
-const THIRD_PERSON_DISTANCE = 3.4;
+const THIRD_PERSON_DISTANCE = 3.1;
+// The camera of the third person looks over the right shoulder
+const SHOULDER_OFFSET = 0.38;
 const BREAK_REACH = 9;
 const MAX_DEBRIS = 500;
 const DOOR_OPEN_ANGLE = Math.PI * 0.55;
@@ -33,28 +36,70 @@ function megabytes(bytes) { return Math.round(bytes / 1048576) + ' MB'; }
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9fc4e8);
+scene.fog = new THREE.Fog(0xcfe0ee, 70, 700);
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 2000);
 camera.rotation.order = 'YXZ';
 const renderer = new THREE.WebGLRenderer({antialias: true, powerPreference: 'high-performance'});
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 document.body.insertBefore(renderer.domElement, document.body.firstChild);
 const modelGroup = new THREE.Group();
 modelGroup.scale.setScalar(MODEL_SCALE);
 scene.add(modelGroup);
-const skyLight = new THREE.HemisphereLight(0xffffff, 0x8a8478, 1.5);
+const skyLight = new THREE.HemisphereLight(0xdcebff, 0x8a8070, 1.55);
 scene.add(skyLight);
-// The camera carries the flashlight
+// The camera carries the flashlight, and a light that gives their shape to the rooms the sun doesn't reach
 scene.add(camera);
-const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+const fillLight = new THREE.PointLight(0xfff4e6, 1.1, 16, 1);
+fillLight.position.set(0.4, 0.5, 0.2);
+camera.add(fillLight);
+const sun = new THREE.DirectionalLight(0xfff1dc, 2.6);
 sun.position.set(30, 100, 50);
+// The shadows of what is around the player
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = sun.shadow.camera.bottom = -16;
+sun.shadow.camera.right = sun.shadow.camera.top = 16;
+sun.shadow.camera.near = 1;
+sun.shadow.camera.far = 90;
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.04;
 scene.add(sun);
+scene.add(sun.target);
+// A sky lighter at the horizon
+const sky = new THREE.Mesh(new THREE.SphereGeometry(900, 24, 12), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: {top: {value: new THREE.Color(0x4f8fd6)}, horizon: {value: new THREE.Color(0xcfe0ee)}},
+    vertexShader: 'varying float h; void main() { h = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 top; uniform vec3 horizon; varying float h; void main() { gl_FragColor = vec4(mix(horizon, top, pow(clamp(h, 0.0, 1.0), 0.55)), 1.0); }'}));
+scene.add(sky);
+
+// Lets the shapes of the home cast and receive the shadows of the sun, glass apart
+function markShadows(root) {
+  root.traverse(node => {
+    if (node.isMesh) {
+      const materials = Array.isArray(node.material) ? node.material : [node.material];
+      node.castShadow = !materials.some(material => material.transparent || material.opacity < 1);
+      node.receiveShadow = true;
+    }
+  });
+}
+
+function setShadows(shadows) {
+  game.shadows = shadows;
+  sun.castShadow = shadows && !game.night;
+}
 
 // What the page tells about itself, also read by the tests
 const game = {ready: false, failed: false, world: null, player: null, thirdPerson: false, pitch: 0,
               objects: new Map(), leaves: new Map(), hinges: new Map(), doors: new Map(), debris: [], broken: 0, meshes: 0, drawnMeshes: 0, locked: false};
 window.game = game;
+game.scene = scene;
 
 // ---- The home ----
 
@@ -228,32 +273,13 @@ function hangDoors() {
 
 // ---- The player ----
 
-const avatar = new THREE.Group();
-const avatarParts = {};
-{
-  const skin = new THREE.MeshLambertMaterial({color: 0xf0c8a0});
-  const shirt = new THREE.MeshLambertMaterial({color: 0x2f7fd0});
-  const trousers = new THREE.MeshLambertMaterial({color: 0x35405a});
-  const add = (name, geometry, material, x, y, z) => {
-    const pivot = new THREE.Group();
-    pivot.position.set(x, y, z);
-    const mesh = new THREE.Mesh(geometry, material);
-    pivot.add(mesh);
-    avatar.add(pivot);
-    avatarParts[name] = pivot;
-    return mesh;
-  };
-  add('body', new THREE.BoxGeometry(0.42, 0.6, 0.24), shirt, 0, 1.12, 0);
-  add('head', new THREE.SphereGeometry(0.13, 16, 12), skin, 0, 1.6, 0);
-  // Limbs hang from their pivot, to swing as he walks
-  add('leftArm', new THREE.BoxGeometry(0.11, 0.6, 0.12), shirt, -0.28, 1.4, 0).position.y = -0.3;
-  add('rightArm', new THREE.BoxGeometry(0.11, 0.6, 0.12), shirt, 0.28, 1.4, 0).position.y = -0.3;
-  add('leftLeg', new THREE.BoxGeometry(0.16, 0.82, 0.18), trousers, -0.11, 0.82, 0).position.y = -0.41;
-  add('rightLeg', new THREE.BoxGeometry(0.16, 0.82, 0.18), trousers, 0.11, 0.82, 0).position.y = -0.41;
-}
+const figure = createAvatar();
+const avatar = figure.group;
 avatar.visible = false;
 scene.add(avatar);
-let walkCycle = 0;
+// Where the camera of the third person is, brought smoothly where it should be
+let cameraDistance = THIRD_PERSON_DISTANCE;
+let lastPlace = null;
 
 function respawn() {
   const start = game.world.scene.start || {x: 0, z: 0, yaw: 0, level: 0};
@@ -326,8 +352,9 @@ window.addEventListener('keydown', event => {
     } else if (event.code === 'KeyO') {
       game.automaticDoors = !game.automaticDoors;
       showUseMessage(game.automaticDoors ? 'Doors open by themselves' : 'Doors open with E', 2);
-    } else if (event.code === 'KeyK') {
-      startCoinHunt();
+    } else if (event.code === 'KeyQ') {
+      setShadows(!game.shadows);
+      showUseMessage(game.shadows ? 'Shadows on' : 'Shadows off', 2);
     } else if (event.code === 'KeyP') {
       takePhoto();
     } else if (event.code === 'KeyH') {
@@ -433,6 +460,7 @@ async function showChange(answer) {
   const keys = changed.filter(entry => !game.doors.has(entry.key)).map(entry => entry.key);
   if (answer.model && keys.length > 0) {
     const loaded = await visitUse.loadPieces(answer.model, MTLLoader, OBJLoader);
+    markShadows(loaded);
     visitUse.swapPieces(loaded, keys, game.objects, key => {
       const object = new THREE.Group();
       object.userData.key = key;
@@ -687,6 +715,37 @@ function beep(frequency, seconds, type = 'sine', toFrequency = frequency) {
 // ---- X-ray: walls and roofs seen through ----
 
 const xrayMaterials = new Map();
+
+// Shows an item of the home through, or as it is: for the x-ray, or because it hides the player
+function setSeenThrough(key, reason, through) {
+  const object = game.objects.get(key);
+  if (!object) {
+    return;
+  }
+  object.userData[reason] = through;
+  const seen = !!(object.userData.xray || object.userData.faded);
+  object.traverse(node => {
+    if (node.isMesh) {
+      node.userData.plain = node.userData.plain || node.material;
+      if (seen && !Array.isArray(node.userData.plain)) {
+        let seenThrough = xrayMaterials.get(node.userData.plain.uuid);
+        if (!seenThrough) {
+          seenThrough = node.userData.plain.clone();
+          seenThrough.transparent = true;
+          seenThrough.opacity = Math.min(node.userData.plain.opacity, 0.16);
+          seenThrough.depthWrite = false;
+          xrayMaterials.set(node.userData.plain.uuid, seenThrough);
+        }
+        node.material = seenThrough;
+      } else {
+        node.material = node.userData.plain;
+      }
+      // What is seen through casts no shadow on him
+      node.castShadow = !seen && !(node.userData.plain.transparent || node.userData.plain.opacity < 1);
+    }
+  });
+}
+
 function setXRay(xray) {
   game.xray = xray;
   const keys = new Set((game.world.scene.walls || []).map(wall => wall.key));
@@ -696,23 +755,7 @@ function setXRay(xray) {
     }
   }
   for (const key of keys) {
-    const object = game.objects.get(key);
-    if (object) {
-      object.traverse(node => {
-        if (node.isMesh) {
-          node.userData.plain = node.userData.plain || node.material;
-          let seenThrough = xrayMaterials.get(node.userData.plain.uuid);
-          if (!seenThrough) {
-            seenThrough = node.userData.plain.clone();
-            seenThrough.transparent = true;
-            seenThrough.opacity = 0.16;
-            seenThrough.depthWrite = false;
-            xrayMaterials.set(node.userData.plain.uuid, seenThrough);
-          }
-          node.material = xray ? seenThrough : node.userData.plain;
-        }
-      });
-    }
+    setSeenThrough(key, 'xray', xray);
   }
   showUseMessage(xray ? 'X-ray: walls and roofs are seen through' : 'X-ray off', 2);
 }
@@ -738,8 +781,13 @@ camera.add(flashlight.target);
 function setNight(night) {
   game.night = night;
   scene.background = night ? NIGHT_SKY : DAY_SKY;
-  skyLight.intensity = night ? 0.16 : 1.5;
-  sun.intensity = night ? 0.05 : 1.6;
+  skyLight.intensity = night ? 0.16 : 1.55;
+  sun.intensity = night ? 0.05 : 2.6;
+  sun.castShadow = !night && game.shadows;
+  fillLight.intensity = night ? 0.12 : 1.1;
+  sky.material.uniforms.top.value.set(night ? 0x05070f : 0x4f8fd6);
+  sky.material.uniforms.horizon.value.set(night ? 0x141c33 : 0xcfe0ee);
+  scene.fog.color.set(night ? 0x141c33 : 0xcfe0ee);
   placeLamps();
   const lit = (game.world.scene.lights || []).filter(light => light.on).length;
   showUseMessage(night ? 'Night: ' + lit + (lit === 1 ? ' light of the home is lit' : ' lights of the home are lit')
@@ -784,61 +832,6 @@ function moveAutomaticDoors() {
     if (!open) {
       swingDoor(panel, false);
     }
-  }
-}
-
-// ---- The coin hunt ----
-
-const coinGeometry = new THREE.CylinderGeometry(0.16, 0.16, 0.035, 20).rotateX(Math.PI / 2);
-const coinMaterial = new THREE.MeshStandardMaterial({color: 0xffc928, emissive: 0x7a5200, metalness: 0.7, roughness: 0.3});
-const coinsElement = document.getElementById('coins');
-game.coins = [];
-
-function startCoinHunt() {
-  for (const coin of game.coins) {
-    scene.remove(coin.mesh);
-  }
-  game.coins = play.placeCoins(game.world.scene, 0, 1 + Math.floor(Math.random() * 100000));
-  for (const coin of game.coins) {
-    coin.mesh = new THREE.Mesh(coinGeometry, coinMaterial);
-    coin.mesh.position.set(coin.x, coin.y, coin.z);
-    scene.add(coin.mesh);
-  }
-  game.coinStart = performance.now();
-  game.coinEnd = 0;
-  coinsElement.style.display = game.coins.length > 0 ? 'block' : 'none';
-  showUseMessage(game.coins.length > 0 ? 'Coin hunt: find the ' + game.coins.length + ' coins hidden in the rooms (M shows them on the map)'
-      : 'No room to hide coins in', 4);
-}
-game.startCoinHunt = startCoinHunt;
-
-function formatTime(milliseconds) {
-  const seconds = Math.floor(milliseconds / 1000);
-  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
-}
-
-function animateCoins(delta) {
-  if (game.coins.length === 0) {
-    return;
-  }
-  if (play.collectCoins(game.coins, game.player) > 0) {
-    beep(880, 0.16, 'sine', 1500);
-  }
-  let left = 0;
-  for (const coin of game.coins) {
-    coin.mesh.visible = !coin.taken;
-    coin.mesh.rotation.y += delta * 2.5;
-    left += coin.taken ? 0 : 1;
-  }
-  if (left === 0 && !game.coinEnd) {
-    game.coinEnd = performance.now();
-    beep(660, 0.5, 'triangle', 1320);
-    showUseMessage('All ' + game.coins.length + ' coins found in ' + formatTime(game.coinEnd - game.coinStart) + ' - K for another hunt', 6);
-  }
-  const text = 'Coins ' + (game.coins.length - left) + ' / ' + game.coins.length + '  -  '
-      + formatTime((game.coinEnd || performance.now()) - game.coinStart);
-  if (coinsElement.textContent !== text) {
-    coinsElement.textContent = text;
   }
 }
 
@@ -892,15 +885,6 @@ function drawMap() {
       context.stroke();
     }
   }
-  context.fillStyle = '#ffc928';
-  for (const coin of game.coins) {
-    if (!coin.taken && coin.level === level) {
-      const [px, py] = project(coin.x, coin.z);
-      context.beginPath();
-      context.arc(px, py, 3.5, 0, Math.PI * 2);
-      context.fill();
-    }
-  }
   // The player, a triangle that points where he looks
   const sin = Math.sin(player.yaw);
   const cos = Math.cos(player.yaw);
@@ -947,46 +931,109 @@ function readInput() {
   return input;
 }
 
-function placeCamera() {
+function placeCamera(delta = 0.016) {
   const player = game.player;
   const headY = player.y + physics.EYE_HEIGHT;
   camera.rotation.set(game.pitch, -player.yaw, 0);
+  avatar.position.set(player.x, player.y, player.z);
+  avatar.rotation.y = -player.yaw;
+  // The sun and its shadows follow the player
+  sun.target.position.set(player.x, player.y, player.z);
+  sun.position.set(player.x + 14, player.y + 38, player.z + 10);
+  sky.position.set(player.x, 0, player.z);
   if (!game.thirdPerson) {
     camera.position.set(player.x, headY, player.z);
     avatar.visible = false;
+    if (faded.size > 0) {
+      fadeWhatHides(player.x, headY, player.z);
+    }
     return;
   }
-  // Behind and above him, as near as needed to stay on his side of the walls
+  // Behind him and over his right shoulder, as near as needed to stay on his side of the walls
   const sin = Math.sin(player.yaw);
   const cos = Math.cos(player.yaw);
   const backX = -sin * Math.cos(game.pitch);
   const backY = -Math.sin(game.pitch);
   const backZ = cos * Math.cos(game.pitch);
+  let shoulder = SHOULDER_OFFSET;
+  if (physics.pointBlocked(game.world, player.x + cos * shoulder, headY, player.z + sin * shoulder)) {
+    shoulder = 0;
+  }
+  const fromX = player.x + cos * shoulder;
+  const fromY = headY + 0.12;
+  const fromZ = player.z + sin * shoulder;
+  // At its distance whatever is behind him: what would hide him is seen through, as the floor
+  // and the ceiling can't be, the camera stays between them
   let distance = THIRD_PERSON_DISTANCE;
-  for (let i = 1; i <= 17; i++) {
-    const tried = THIRD_PERSON_DISTANCE * i / 17;
-    if (physics.pointBlocked(game.world, player.x + backX * tried, headY + 0.15 + backY * tried, player.z + backZ * tried)) {
-      distance = Math.max(0.3, THIRD_PERSON_DISTANCE * (i - 1) / 17);
-      break;
+  const floor = physics.groundAt(game.world, fromX + backX * distance, fromZ + backZ * distance, player.y + 0.5);
+  const ceiling = physics.ceilingAt(game.world, fromX + backX * distance, fromZ + backZ * distance, headY);
+  let cameraY = fromY + backY * distance;
+  cameraY = Math.max(Math.min(cameraY, ceiling - 0.2), Math.max(floor, player.y - 0.2) + 0.25);
+  cameraDistance += (distance - cameraDistance) * Math.min(1, delta * 6);
+  camera.position.set(fromX + backX * cameraDistance, cameraY, fromZ + backZ * cameraDistance);
+  avatar.visible = true;
+  fadeTime += delta;
+  if (fadeTime > 0.08) {
+    fadeTime = 0;
+    fadeWhatHides(fromX, headY - 0.25, fromZ);
+  }
+}
+
+// Makes seen through the walls and the furniture between the camera and the player
+const fadeRay = new THREE.Raycaster();
+const fadeFrom = new THREE.Vector3();
+const fadeDirection = new THREE.Vector3();
+let fadeTime = 0;
+let faded = new Set();
+
+function fadeWhatHides(x, y, z) {
+  const hiding = new Set();
+  if (game.thirdPerson) {
+    // Toward his head and toward his hips
+    for (const height of [y, y - 0.75]) {
+      fadeFrom.copy(camera.position);
+      fadeDirection.set(x - fadeFrom.x, height - fadeFrom.y, z - fadeFrom.z);
+      const length = fadeDirection.length();
+      fadeRay.set(fadeFrom, fadeDirection.normalize());
+      fadeRay.far = length - 0.2;
+      const targets = [];
+      for (const object of game.objects.values()) {
+        if (object.visible) {
+          targets.push(object);
+        }
+      }
+      for (const hit of fadeRay.intersectObjects(targets, true)) {
+        let node = hit.object;
+        while (node && !node.userData.key) {
+          node = node.parent;
+        }
+        if (node) {
+          hiding.add(node.userData.key);
+        }
+      }
     }
   }
-  camera.position.set(player.x + backX * distance, headY + 0.15 + backY * distance, player.z + backZ * distance);
-  avatar.visible = distance > 0.6;
-  avatar.position.set(player.x, player.y, player.z);
-  avatar.rotation.y = -player.yaw;
+  for (const key of faded) {
+    if (!hiding.has(key)) {
+      setSeenThrough(key, 'faded', false);
+    }
+  }
+  for (const key of hiding) {
+    if (!faded.has(key)) {
+      setSeenThrough(key, 'faded', true);
+    }
+  }
+  faded = hiding;
 }
 
 function animateAvatar(delta) {
   const player = game.player;
-  const moving = player.moving && (player.grounded || player.climbing);
-  walkCycle += delta * (moving ? (keys.ShiftLeft || keys.ShiftRight ? 14 : 9) : 0);
-  const swing = moving ? Math.sin(walkCycle) * 0.7 : 0;
-  // Arms up when he flies or climbs
-  const raised = player.flying ? -2.6 : player.climbing ? -2.2 + Math.sin(performance.now() / 120) * 0.5 : 0;
-  avatarParts.leftLeg.rotation.x = player.grounded || player.climbing ? swing : 0.3;
-  avatarParts.rightLeg.rotation.x = player.grounded || player.climbing ? -swing : -0.2;
-  avatarParts.leftArm.rotation.x = raised || -swing;
-  avatarParts.rightArm.rotation.x = raised ? raised + (player.climbing ? 1 : 0) * 0.6 : swing;
+  // How fast he really goes: walking into a wall isn't walking
+  const speed = lastPlace && delta > 0 ? Math.hypot(player.x - lastPlace.x, player.z - lastPlace.z) / delta : 0;
+  lastPlace = {x: player.x, z: player.z};
+  game.speed = (game.speed || 0) + (Math.min(speed, 20) - (game.speed || 0)) * Math.min(1, delta * 10);
+  figure.update({speed: game.speed, running: !!(keys.ShiftLeft || keys.ShiftRight), grounded: player.grounded,
+      flying: player.flying, climbing: player.climbing, vy: player.vy}, delta);
 }
 
 let lastStatus = '';
@@ -1033,6 +1080,8 @@ async function load() {
       throw new Error('The exported home is empty.');
     }
     hangDoors();
+    markShadows(modelGroup);
+    setShadows(true);
     // What was changed from a page since the home was exported
     if (game.world.scene.useReach) {
       for (const change of await visitUse.getChanges()) {
@@ -1041,15 +1090,18 @@ async function load() {
     }
     notes.load();
     // Land around the home, as far as someone may walk or fly
-    const land = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000).rotateX(-Math.PI / 2),
-        new THREE.MeshLambertMaterial({color: 0x8fa87a}));
-    land.position.y = game.world.lowest - 0.03;
+    // Under the lowest floor and behind it in depth, in small squares: two huge triangles 3 cm under
+    // a floor were drawn over it
+    const land = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000, 64, 64).rotateX(-Math.PI / 2),
+        new THREE.MeshLambertMaterial({color: 0x8fa87a, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8}));
+    land.position.y = game.world.lowest - 0.08;
+    land.receiveShadow = true;
     scene.add(land);
     respawn();
     game.ready = true;
     setStart('Click to play\n\nMouse to look, W A S D to move, Space to jump,\nF to fly, E for doors, switches, lights and\n'
         + 'the states of furniture, click to break, B to rebuild\n\n'
-        + 'X x-ray, M map, L night, G flashlight, O automatic doors,\nK coin hunt, V third person, P photo', 1);
+        + 'V third person, X x-ray, M map, L night, G flashlight,\nO automatic doors, Q shadows, P photo', 1);
     document.getElementById('startTrack').style.display = 'none';
   } catch (ex) {
     game.failed = true;
@@ -1061,8 +1113,18 @@ async function load() {
 
 const clock = new THREE.Clock();
 let lampTime = 0;
+let slowTime = 0;
+game.autoQuality = true;
 renderer.setAnimationLoop(() => {
   const delta = Math.min(clock.getDelta(), 0.1);
+  if (game.ready && game.shadows && game.autoQuality && game.locked) {
+    // Under 20 pictures per second for 3 seconds: the shadows are too much for this computer
+    slowTime = delta > 0.05 ? slowTime + delta : 0;
+    if (slowTime > 3) {
+      setShadows(false);
+      showUseMessage('Shadows turned off to keep the game fast (Q turns them on)', 4);
+    }
+  }
   if (game.ready) {
     // Several small steps for a slow picture, so nothing is gone through
     const input = readInput();
@@ -1073,7 +1135,6 @@ renderer.setAnimationLoop(() => {
     moveAutomaticDoors();
     animateDoors(delta);
     animateDebris(delta);
-    animateCoins(delta);
     if (game.night && (lampTime += delta) > 0.3) {
       lampTime = 0;
       placeLamps();
@@ -1084,7 +1145,7 @@ renderer.setAnimationLoop(() => {
       camera.fov += (fov - camera.fov) * Math.min(1, delta * 6);
       camera.updateProjectionMatrix();
     }
-    placeCamera();
+    placeCamera(delta);
     drawMap();
     animateAvatar(delta);
     updateHud();

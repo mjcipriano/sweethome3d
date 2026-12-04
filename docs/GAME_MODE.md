@@ -25,13 +25,13 @@ made for a keyboard and a mouse; in a headset, use the walk-through.
 | Left click | Break what the cross aims at |
 | B | Rebuild everything, and close the doors |
 | N | Write a note on what the cross aims at, for Claude (`docs/REVIEW_NOTES.md`); T lists the notes |
-| V | First / third person view: in the third person an avatar walks, runs, climbs and flies in front of the camera |
+| V | First / third person view: in the third person the camera follows a figure over its right shoulder |
 | X | X-ray: walls and roofs are seen through |
-| M | Map of the level in a corner: rooms, walls, doors (green when open), coins, and the player |
+| M | Map of the level in a corner: rooms, walls, doors (green when open) and the player |
 | L | Night: the home is lit by its lights that are on. E on a switch or a light turns them on and off |
 | G | Flashlight |
 | O | Doors open by themselves when the player comes near, and close behind |
-| K | Coin hunt: coins are hidden in the rooms, a counter and a clock run until all are found |
+| Q | Shadows of the sun on / off |
 | P | Photo of the view, saved in the downloads of the browser |
 | R | Back to the start (where the virtual visitor stands in the home) |
 | H | Hide / show the help |
@@ -86,15 +86,26 @@ home don't light the page, so a switch shows only by its lever.
   on the level of the player, light the rooms around them, and the flashlight
   lights what the player looks at. Turning off a light of the home with E
   makes its room dark.
-- **Coin hunt.** One coin for 6 square meters of floor, from 3 to 15, on
-  every level, away from walls and furniture. The map shows the ones left on
-  the level. K starts another hunt with other places.
-- **Sounds** for doors, jumps, coins and switches, once the page was clicked.
+- **Third person.** The player is a figure with a head, a torso, arms with
+  elbows and legs with knees: it walks and runs with its real speed (it
+  doesn't walk on the spot against a wall), bends its knees in a jump,
+  reaches up when it climbs and stretches forward when it flies. The camera
+  stays 3 m behind it, over its right shoulder; the walls and the furniture
+  that would hide it are seen through for that time, so it stays in view in
+  a small room. The camera stays between the floor and the ceiling.
+- **Light.** The sun casts the shadows of the home and of the figure around
+  the player, the sky is lighter at the horizon, and a soft light at the
+  camera gives their shape to the rooms the sun doesn't reach. Q turns the
+  shadows off; they turn off by themselves when the game falls under 20
+  pictures per second for 3 seconds.
+- **Sounds** for doors, jumps and switches, once the page was clicked.
 
 Tried in headless Chrome on a two-room home with a door and a lamp: the
 closed door stops the player, E opens it and the player walks through, O
-opens it and closes it behind, a coin is taken by walking on it, the lamp
-lights its room at night and E turns it off. Not tried with a real mouse, on
+opens it and closes it behind, the lamp lights its room at night and E turns
+it off; the figure was looked at in pictures of it standing, walking,
+running, jumping, flying, indoors and at night. The pictures of this page
+are older than the figure and the light. Not tried with a real mouse, on
 Windows, or on a large home.
 
 ## What the world is made of
@@ -153,7 +164,8 @@ Windows, or on a large home.
 - `webxr-game.js` / `webxr-game.html` - the page: one group of meshes per item
   of the home (its parts merged by material), door hinges, the avatar, the
   camera of both views, aiming and debris.
-- `webxr-game-play.js` - the room at a point, the coins, the lights of the
+- `webxr-game-avatar.js` - the figure of the third person and its poses.
+- `webxr-game-play.js` - the room at a point, the lights of the
   night, the doors that open by themselves and the map
   (`test/webxr/play.test.mjs`, which also checks the doorways).
 - `webxr-use.js` - what the player looks at among the pieces that the

@@ -280,6 +280,8 @@ public class WebXRSceneDescriptionTest {
       assertTrue(gameScript.contains("./webxr-use.js"));
       assertTrue(gameScript.contains("./webxr-game-play.js"));
       assertTrue(new File(folder, "webxr-game-play.js").isFile());
+      assertTrue(gameScript.contains("./webxr-game-avatar.js"));
+      assertTrue(new File(folder, "webxr-game-avatar.js").isFile());
       assertTrue(new File(folder, "webxr-use.js").isFile());
       String viewer = new String(Files.readAllBytes(new File(folder, "webxr-viewer.js").toPath()), "UTF-8");
       assertTrue(viewer.contains("./webxr-walk.js"));

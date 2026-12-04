@@ -14,7 +14,6 @@
     #status { position:fixed; left:10px; bottom:10px; background:rgba(0,0,0,0.6); padding:6px 10px; border-radius:6px; font-size:13px; }
     #hint { position:fixed; left:50%; bottom:18%; transform:translateX(-50%); background:rgba(0,0,0,0.6); padding:6px 12px; border-radius:6px; font-size:15px; display:none; }
     #map { position:fixed; right:10px; top:10px; width:200px; height:200px; border-radius:6px; display:none; pointer-events:none; }
-    #coins { position:fixed; left:50%; top:10px; transform:translateX(-50%); background:rgba(0,0,0,0.6); padding:6px 14px; border-radius:6px; font-size:15px; color:#ffd98a; display:none; }
     #crosshair { position:fixed; left:50%; top:50%; width:14px; height:14px; margin:-7px 0 0 -7px; pointer-events:none; display:none; }
     #crosshair:before, #crosshair:after { content:""; position:absolute; background:rgba(255,255,255,0.9); box-shadow:0 0 2px #000; }
     #crosshair:before { left:6px; top:0; width:2px; height:14px; }
@@ -43,14 +42,14 @@
     <tr><td>V</td><td>first / third person view</td></tr>
     <tr><td>X</td><td>x-ray: walls and roofs seen through &nbsp; <b>M</b> map</td></tr>
     <tr><td>L</td><td>night, lit by the lights of the home that are on &nbsp; <b>G</b> flashlight</td></tr>
-    <tr><td>O</td><td>doors open by themselves &nbsp; <b>K</b> coin hunt &nbsp; <b>P</b> photo</td></tr>
+    <tr><td>O</td><td>doors open by themselves &nbsp; <b>Q</b> shadows &nbsp; <b>P</b> photo</td></tr>
     <tr><td>R</td><td>back to the start &nbsp; <b>H</b> hide this help</td></tr>
   </table>
 </div>
 <div id="status">Loading...</div>
 <div id="hint"></div>
 <canvas id="map" width="200" height="200"></canvas>
-<div id="coins"></div>
+
 <div id="crosshair"></div>
 <div id="start">
   <div id="startText">Loading the game...</div>

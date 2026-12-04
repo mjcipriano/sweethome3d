@@ -1,5 +1,5 @@
-// What makes the game mode a game, apart from its physics: the room the player is in, the coins of
-// the coin hunt, the map, the lights of the night and the doors that open by themselves.
+// What the game mode adds to its physics: the room the player is in, the map, the lights of the
+// night and the doors that open by themselves.
 // No three.js here: tested with Node (test/webxr/play.test.mjs).
 
 function inPolygon(points, x, z) {
@@ -51,91 +51,6 @@ function polygonArea(points) {
     area += points[j][0] * points[i][1] - points[i][0] * points[j][1];
   }
   return area / 2;
-}
-
-// A generator of numbers that gives the same coins for the same home
-function random(seed) {
-  let state = seed >>> 0 || 1;
-  return () => {
-    state = Math.imul(state ^ state >>> 15, 2246822507) + 0x9e3779b9 >>> 0;
-    return (state >>> 8) / 16777216;
-  };
-}
-
-function inBox(piece, x, z, margin) {
-  const cos = Math.cos(piece.angle || 0);
-  const sin = Math.sin(piece.angle || 0);
-  const dx = x - piece.x;
-  const dz = z - piece.z;
-  return Math.abs(dx * cos + dz * sin) < piece.width / 2 + margin && Math.abs(-dx * sin + dz * cos) < piece.depth / 2 + margin;
-}
-
-/**
- * Returns the coins of a coin hunt: {x, y, z, level, room} for points spread in the rooms of the
- * home, away from the walls of the room and from the furniture, more of them in the large rooms.
- */
-export function placeCoins(scene, count = 0, seed = 7) {
-  const next = random(seed);
-  const rooms = (scene.rooms || []).filter(room => room.points && room.points.length >= 3
-      && Math.abs(polygonArea(room.points)) > 1.5);
-  if (rooms.length === 0) {
-    return [];
-  }
-  const total = rooms.reduce((sum, room) => sum + Math.abs(polygonArea(room.points)), 0);
-  // One coin for 6 square meters of floor, from 3 to 15, unless a count is given
-  count = count > 0 ? count : Math.max(3, Math.min(15, Math.round(total / 6)));
-  const coins = [];
-  for (let tries = 0; coins.length < count && tries < count * 60; tries++) {
-    // A room taken by its share of the floor
-    let pick = next() * total;
-    let room = rooms[rooms.length - 1];
-    for (const candidate of rooms) {
-      pick -= Math.abs(polygonArea(candidate.points));
-      if (pick <= 0) {
-        room = candidate;
-        break;
-      }
-    }
-    const xs = room.points.map(point => point[0]);
-    const zs = room.points.map(point => point[1]);
-    const x = Math.min(...xs) + next() * (Math.max(...xs) - Math.min(...xs));
-    const z = Math.min(...zs) + next() * (Math.max(...zs) - Math.min(...zs));
-    const margin = 0.35;
-    if (![[0, 0], [margin, 0], [-margin, 0], [0, margin], [0, -margin]].every(([dx, dz]) => inPolygon(room.points, x + dx, z + dz))) {
-      continue;
-    }
-    if ((scene.furniture || []).some(piece => piece.level === room.level && !piece.shell && piece.elevation < 1.2
-          && inBox(piece, x, z, 0.3))
-        || (scene.walls || []).some(wall => wall.level === room.level && segmentDistance(wall, x, z) < (wall.thickness || 0.1) / 2 + 0.3)
-        || coins.some(coin => coin.level === room.level && Math.hypot(coin.x - x, coin.z - z) < 1.5)) {
-      continue;
-    }
-    const level = scene.levels && scene.levels[room.level];
-    coins.push({x, z, y: (level ? level.elevation : 0) + 0.9, level: room.level, room: room.name || ''});
-  }
-  return coins;
-}
-
-function segmentDistance(wall, x, z) {
-  const dx = wall.x2 - wall.x1;
-  const dz = wall.z2 - wall.z1;
-  const length = dx * dx + dz * dz;
-  const t = length > 0 ? Math.max(0, Math.min(1, ((x - wall.x1) * dx + (z - wall.z1) * dz) / length)) : 0;
-  return Math.hypot(x - wall.x1 - t * dx, z - wall.z1 - t * dz);
-}
-
-/**
- * Takes the coins that the player touches and returns how many were taken.
- */
-export function collectCoins(coins, player, reach = 0.7) {
-  let taken = 0;
-  for (const coin of coins) {
-    if (!coin.taken && Math.hypot(coin.x - player.x, coin.z - player.z) < reach && Math.abs(coin.y - 0.9 - player.y) < 1.6) {
-      coin.taken = true;
-      taken++;
-    }
-  }
-  return taken;
 }
 
 /**

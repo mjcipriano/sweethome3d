@@ -311,6 +311,7 @@ webxr-plugin: $(INSTALL_JAR)
 	  pluginsrc/com/eteks/sweethome3d/plugin/webxr/webxr-game.js \
 	  pluginsrc/com/eteks/sweethome3d/plugin/webxr/webxr-game-physics.js \
 	  pluginsrc/com/eteks/sweethome3d/plugin/webxr/webxr-game-play.js \
+	  pluginsrc/com/eteks/sweethome3d/plugin/webxr/webxr-game-avatar.js \
 	  pluginsrc/com/eteks/sweethome3d/plugin/webxr/webxr-notes.js \
 	  pluginsrc/com/eteks/sweethome3d/plugin/webxr/webxr-notes-ui.js \
 	  pluginsrc/com/eteks/sweethome3d/plugin/webxr/webxr-use.js \
