@@ -149,11 +149,14 @@ final class AssistantDeviceCommands {
         + "  {\"action\":\"add_circuit\",\"name\":\"B-12\",\"panel\":\"F40\",\"breaker\":12,\"amps\":20,\"poles\":1,\"afci\":true,\"gfci\":false,"
         + "\"description\":\"Master bedroom outlets\",\"devices\":[\"F12\",\"F13\"]}  (a circuit of the home, with the breaker that feeds "
         + "it; \"devices\" puts devices on it. \"breaker\":\"1/3\" or [1,3] is a breaker with two poles, and several circuits "
-        + "may name the same space. modify_circuit changes it by its name, with \"rename\" for a new name; delete_circuit "
+        + "may name the same space. modify_circuit changes it by its name, with \"rename\" for a new name, and "
+        + "\"keepout\":[\"Family Room\"] or \"strategy\" for what route_circuit routes it with (false removes it); delete_circuit "
         + "removes it and leaves its devices without circuit; list_circuits lists them)\n"
         + "  {\"action\":\"import_directory\",\"panel\":\"F40\",\"entries\":[{\"breaker\":25,\"label\":\"up bath & hall & foyer\","
         + "\"amps\":15},{\"breaker\":\"2/4\",\"label\":\"Heat upstairs\",\"amps\":40}],\"assign\":true,\"dry_run\":true}  (enters "
-        + "the directory of a panel as it reads: a circuit for each line, named by its space, with the rooms its label names; "
+        + "the directory of a panel as it reads: a line changes the circuit that is in its space, its amps kept unless given, or adds "
+        + "one named by its space, with the rooms its label names - up and down for the floors, foyer for an entry - or the ones "
+        + "\"rooms\":[\"R18\"] gives in an entry; "
         + "\"assign\" puts on it the electrical devices of those rooms that have no circuit)\n"
         + "  {\"action\":\"add_panel\",\"wall\":\"W9\",\"offset\":60,\"label\":\"Main panel\",\"amps\":200,\"spaces\":40}  (an electrical panel, "
         + "a device of type panel that circuits name with \"panel\")\n"
@@ -2079,6 +2082,22 @@ final class AssistantDeviceCommands {
         circuit.remove("description");
       }
     }
+    // What route_circuit routes it with, kept with it
+    for (String key : new String [] {"keepout", "strategy"}) {
+      if (command.has(key)) {
+        Object value = command.getParameters().get(key);
+        if (value == null || Boolean.FALSE.equals(value) || value instanceof List && ((List<?>)value).isEmpty()) {
+          circuit.remove(key);
+        } else {
+          if (key.equals("keepout")) {
+            getKeepout(command, null, new ArrayList<Room>());
+          } else {
+            getStrategy(command);
+          }
+          circuit.put(key, value);
+        }
+      }
+    }
     final String newName = String.valueOf(circuit.get("name"));
     // The devices put on it, and the ones that follow its new name
     List<HomePieceOfFurniture> moved = new ArrayList<HomePieceOfFurniture>();
@@ -2156,7 +2175,9 @@ final class AssistantDeviceCommands {
         + (!"-".equals(describeProtection(circuit)) ? ", " + describeProtection(circuit) : "")
         + (panel != null ? ", breaker " + describeBreaker(circuit) + " of the panel " + describe(panel)
             : !"-".equals(describeBreaker(circuit)) ? ", breaker " + describeBreaker(circuit) + " (no panel)" : ", no panel")
-        + (circuit.get("description") != null ? ", " + circuit.get("description") : "");
+        + (circuit.get("description") != null ? ", " + circuit.get("description") : "")
+        + (circuit.get("keepout") != null ? ", routed out of " + AssistantShapeCommands.toJson(circuit.get("keepout")) : "")
+        + (circuit.get("strategy") != null ? ", strategy " + circuit.get("strategy") : "");
   }
 
   private String describeCircuits() {
@@ -2468,20 +2489,70 @@ final class AssistantDeviceCommands {
       {"gar", "garage"}, {"fam", "family"}, {"mbr", "master bedroom"}, {"mstr", "master"}, {"ldry", "laundry"}, {"lndry", "laundry"},
       {"util", "utility"}, {"bsmt", "basement"}, {"ofc", "office"}, {"clos", "closet"}};
 
+  /** The words that name the same room in a directory and in a plan. */
+  private static final String [][] ROOM_SYNONYMS = {{"foyer", "entry", "entryway", "entrance", "vestibule"},
+      {"hall", "hallway", "corridor"}, {"den", "study", "office"}, {"closet", "wardrobe"}};
+
+  /**
+   * Returns <code>true</code> if the name of a room in lower case has a word of a label: a number as a
+   * number of its own, an other word as a part of the name, the start of one of its words or a synonym.
+   */
+  private static boolean hasLabelWord(String name, String word) {
+    if (word.matches("\\d+")) {
+      return name.matches(".*(^|\\D)" + word + "($|\\D).*");
+    } else if (name.contains(word)) {
+      return true;
+    }
+    for (String token : name.split("[^a-z0-9]+")) {
+      if (token.length() >= 3 && word.startsWith(token)) {
+        return true;
+      }
+    }
+    for (String [] group : ROOM_SYNONYMS) {
+      if (Arrays.asList(group).contains(word)) {
+        for (String other : group) {
+          if (name.contains(other)) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  private static boolean hasLabelWords(String name, String words) {
+    for (String word : words.split("\\s+")) {
+      if (!hasLabelWord(name, word)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /**
    * Returns the rooms a label of a panel directory names, as "up bath &amp; hall &amp; foyer".
+   * @param remarks gets the words that name several rooms
    */
-  private List<Room> getLabelRooms(String label) {
+  private List<Room> getLabelRooms(String label, List<String> remarks) {
     List<Room> rooms = new ArrayList<Room>();
     String text = label.toLowerCase(Locale.ENGLISH);
-    // "up" and "down" at the start tell the level of what follows
+    // The rooms a label may name, and the highest level of the rooms of the house
+    List<Room> named = new ArrayList<Room>();
     double lowest = Double.MAX_VALUE;
     double highest = -Double.MAX_VALUE;
     for (Room room : this.home.getRooms()) {
-      double elevation = HomeDefects.getElevation(room.getLevel());
-      lowest = Math.min(lowest, elevation);
-      highest = Math.max(highest, elevation);
+      if (room.getName() == null || room.getName().trim().length() == 0 || room.getPointCount() < 3 || HomeCeilingGaps.isCeilingOnly(room)
+          || room.getName().toLowerCase(Locale.ENGLISH).contains("ceiling") && !text.contains("ceiling")) {
+        continue;
+      }
+      named.add(room);
+      if (!room.getName().toLowerCase(Locale.ENGLISH).matches(".*(attic|crawl|roof).*") && !HomeDefects.isOutdoorRoom(this.home, room)) {
+        double elevation = HomeDefects.getElevation(room.getLevel());
+        lowest = Math.min(lowest, elevation);
+        highest = Math.max(highest, elevation);
+      }
     }
+    // "up" and "down" at the start tell the level of what follows
     int floor = 0;
     for (String part : text.split("\\s*(&|,|/|;|\\+|\\band\\b)\\s*")) {
       String words = part.trim();
@@ -2499,20 +2570,32 @@ final class AssistantDeviceCommands {
       for (String [] abbreviation : ROOM_WORDS) {
         words = words.replaceAll("\\b" + abbreviation [0] + "\\b\\.?", abbreviation [1]);
       }
-      for (Room room : this.home.getRooms()) {
-        if (room.getName() == null || rooms.contains(room) || room.getPointCount() < 3 || HomeCeilingGaps.isCeilingOnly(room)) {
-          continue;
+      words = words.replaceAll("[^a-z0-9]+", " ").trim();
+      if (words.length() == 0) {
+        continue;
+      }
+      // The rooms whose name tells the floor, then the ones of that floor, then the ones of any floor
+      List<Room> found = new ArrayList<Room>();
+      for (int pass = floor != 0 ? 0 : 2; pass < 4 && found.isEmpty(); pass++) {
+        for (Room room : named) {
+          String name = room.getName().toLowerCase(Locale.ENGLISH);
+          double elevation = HomeDefects.getElevation(room.getLevel());
+          if (pass == 0 && !name.matches(floor > 0 ? ".*\\b(up|upper|upstairs|2nd|second)\\b.*" : ".*\\b(down|lower|downstairs|1st|first|main)\\b.*")
+              || pass == 1 && (highest < lowest + 1 || (floor > 0 ? elevation < highest - 1 : elevation > highest - 1))) {
+            continue;
+          }
+          // "bedroom 2" may be a room named "Room 2"
+          if (pass < 3 ? hasLabelWords(name, words)
+              : words.matches("bedroom \\d+") && name.matches(".*\\broom\\b.*") && hasLabelWord(name, words.substring(8))) {
+            found.add(room);
+          }
         }
-        double elevation = HomeDefects.getElevation(room.getLevel());
-        if (highest > lowest + 1 && (floor > 0 && elevation < lowest + 1 || floor < 0 && elevation > lowest + 1)) {
-          continue;
-        }
-        String name = room.getName().toLowerCase(Locale.ENGLISH);
-        boolean match = true;
-        for (String word : words.split("\\s+")) {
-          match &= name.contains(word);
-        }
-        if (match) {
+      }
+      if (found.size() > 1 && remarks != null) {
+        remarks.add("\"" + part.trim() + "\" names " + found.size() + " rooms");
+      }
+      for (Room room : found) {
+        if (!rooms.contains(room)) {
           rooms.add(room);
         }
       }
@@ -2583,9 +2666,35 @@ final class AssistantDeviceCommands {
       }
       String label = entry.get("label") != null ? entry.get("label").toString().trim()
           : entry.get("description") != null ? entry.get("description").toString().trim() : "";
-      String name = entry.get("name") != null && entry.get("name").toString().trim().length() > 0 ? entry.get("name").toString().trim()
+      String entryName = entry.get("name") != null && entry.get("name").toString().trim().length() > 0 ? entry.get("name").toString().trim()
           : numbers.size() == 2 ? numbers.get(0) + "/" + numbers.get(1) : String.valueOf(numbers.get(0));
+      String name = entryName;
       Map<String, Object> circuit = findCircuit(circuits, name);
+      if (circuit == null && !(entry.get("name") != null && entry.get("name").toString().trim().length() > 0)) {
+        // The circuit that is in that space of the panel already
+        List<Map<String, Object>> inSpace = new ArrayList<Map<String, Object>>();
+        List<String> inSpaceNames = new ArrayList<String>();
+        for (Map<String, Object> other : circuits) {
+          boolean samePanel = panel == null || other.get("panel") == null || panel.getId().equals(String.valueOf(other.get("panel")));
+          if (samePanel && other.get("breaker") instanceof List) {
+            for (Object space : (List<?>)other.get("breaker")) {
+              if (space instanceof Number && ((Number)space).intValue() == ((Integer)numbers.get(0)).intValue()) {
+                inSpace.add(other);
+                inSpaceNames.add("\"" + other.get("name") + "\"");
+                break;
+              }
+            }
+          }
+        }
+        if (inSpace.size() > 1) {
+          throw new IOException("the space " + numbers.get(0) + " holds the circuits " + join(inSpaceNames, " and ")
+              + ": give \"name\" in its entry to tell which one it changes, or a new name to add an other one");
+        } else if (inSpace.size() == 1) {
+          circuit = inSpace.get(0);
+          name = String.valueOf(circuit.get("name"));
+        }
+      }
+      boolean existing = circuit != null;
       if (circuit == null) {
         circuit = new LinkedHashMap<String, Object>();
         circuit.put("name", name);
@@ -2597,9 +2706,21 @@ final class AssistantDeviceCommands {
       if (panel != null) {
         circuit.put("panel", panel.getId());
       }
-      circuit.put("breaker", numbers);
+      // A line that names one space of a breaker with two poles leaves its two spaces
+      boolean inBreaker = existing && circuit.get("breaker") instanceof List && numbers.size() == 1;
+      if (inBreaker) {
+        inBreaker = false;
+        for (Object space : (List<?>)circuit.get("breaker")) {
+          inBreaker |= space instanceof Number && ((Number)space).intValue() == ((Integer)numbers.get(0)).intValue();
+        }
+      }
+      if (!inBreaker) {
+        circuit.put("breaker", numbers);
+      }
       int poles = entry.get("poles") instanceof Number ? ((Number)entry.get("poles")).intValue() : numbers.size();
-      circuit.put("poles", Integer.valueOf(poles == 2 ? 2 : 1));
+      if (!inBreaker || entry.get("poles") instanceof Number) {
+        circuit.put("poles", Integer.valueOf(poles == 2 ? 2 : 1));
+      }
       if (entry.get("amps") instanceof Number) {
         circuit.put("amps", Double.valueOf(((Number)entry.get("amps")).doubleValue()));
       } else if (circuit.get("amps") == null) {
@@ -2613,7 +2734,45 @@ final class AssistantDeviceCommands {
       if (label.length() > 0) {
         circuit.put("description", label);
       }
-      List<Room> rooms = label.toLowerCase(Locale.ENGLISH).matches("spare|space|blank|unused|") ? new ArrayList<Room>() : getLabelRooms(label);
+      List<String> roomRemarks = new ArrayList<String>();
+      List<Room> rooms = new ArrayList<Room>();
+      String roomsSource = "";
+      if (entry.get("rooms") != null) {
+        // The rooms of the circuit, given by their id or their name
+        for (Object token : entry.get("rooms") instanceof List ? (List<?>)entry.get("rooms") : Collections.singletonList(entry.get("rooms"))) {
+          HomeObject object = HomeItemIds.find(this.home, String.valueOf(token).trim());
+          int count = rooms.size();
+          if (object instanceof Room) {
+            rooms.add((Room)object);
+          } else {
+            for (Room room : this.home.getRooms()) {
+              if (room.getName() != null && room.getName().trim().equalsIgnoreCase(String.valueOf(token).trim()) && !rooms.contains(room)) {
+                rooms.add(room);
+              }
+            }
+          }
+          if (rooms.size() == count) {
+            throw new IOException("\"rooms\" of the entry of the space " + numbers.get(0) + ": no room has the id or the name \"" + token + "\"");
+          }
+        }
+        roomsSource = " (given with \"rooms\")";
+      } else if (!label.toLowerCase(Locale.ENGLISH).matches("spare|space|blank|unused|")) {
+        rooms = getLabelRooms(label, roomRemarks);
+        if (rooms.isEmpty() && existing) {
+          // The rooms of the devices that are on the circuit
+          for (Room room : this.home.getRooms()) {
+            if (room.getPointCount() >= 3 && !HomeCeilingGaps.isCeilingOnly(room)) {
+              for (HomePieceOfFurniture device : getDevices(room)) {
+                if (name.equalsIgnoreCase(device.getProperty(AssistantScheduleCommands.SYMBOL_CIRCUIT_PROPERTY))) {
+                  rooms.add(room);
+                  roomsSource = " (the rooms of the devices that are on it)";
+                  break;
+                }
+              }
+            }
+          }
+        }
+      }
       List<String> roomNames = new ArrayList<String>();
       int devices = 0;
       for (Room room : rooms) {
@@ -2629,9 +2788,11 @@ final class AssistantDeviceCommands {
           }
         }
       }
-      lines.add(describeBreaker(circuit) + " \"" + name + "\" " + format(getNumber(circuit, "amps", 15)) + " A"
-          + (label.length() > 0 ? " \"" + label + "\"" : "") + ": "
-          + (rooms.isEmpty() ? "no room matched" : join(roomNames, ", ") + (devices > 0 ? " (" + devices
+      lines.add((existing ? "changed: " : "added: ") + describeBreaker(circuit) + " \"" + name + "\" "
+          + format(getNumber(circuit, "amps", 15)) + " A" + (label.length() > 0 ? " \"" + label + "\"" : "") + ": "
+          + (rooms.isEmpty() ? "no room matched (\"rooms\":[\"R#\"] in the entry gives them)" : join(roomNames, ", ") + roomsSource
+              + (roomRemarks.isEmpty() ? "" : " - " + join(roomRemarks, ", ") + ": \"rooms\":[\"R#\"] in the entry chooses among them")
+              + (devices > 0 ? " (" + devices
               + (devices == 1 ? " electrical device" : " electrical devices") + " without circuit" + (assign ? ", put on it)" : ")") : "")));
     }
     if (dryRun) {
@@ -2654,8 +2815,8 @@ final class AssistantDeviceCommands {
     changeHomeProperty(CIRCUITS_PROPERTY, AssistantShapeCommands.toJson(circuits));
     tally [4]++;
     notes.add("Entered the directory" + (panel != null ? " of the panel " + describe(panel) : "") + ": " + added
-        + (added == 1 ? " circuit" : " circuits") + " added, " + changed + " changed. Each one is named by its space; the rooms "
-        + "its label names are matched by their name" + (assign ? "" : ", and \"assign\":true puts on each circuit the electrical "
+        + (added == 1 ? " circuit" : " circuits") + " added, " + changed + " changed. A line changes the circuit that is in its space, and adds one named "
+        + "by its space if it's free; the rooms its label names are matched by their name" + (assign ? "" : ", and \"assign\":true puts on each circuit the electrical "
             + "devices of its rooms that have none") + ":\n- " + join(lines, "\n- ")
         + "\nsystem_schedule with \"type\":\"directory\" prints it in two columns, to check it against the door of the panel");
   }
@@ -3375,6 +3536,8 @@ final class AssistantDeviceCommands {
     final java.awt.geom.Area             keepout;
     final List<Room>                     keptRooms;
     final boolean                        conditioned;
+    /** The height a run leaves the walls at to an end, under which the open air of a higher room isn't crossed, or NaN. */
+    double                               openHeight = Double.NaN;
 
     /**
      * @param keepout the area that the runs keep out of, or <code>null</code>
@@ -3399,6 +3562,13 @@ final class AssistantDeviceCommands {
     }
 
     public boolean isKeptOut(double x, double y) {
+      // The open air of a room with a ceiling higher than the run, as a vaulted room, isn't a way either
+      return inKeepout(x, y)
+          || !Double.isNaN(this.openHeight) && getRoomAt(this.level, x, y) != null
+              && getCeilingHeightAt(this.level, x, y, null) > this.openHeight + 1;
+    }
+
+    boolean inKeepout(double x, double y) {
       return this.keepout != null && this.keepout.contains(x, y);
     }
 
@@ -3407,7 +3577,7 @@ final class AssistantDeviceCommands {
      * 0 if it's in an other room, and -1 out of the rooms.
      */
     private int getSide(double x, double y) {
-      if (isKeptOut(x, y)) {
+      if (inKeepout(x, y)) {
         return 2;
       }
       int side = -1;
@@ -3653,8 +3823,8 @@ final class AssistantDeviceCommands {
     for (double [] corner : corners) {
       boolean keptOut = false;
       for (int i = 0; i <= 20 && !keptOut; i++) {
-        keptOut = plan.isKeptOut(from.point [0] + (corner [0] - from.point [0]) * i / 20, from.point [1] + (corner [1] - from.point [1]) * i / 20)
-            || plan.isKeptOut(corner [0] + (to.point [0] - corner [0]) * i / 20, corner [1] + (to.point [1] - corner [1]) * i / 20);
+        keptOut = plan.inKeepout(from.point [0] + (corner [0] - from.point [0]) * i / 20, from.point [1] + (corner [1] - from.point [1]) * i / 20)
+            || plan.inKeepout(corner [0] + (to.point [0] - corner [0]) * i / 20, corner [1] + (to.point [1] - corner [1]) * i / 20);
       }
       if (!keptOut && height > 0) {
         // Over the ceilings it passes, the one of a vaulted room of the level below too
@@ -4656,6 +4826,9 @@ final class AssistantDeviceCommands {
     }
     List<String> subNotes = new ArrayList<String>();
     int failed = 0;
+    int deletedBefore = tally [5];
+    List<String> routedCircuits = new ArrayList<String>();
+    List<String> keptCircuits = new ArrayList<String>();
     for (Map<String, Object> parameters : commands.values()) {
       try {
         addRun(new AssistantCommand("add_run", parameters), tally, subNotes);
@@ -4668,7 +4841,13 @@ final class AssistantDeviceCommands {
       try {
         Map<String, Object> parameters = new LinkedHashMap<String, Object>();
         parameters.put("circuit", circuit);
-        routeCircuit(new AssistantCommand("route_circuit", parameters), tally, subNotes);
+        String kept = routeCircuit(new AssistantCommand("route_circuit", parameters), tally, subNotes, true);
+        if (kept != null) {
+          keptCircuits.add("the circuit \"" + circuit + "\" keeps the runs it had, which still end where "
+              + describe(device) + " was: " + kept);
+        } else {
+          routedCircuits.add(circuit);
+        }
       } catch (IOException ex) {
         failed++;
         subNotes.add("To look at: the circuit \"" + circuit + "\" couldn't be routed again (" + ex.getMessage() + ")");
@@ -4681,9 +4860,14 @@ final class AssistantDeviceCommands {
         remarks.add(note.substring(index + "To look at: ".length()));
       }
     }
-    return "The runs that end at " + describe(device) + " were routed again with the options they had: " + oldRuns.size()
-        + (oldRuns.size() == 1 ? " run" : " runs") + (circuits.isEmpty() ? "" : " and the " + (circuits.size() == 1 ? "circuit " : "circuits ")
-            + join(circuits, ", ") + " with " + (circuits.size() == 1 ? "its keepout and its" : "their keepouts and their") + " strategy")
+    int circuitRuns = tally [5] - deletedBefore;
+    int runs = oldRuns.size() + circuitRuns;
+    return "The runs that end at " + describe(device) + " were routed again with the options they had: " + runs
+        + (runs == 1 ? " run" : " runs") + (routedCircuits.isEmpty() ? ""
+            : (oldRuns.isEmpty() ? " of " : ", " + circuitRuns + " of them of ") + routedCircuits.size()
+                + (routedCircuits.size() == 1 ? " circuit (" : " circuits (") + join(routedCircuits, ", ") + "), with the keepout and the "
+                + "strategy kept with " + (routedCircuits.size() == 1 ? "it" : "each of them") + " if it has some")
+        + (keptCircuits.isEmpty() ? "" : "; " + join(keptCircuits, "; "))
         + (asBuilt > 0 ? "; " + asBuilt + (asBuilt == 1 ? " run as built stays" : " runs as built stay") + " where " + (asBuilt == 1 ? "it was" : "they were") : "")
         + " (\"reroute\":false leaves them)" + (remarks.isEmpty() ? "" : ". To look at: " + join(remarks, "; "));
   }
@@ -4714,6 +4898,25 @@ final class AssistantDeviceCommands {
    * device to the closest one that isn't fed yet.
    */
   private void routeCircuit(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
+    routeCircuit(command, tally, notes, false);
+  }
+
+  private static int countShownProblems(List<String> problems) {
+    int count = 0;
+    for (String problem : problems) {
+      if (problem.startsWith("[run_in_room]") || problem.startsWith("[run_through_opening]")) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  /**
+   * @param keepIfWorse if <code>true</code>, a circuit whose new cables would show in a room or cross an opening
+   *          where the ones it has don't keeps the ones it has
+   * @return why the circuit kept its cables, or <code>null</code> if it was routed
+   */
+  private String routeCircuit(AssistantCommand command, int [] tally, List<String> notes, boolean keepIfWorse) throws IOException {
     String name = command.getString("circuit") != null ? command.getString("circuit").trim()
         : command.getString("name") != null ? command.getString("name").trim() : "";
     if (name.length() == 0) {
@@ -4762,11 +4965,6 @@ final class AssistantDeviceCommands {
         oldRuns.add(piece);
       }
     }
-    if (!oldRuns.isEmpty()) {
-      this.executor.beginTurnUpdate();
-      this.homeController.getPlanController().deleteItems(oldRuns);
-      tally [5] += oldRuns.size();
-    }
     HomePieceOfFurniture panel = circuit != null && circuit.get("panel") != null ? findPieceById(String.valueOf(circuit.get("panel"))) : null;
     String size = command.getString("size") != null ? command.getString("size").trim()
         : circuit != null && getNumber(circuit, "amps", 15) >= 30 ? "10/2 NM"
@@ -4780,7 +4978,9 @@ final class AssistantDeviceCommands {
     int count = 0;
     int straight = 0;
     int risers = 0;
+    int around = 0;
     List<String> problems = new ArrayList<String>();
+    List<HomePieceOfFurniture> newRuns = new ArrayList<HomePieceOfFurniture>();
     if (last == null) {
       last = left.remove(0);
     }
@@ -4843,9 +5043,33 @@ final class AssistantDeviceCommands {
         upperPoints.add(new double [] {upperAnchor [0], upperAnchor [1], upperAnchor [2] + rise});
         risers++;
       }
-      List<double []> points = strategy.equals("walls") ? routeRun(plan, from, to, height, 0) : null;
+      // A cable that goes up to an other level leaves the walls at the height of the ceiling: it doesn't
+      // cross the open air of a room that is higher, as a vaulted room
+      plan.openHeight = upper.getLevel() != level ? height : Double.NaN;
+      List<double []> points;
+      try {
+        points = strategy.equals("walls") ? routeRun(plan, from, to, height, 0) : null;
+      } finally {
+        plan.openHeight = Double.NaN;
+      }
+      RunRoute levelsRoute = null;
+      if (points == null && strategy.equals("walls") && upper.getLevel() != level) {
+        // In a wall that stands on the two levels, then along the walls of the upper one
+        levelsRoute = routeEnds(command, "electrical.power", true, true, level, getRunEnd(getAnchor(lower), lower),
+            upper.getLevel(), getRunEnd(upperAnchor, upper), 0, 1, 0, 1, plans);
+        if (levelsRoute != null && levelsRoute.alongWalls) {
+          points = levelsRoute.points;
+          upperPoints.clear();
+          around++;
+        } else {
+          levelsRoute = null;
+        }
+      }
       if (points == null) {
-        points = route(from.point, to.point, height, 0);
+        // Straight across, over the ceilings on its way, the one of a vaulted room too
+        double across = Math.max(height, Math.max(getClearHeight(level, from.point [0], from.point [1], to.point [0], from.point [1]),
+            getClearHeight(level, to.point [0], from.point [1], to.point [0], to.point [1])));
+        points = route(from.point, to.point, across, 0);
         if (strategy.equals("walls")) {
           straight++;
         }
@@ -4858,12 +5082,42 @@ final class AssistantDeviceCommands {
       HomePieceOfFurniture piece = createRun(level, points,
           AssistantDevices.isLight(type) || AssistantDevices.isSwitch(type) ? "electrical.lighting" : "electrical.power",
           size, null, name, "assumed", last, closest);
-      this.executor.getShapeCommands().add(piece);
-      tally [0]++;
+      newRuns.add(piece);
       count++;
       total += getRunLength(piece);
-      problems.addAll(getRunProblems(piece, getRunPoints(getRun(piece)), plan));
+      problems.addAll(levelsRoute != null
+          ? getRunProblems(piece, getRunPoints(getRun(piece)), plan, levelsRoute.upperPlan, levelsRoute.rise)
+          : getRunProblems(piece, getRunPoints(getRun(piece)), plan));
       last = closest;
+    }
+    if (keepIfWorse && !oldRuns.isEmpty() && countShownProblems(problems) > 0) {
+      // Routed again because a device moved: not for a way that shows where the one it has doesn't
+      List<String> oldProblems = new ArrayList<String>();
+      for (Selectable oldRun : oldRuns) {
+        HomePieceOfFurniture piece = (HomePieceOfFurniture)oldRun;
+        oldProblems.addAll(getRunProblems(piece, getRunPoints(getRun(piece)), getPlan(plans, command, piece.getLevel(), false)));
+      }
+      if (countShownProblems(problems) > countShownProblems(oldProblems)) {
+        List<String> shown = new ArrayList<String>();
+        for (String problem : problems) {
+          if (problem.startsWith("[run_in_room]") || problem.startsWith("[run_through_opening]")) {
+            shown.add(problem);
+          }
+        }
+        return "its new way would be worse (" + join(shown, "; ") + ")"
+            + (circuit != null && circuit.get("keepout") != null ? "" : "; it has no keepout kept with it: modify_circuit with \"name\":\""
+                + name + "\" and \"keepout\":[\"a room\"] gives it one")
+            + ", then route_circuit with \"circuit\":\"" + name + "\" routes it";
+      }
+    }
+    if (!oldRuns.isEmpty()) {
+      this.executor.beginTurnUpdate();
+      this.homeController.getPlanController().deleteItems(oldRuns);
+      tally [5] += oldRuns.size();
+    }
+    for (HomePieceOfFurniture piece : newRuns) {
+      this.executor.getShapeCommands().add(piece);
+      tally [0]++;
     }
     notes.add("Routed the circuit \"" + name + "\": " + count + (count == 1 ? " cable " : " cables ") + size + ", " + format(total / 100)
         + " m, " + (panel != null ? "from the panel " + describe(panel) + " " : "")
@@ -4873,10 +5127,13 @@ final class AssistantDeviceCommands {
             : "up in the walls and straight across over the ceiling")
         + (command.has("keepout") ? "; it keeps out of what \"keepout\" lists, which is kept with the circuit" : "")
         + (risers > 0 ? "; " + risers + (risers == 1 ? " cable goes" : " cables go") + " up through the floor to the level above" : "")
+        + (around > 0 ? "; " + around + " of them in a wall that stands on the two levels, then along the walls of the upper one, "
+            + "as the open air of a room with a higher ceiling isn't a way" : "")
         + (straight > 0 ? "; " + straight + (straight == 1 ? " cable goes" : " cables go") + " straight across, as the walls don't join its ends" : "")
         + (oldRuns.isEmpty() ? "" : "; its " + oldRuns.size() + " assumed runs were replaced")
         + ". They are assumed runs, where a cable may be, not where it is: add_run with \"points\" draws one that was seen"
         + (problems.isEmpty() ? "" : ". To look at: " + join(problems, "; ")));
+    return null;
   }
 
   /**
@@ -6096,7 +6353,22 @@ final class AssistantDeviceCommands {
           }
         }
       }
-      for (String problem : getRunProblems(piece, runPoints, plan)) {
+      // The level above that a run goes up to, where its upper part is in the walls of that level
+      RunPlan upperPlan = null;
+      double rise = 0;
+      for (int i = 0; i < 2; i++) {
+        HomePieceOfFurniture device = run.get(endKeys [i]) != null ? findPieceById(String.valueOf(run.get(endKeys [i]))) : null;
+        if (device != null && device.getLevel() != null && piece.getLevel() != null && device.getLevel() != piece.getLevel()
+            && HomeDefects.getElevation(device.getLevel()) > HomeDefects.getElevation(piece.getLevel()) + 1) {
+          upperPlan = plans.get(device.getLevel());
+          if (upperPlan == null) {
+            upperPlan = new RunPlan(device.getLevel(), null, null, false);
+            plans.put(device.getLevel(), upperPlan);
+          }
+          rise = HomeDefects.getElevation(device.getLevel()) - HomeDefects.getElevation(piece.getLevel());
+        }
+      }
+      for (String problem : getRunProblems(piece, runPoints, plan, upperPlan, rise)) {
         if (problem.startsWith("[run_diagonal]")) {
           infos.add(problem + ": add_run and route_circuit follow the walls unless \"strategy\":\"direct\"");
         } else {
