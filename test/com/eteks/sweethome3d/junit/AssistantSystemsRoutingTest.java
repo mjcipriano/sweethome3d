@@ -664,6 +664,34 @@ public class AssistantSystemsRoutingTest {
     assertTrue(summary, summary.contains("no preset \"Other\""));
     run("{\"action\":\"layer_preset\",\"delete\":\"Rough-in\"}");
     assertNull(this.home.getProperty(HomeSystems.LAYER_PRESETS_PROPERTY));
+    // A color and a line type for the runs of a layer, its trade giving them to the layers that have none
+    summary = run("{\"action\":\"set_layer_style\",\"system\":\"electrical\",\"color\":\"#8E44AD\",\"line\":\"dash-dot\"},"
+        + "{\"action\":\"set_layer_style\",\"system\":\"electrical.power\",\"line\":\"dotted\"}");
+    assertEquals(summary, Integer.valueOf(0x8E44AD), HomeSystems.getLayerColor(this.home, "electrical.power"));
+    assertEquals(summary, "dotted", HomeSystems.getLayerLineType(this.home, "electrical.power"));
+    assertEquals(summary, "dash_dot", HomeSystems.getLayerLineType(this.home, "electrical.lighting"));
+    assertNull(HomeSystems.getLayerColor(this.home, "plumbing.dwv"));
+    summary = run("{\"action\":\"list_layers\"}");
+    assertTrue(summary, summary.contains("color #8E44AD, dotted line"));
+    summary = run("{\"action\":\"set_layer_style\",\"system\":\"electrical\",\"line\":\"wavy\"}");
+    assertTrue(summary, summary.contains("\"line\" is one of [solid, dashed, dotted, dash_dot]"));
+    run("{\"action\":\"set_layer_style\",\"system\":\"electrical\",\"color\":false,\"line\":false},"
+        + "{\"action\":\"set_layer_style\",\"system\":\"electrical.power\",\"line\":false}");
+    assertNull(this.home.getProperty(HomeSystems.LAYER_STYLES_PROPERTY));
+    // What the window changes is undone
+    run("{\"action\":\"show_layer\",\"system\":\"electrical\"}");
+    com.eteks.sweethome3d.swing.FurnitureLayersView.SystemLayersTableModel undoModel =
+        new com.eteks.sweethome3d.swing.FurnitureLayersView.SystemLayersTableModel(this.home, this.homeController);
+    undoModel.setValueAt(Boolean.FALSE, 1, 1);
+    assertTrue(HomeSystems.isLayerHidden(this.home, outlet, false));
+    String before = this.home.getProperty(HomeSystems.HIDDEN_IN_3D_PROPERTY);
+    this.homeController.undo();
+    assertFalse(before + " -> " + this.home.getProperty(HomeSystems.HIDDEN_IN_3D_PROPERTY) + " " + this.homeController.getUndoHistory(5),
+        HomeSystems.isLayerHidden(this.home, outlet, false));
+    undoModel.setValueAt(Boolean.TRUE, 1, 4);
+    assertFalse(outlet.isMovable());
+    this.homeController.undo();
+    assertTrue(outlet.isMovable());
     // Every type of device has a 3D model for its picture in the palette
     for (HomeSystems.DeviceType type : HomeSystems.getDeviceTypes()) {
       HomePieceOfFurniture preview = HomeSystems.createPreviewPiece(type.name);

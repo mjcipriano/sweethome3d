@@ -40,7 +40,7 @@ public final class AssistantHelp {
           + "add_trim remove_trim add_window_treatment remove_window_treatment "
           + "import_furniture_library furnish_room suggest_layout"},
       {"Changing items", "move rotate resize set_elevation set_visible rename delete select set_plan_visibility describe_item "
-          + "reduce_detail restore_detail group align distribute mirror lock add_tags hide_layer layer_preset"},
+          + "reduce_detail restore_detail group align distribute mirror lock add_tags hide_layer layer_preset set_layer_style"},
       {"Colors, textures and materials", "set_color set_texture apply_style import_texture list_materials set_material"},
       {"Roofs", "add_roof add_dormer modify_dormer remove_dormer modify_roof set_gutters fit_walls_to_roof headroom auto_roof convert_roof adopt_roof"},
       {"Grading and terrain measures", "add_terrain_patch shift_terrain reseat_all modify_terrain_area terrain_areas add_pad flatten_area smooth_area add_berm grade_path extend_terrain "

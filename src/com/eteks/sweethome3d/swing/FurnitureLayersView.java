@@ -345,11 +345,20 @@ public final class FurnitureLayersView {
    * or left out in the plan and in the 3D view.
    */
   public static final class SystemLayersTableModel extends AbstractTableModel {
-    private final Home   home;
-    private List<String> layers;
-    private String       state;
+    private final Home           home;
+    private final HomeController controller;
+    private List<String>         layers;
+    private String               state;
 
     public SystemLayersTableModel(Home home) {
+      this(home, null);
+    }
+
+    /**
+     * @param controller the controller that makes the changes of this model undoable, or <code>null</code>
+     */
+    public SystemLayersTableModel(Home home, HomeController controller) {
+      this.controller = controller;
       this.home = home;
       this.layers = getSystemLayers(home);
       this.state = getState();
@@ -372,7 +381,8 @@ public final class FurnitureLayersView {
             .append(HomeSystems.isLayerLocked(this.home, layer) ? "L " : " ");
       }
       return state + "/" + this.home.getProperty(HomeSystems.HIDDEN_IN_PLAN_PROPERTY)
-          + "/" + this.home.getProperty(HomeSystems.HIDDEN_IN_3D_PROPERTY);
+          + "/" + this.home.getProperty(HomeSystems.HIDDEN_IN_3D_PROPERTY)
+          + "/" + this.home.getProperty(HomeSystems.LAYER_STYLES_PROPERTY);
     }
 
     boolean update() {
@@ -401,12 +411,12 @@ public final class FurnitureLayersView {
     }
 
     public int getColumnCount() {
-      return 5;
+      return 6;
     }
 
     @Override
     public String getColumnName(int column) {
-      return new String [] {"Plan", "3D", "Building systems", "Items", "Locked"} [column];
+      return new String [] {"Plan", "3D", "Building systems", "Items", "Locked", "Runs"} [column];
     }
 
     @Override
@@ -438,6 +448,12 @@ public final class FurnitureLayersView {
           return getSystemLayerName(layer);
         case 4 :
           return Boolean.valueOf(HomeSystems.isLayerLocked(this.home, layer));
+        case 5 :
+          Integer color = HomeSystems.getLayerColor(this.home, layer);
+          String lineType = HomeSystems.getLayerLineType(this.home, layer);
+          return color == null && lineType == null ? ""
+              : "<html>" + (color != null ? "<font color='" + String.format("#%06X", color.intValue()) + "'>&#9632;</font> " : "")
+                  + (lineType != null ? lineType.replace('_', ' ') : "") + "</html>";
         default :
           return String.valueOf(HomeSystems.getLayerPieces(this.home, layer).size());
       }
@@ -448,16 +464,21 @@ public final class FurnitureLayersView {
       if (column < 2) {
         String layer = this.layers.get(row);
         boolean plan = column == 0;
-        this.home.setProperty(plan ? HomeSystems.HIDDEN_IN_PLAN_PROPERTY : HomeSystems.HIDDEN_IN_3D_PROPERTY,
-            HomeSystems.getHiddenLayers(this.home, layer, plan, Boolean.TRUE.equals(value)));
-        this.home.setModified(true);
+        String property = plan ? HomeSystems.HIDDEN_IN_PLAN_PROPERTY : HomeSystems.HIDDEN_IN_3D_PROPERTY;
+        String hidden = HomeSystems.getHiddenLayers(this.home, layer, plan, Boolean.TRUE.equals(value));
+        if (this.controller != null) {
+          this.controller.setSystemsProperties(property, hidden);
+        } else {
+          HomeSystems.setProperties(this.home, null, property, hidden);
+        }
         update();
       } else if (column == 4) {
         // Locked, the devices and the runs of the layer aren't moved with the pointer
-        for (HomePieceOfFurniture piece : HomeSystems.getLayerPieces(this.home, this.layers.get(row))) {
-          piece.setMovable(!Boolean.TRUE.equals(value));
+        if (this.controller != null) {
+          this.controller.setSystemsLayerLocked(this.layers.get(row), Boolean.TRUE.equals(value));
+        } else {
+          HomeSystems.setLayerLocked(this.home, null, this.layers.get(row), Boolean.TRUE.equals(value));
         }
-        this.home.setModified(true);
         update();
       }
     }
@@ -608,7 +629,7 @@ public final class FurnitureLayersView {
         + "The layers of the building systems are shown or left out in the plan and in the 3D view separately.</html>");
     helpLabel.setBorder(BorderFactory.createEmptyBorder(0, 0, 8, 0));
     // The layers of the building systems, in their own group under the tags
-    final SystemLayersTableModel systemsModel = new SystemLayersTableModel(home);
+    final SystemLayersTableModel systemsModel = new SystemLayersTableModel(home, controller);
     final JTable systemsTable = new JTable(systemsModel);
     systemsTable.setName("systemLayers");
     systemsTable.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
@@ -655,7 +676,7 @@ public final class FurnitureLayersView {
           String name = javax.swing.JOptionPane.showInputDialog(dialog, "Name of the layer preset:", "Layer preset",
               javax.swing.JOptionPane.QUESTION_MESSAGE);
           if (name != null && name.trim().length() > 0) {
-            HomeSystems.saveLayerPreset(home, name);
+            controller.setSystemsLayerPreset(name, false);
           }
         }
       });
@@ -670,13 +691,60 @@ public final class FurnitureLayersView {
           Object name = javax.swing.JOptionPane.showInputDialog(dialog, "Layer preset to show:", "Layer preset",
               javax.swing.JOptionPane.QUESTION_MESSAGE, null, names.toArray(), names.get(0));
           if (name != null) {
-            HomeSystems.applyLayerPreset(home, name.toString());
+            controller.setSystemsLayerPreset(name.toString(), true);
             systemsModel.update();
           }
         }
       });
     buttonsPanel.add(savePresetButton);
     buttonsPanel.add(applyPresetButton);
+    // The color and the line type of the runs of a layer
+    final JButton styleButton = new JButton("Color and line of runs...");
+    styleButton.setToolTipText("Chooses the color and the line type the plan draws the runs of the chosen layer with");
+    styleButton.setEnabled(false);
+    systemsTable.getSelectionModel().addListSelectionListener(new ListSelectionListener() {
+        public void valueChanged(ListSelectionEvent ev) {
+          styleButton.setEnabled(systemsTable.getSelectedRowCount() == 1);
+        }
+      });
+    styleButton.addActionListener(new ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          if (systemsTable.getSelectedRow() < 0) {
+            return;
+          }
+          String layer = systemsModel.getLayer(systemsTable.getSelectedRow());
+          List<String> lines = new ArrayList<String>();
+          lines.add("usual line");
+          lines.addAll(HomeSystems.getLineTypes());
+          String lineType = HomeSystems.getLayerLineType(home, layer);
+          Object line = javax.swing.JOptionPane.showInputDialog(dialog, "Line of the runs of " + getSystemLayerName(layer).trim() + ":",
+              "Color and line of runs", javax.swing.JOptionPane.QUESTION_MESSAGE, null, lines.toArray(),
+              lineType != null ? lineType : lines.get(0));
+          if (line == null) {
+            return;
+          }
+          Integer layerColor = HomeSystems.getLayerColor(home, layer);
+          String [] colorChoices = {"Choose a color...", "Usual color", "Keep the color"};
+          int choice = javax.swing.JOptionPane.showOptionDialog(dialog, "Color of the runs of " + getSystemLayerName(layer).trim() + ":",
+              "Color and line of runs", javax.swing.JOptionPane.DEFAULT_OPTION, javax.swing.JOptionPane.QUESTION_MESSAGE, null,
+              colorChoices, colorChoices [2]);
+          Integer color = null;
+          if (choice == 0) {
+            java.awt.Color chosen = javax.swing.JColorChooser.showDialog(dialog, "Color of the runs",
+                layerColor != null ? new java.awt.Color(layerColor.intValue()) : java.awt.Color.BLUE);
+            if (chosen == null) {
+              return;
+            }
+            color = Integer.valueOf(chosen.getRGB() & 0xFFFFFF);
+          } else if (choice == 1) {
+            color = Integer.valueOf(-1);
+          }
+          controller.setSystemsProperties(HomeSystems.LAYER_STYLES_PROPERTY,
+              HomeSystems.getLayerStyles(home, layer, color, line.equals(lines.get(0)) ? "" : line.toString()));
+          systemsModel.update();
+        }
+      });
+    buttonsPanel.add(styleButton);
     JPanel tablesPanel = new JPanel(new BorderLayout(0, 6));
     tablesPanel.add(new JScrollPane(table), BorderLayout.CENTER);
     tablesPanel.add(systemsScrollPane, BorderLayout.SOUTH);

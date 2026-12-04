@@ -53,6 +53,11 @@ public final class HomeSystems {
   /** The property of a home that keeps its layer presets: what the plan and the 3D view show, under a name. */
   public static final String LAYER_PRESETS_PROPERTY = "systemsLayerPresets";
 
+  /** The property of a home that keeps the color and the line type its plan draws the runs of a layer with. */
+  public static final String LAYER_STYLES_PROPERTY = "systemsLayerStyles";
+
+  private static final List<String> LINE_TYPES = Arrays.asList("solid", "dashed", "dotted", "dash_dot");
+
   private static final List<String> PRESETS = Arrays.asList("architectural", "electrical", "plumbing", "hvac", "everything");
 
   private HomeSystems() {
@@ -280,6 +285,195 @@ public final class HomeSystems {
     return text.length() > 0 ? text.toString() : null;
   }
 
+  /**
+   * Gives a value to properties of a home as one change that Edit &gt; Undo takes back.
+   * @param undoSupport where the change is posted, or <code>null</code> for a change that isn't undone
+   * @param properties  names followed by their values
+   */
+  public static void setProperties(final Home home, javax.swing.undo.UndoableEditSupport undoSupport, final String ... properties) {
+    final String [] oldValues = new String [properties.length / 2];
+    boolean changed = false;
+    for (int i = 0; i < oldValues.length; i++) {
+      oldValues [i] = home.getProperty(properties [2 * i]);
+      String value = properties [2 * i + 1];
+      changed |= value == null ? oldValues [i] != null : !value.equals(oldValues [i]);
+      home.setProperty(properties [2 * i], value);
+    }
+    if (!changed) {
+      return;
+    }
+    home.setModified(true);
+    if (undoSupport != null) {
+      undoSupport.postEdit(new javax.swing.undo.AbstractUndoableEdit() {
+          @Override
+          public void undo() {
+            super.undo();
+            for (int i = 0; i < oldValues.length; i++) {
+              home.setProperty(properties [2 * i], oldValues [i]);
+            }
+          }
+
+          @Override
+          public void redo() {
+            super.redo();
+            for (int i = 0; i < oldValues.length; i++) {
+              home.setProperty(properties [2 * i], properties [2 * i + 1]);
+            }
+          }
+
+          @Override
+          public String getPresentationName() {
+            return "Layers of the building systems";
+          }
+        });
+    }
+  }
+
+  /**
+   * Locks or frees the devices and the runs of a layer as one change that Edit &gt; Undo takes back.
+   */
+  public static void setLayerLocked(Home home, javax.swing.undo.UndoableEditSupport undoSupport, String layer, final boolean locked) {
+    final List<HomePieceOfFurniture> changed = new ArrayList<HomePieceOfFurniture>();
+    for (HomePieceOfFurniture piece : getLayerPieces(home, layer)) {
+      if (piece.isMovable() == locked) {
+        piece.setMovable(!locked);
+        changed.add(piece);
+      }
+    }
+    if (!changed.isEmpty()) {
+      home.setModified(true);
+      if (undoSupport != null) {
+        undoSupport.postEdit(new javax.swing.undo.AbstractUndoableEdit() {
+            @Override
+            public void undo() {
+              super.undo();
+              for (HomePieceOfFurniture piece : changed) {
+                piece.setMovable(locked);
+              }
+            }
+
+            @Override
+            public void redo() {
+              super.redo();
+              for (HomePieceOfFurniture piece : changed) {
+                piece.setMovable(!locked);
+              }
+            }
+
+            @Override
+            public String getPresentationName() {
+              return "Layers of the building systems";
+            }
+          });
+      }
+    }
+  }
+
+  /**
+   * Returns the line types a layer may be drawn with.
+   */
+  public static List<String> getLineTypes() {
+    return LINE_TYPES;
+  }
+
+  /**
+   * Returns the line type a text names, or <code>null</code>.
+   */
+  public static String parseLineType(String text) {
+    if (text == null) {
+      return null;
+    }
+    String line = text.trim().toLowerCase(Locale.ENGLISH).replace('-', '_').replace(' ', '_');
+    line = line.equals("dash") || line.equals("dashes") ? "dashed" : line.equals("dot") || line.equals("dots") ? "dotted"
+        : line.equals("dashdot") || line.equals("dash_dotted") ? "dash_dot" : line.equals("continuous") || line.equals("plain") ? "solid" : line;
+    return LINE_TYPES.contains(line) ? line : null;
+  }
+
+  private static Object getLayerStyle(Home home, String layer, String key) {
+    String text = layer != null ? home.getProperty(LAYER_STYLES_PROPERTY) : null;
+    if (text == null) {
+      return null;
+    }
+    try {
+      Object styles = JSONParser.parse(text);
+      // The style of the layer, otherwise the one of its trade
+      for (String name = layer; name != null && styles instanceof Map;
+           name = name.indexOf('.') > 0 ? name.substring(0, name.lastIndexOf('.')) : null) {
+        Object style = ((Map<?, ?>)styles).get(name);
+        if (style instanceof Map && ((Map<?, ?>)style).get(key) != null) {
+          return ((Map<?, ?>)style).get(key);
+        }
+      }
+    } catch (RuntimeException ex) {
+      // No style to read
+    }
+    return null;
+  }
+
+  /**
+   * Returns the color (RGB) the plan and the elevations draw the runs of a layer with, the one
+   * of its trade if it has none of its own, or <code>null</code> for its usual color.
+   */
+  public static Integer getLayerColor(Home home, String layer) {
+    Object color = getLayerStyle(home, layer, "color");
+    Integer parsed = color != null ? AssistantCommandExecutor.parseColor(color.toString()) : null;
+    return parsed != null ? Integer.valueOf(parsed.intValue() & 0xFFFFFF) : null;
+  }
+
+  /**
+   * Returns the line type the runs of a layer are drawn with: one of {@link #getLineTypes()}, or
+   * <code>null</code> for its usual one.
+   */
+  public static String getLayerLineType(Home home, String layer) {
+    Object line = getLayerStyle(home, layer, "line");
+    return line != null ? parseLineType(line.toString()) : null;
+  }
+
+  /**
+   * Returns the value of the property of the styles once a layer has a color and a line type.
+   * @param color     an RGB color, <code>null</code> to leave the one it has, or a negative value for its usual color
+   * @param lineType  a line type, <code>null</code> to leave the one it has, or an empty text for its usual one
+   */
+  @SuppressWarnings("unchecked")
+  public static String getLayerStyles(Home home, String layer, Integer color, String lineType) {
+    Map<String, Object> styles = new java.util.LinkedHashMap<String, Object>();
+    String text = home.getProperty(LAYER_STYLES_PROPERTY);
+    if (text != null) {
+      try {
+        Object parsed = JSONParser.parse(text);
+        if (parsed instanceof Map) {
+          styles.putAll((Map<String, Object>)parsed);
+        }
+      } catch (RuntimeException ex) {
+        // Styles that can't be read are replaced
+      }
+    }
+    Map<String, Object> style = new java.util.LinkedHashMap<String, Object>();
+    if (styles.get(layer) instanceof Map) {
+      style.putAll((Map<String, Object>)styles.get(layer));
+    }
+    if (color != null) {
+      if (color.intValue() < 0) {
+        style.remove("color");
+      } else {
+        style.put("color", String.format("#%06X", color.intValue() & 0xFFFFFF));
+      }
+    }
+    if (lineType != null) {
+      if (lineType.length() == 0) {
+        style.remove("line");
+      } else {
+        style.put("line", lineType);
+      }
+    }
+    if (style.isEmpty()) {
+      styles.remove(layer);
+    } else {
+      styles.put(layer, style);
+    }
+    return styles.isEmpty() ? null : JSONParser.toJSON(styles);
+  }
+
   @SuppressWarnings("unchecked")
   private static Map<String, Object> readLayerPresets(Home home) {
     Map<String, Object> presets = new java.util.LinkedHashMap<String, Object>();
@@ -309,6 +503,13 @@ public final class HomeSystems {
    * the layers left out of each one, and the preset of the plan.
    */
   public static void saveLayerPreset(Home home, String name) {
+    saveLayerPreset(home, null, name);
+  }
+
+  /**
+   * @param undoSupport where the change is posted to be undone, or <code>null</code>
+   */
+  public static void saveLayerPreset(Home home, javax.swing.undo.UndoableEditSupport undoSupport, String name) {
     Map<String, Object> presets = readLayerPresets(home);
     Map<String, Object> preset = new java.util.LinkedHashMap<String, Object>();
     for (String property : new String [] {HIDDEN_IN_PLAN_PROPERTY, HIDDEN_IN_3D_PROPERTY, PRESET_PROPERTY}) {
@@ -317,8 +518,7 @@ public final class HomeSystems {
       }
     }
     presets.put(name.trim(), preset);
-    home.setProperty(LAYER_PRESETS_PROPERTY, JSONParser.toJSON(presets));
-    home.setModified(true);
+    setProperties(home, undoSupport, LAYER_PRESETS_PROPERTY, JSONParser.toJSON(presets));
   }
 
   /**
@@ -326,15 +526,23 @@ public final class HomeSystems {
    * <code>false</code> if it has no preset of that name.
    */
   public static boolean applyLayerPreset(Home home, String name) {
+    return applyLayerPreset(home, null, name);
+  }
+
+  /**
+   * @param undoSupport where the change is posted to be undone, or <code>null</code>
+   */
+  public static boolean applyLayerPreset(Home home, javax.swing.undo.UndoableEditSupport undoSupport, String name) {
     Object preset = name != null ? readLayerPresets(home).get(name.trim()) : null;
     if (!(preset instanceof Map)) {
       return false;
     }
-    for (String property : new String [] {HIDDEN_IN_PLAN_PROPERTY, HIDDEN_IN_3D_PROPERTY, PRESET_PROPERTY}) {
-      Object value = ((Map<?, ?>)preset).get(property);
-      home.setProperty(property, value != null ? value.toString() : null);
+    String [] properties = {HIDDEN_IN_PLAN_PROPERTY, null, HIDDEN_IN_3D_PROPERTY, null, PRESET_PROPERTY, null};
+    for (int i = 0; i < properties.length; i += 2) {
+      Object value = ((Map<?, ?>)preset).get(properties [i]);
+      properties [i + 1] = value != null ? value.toString() : null;
     }
-    home.setModified(true);
+    setProperties(home, undoSupport, properties);
     return true;
   }
 
@@ -342,12 +550,18 @@ public final class HomeSystems {
    * Removes a layer preset of a home, and returns <code>false</code> if it has none of that name.
    */
   public static boolean deleteLayerPreset(Home home, String name) {
+    return deleteLayerPreset(home, null, name);
+  }
+
+  /**
+   * @param undoSupport where the change is posted to be undone, or <code>null</code>
+   */
+  public static boolean deleteLayerPreset(Home home, javax.swing.undo.UndoableEditSupport undoSupport, String name) {
     Map<String, Object> presets = readLayerPresets(home);
     if (name == null || presets.remove(name.trim()) == null) {
       return false;
     }
-    home.setProperty(LAYER_PRESETS_PROPERTY, presets.isEmpty() ? null : JSONParser.toJSON(presets));
-    home.setModified(true);
+    setProperties(home, undoSupport, LAYER_PRESETS_PROPERTY, presets.isEmpty() ? null : JSONParser.toJSON(presets));
     return true;
   }
 

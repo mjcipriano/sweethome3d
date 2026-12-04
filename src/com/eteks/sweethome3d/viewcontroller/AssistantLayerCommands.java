@@ -77,13 +77,15 @@ class AssistantLayerCommands {
       // What the plan and the 3D view show of the building systems, kept under a name with the home
       this.executor.warnUnknownKeys(command, java.util.Arrays.asList("action", "save", "apply", "delete"));
       if (command.getString("save") != null && command.getString("save").trim().length() > 0) {
-        HomeSystems.saveLayerPreset(this.home, command.getString("save"));
+        this.executor.beginTurnUpdate();
+        HomeSystems.saveLayerPreset(this.home, this.homeController.getUndoableEditSupport(), command.getString("save"));
         notes.add("Saved the layer preset \"" + command.getString("save").trim() + "\": the layers of the building systems the plan "
             + "and the 3D view show now, and the preset of the plan. {\"action\":\"layer_preset\",\"apply\":\""
             + command.getString("save").trim() + "\"} shows them again");
         tally [4]++;
       } else if (command.getString("apply") != null) {
-        if (HomeSystems.applyLayerPreset(this.home, command.getString("apply"))) {
+        this.executor.beginTurnUpdate();
+        if (HomeSystems.applyLayerPreset(this.home, this.homeController.getUndoableEditSupport(), command.getString("apply"))) {
           notes.add("Applied the layer preset \"" + command.getString("apply").trim() + "\". " + describeSystemLayers(this.home));
           tally [4]++;
         } else {
@@ -91,7 +93,8 @@ class AssistantLayerCommands {
               + HomeSystems.getLayerPresetNames(this.home) + ")");
         }
       } else if (command.getString("delete") != null) {
-        notes.add(HomeSystems.deleteLayerPreset(this.home, command.getString("delete"))
+        this.executor.beginTurnUpdate();
+        notes.add(HomeSystems.deleteLayerPreset(this.home, this.homeController.getUndoableEditSupport(), command.getString("delete"))
             ? "Deleted the layer preset \"" + command.getString("delete").trim() + "\""
             : "Ignored layer_preset: no preset \"" + command.getString("delete") + "\" (presets: "
                 + HomeSystems.getLayerPresetNames(this.home) + ")");
@@ -99,6 +102,8 @@ class AssistantLayerCommands {
         notes.add("Layer presets: " + HomeSystems.getLayerPresetNames(this.home) + " (\"save\":\"<name>\" keeps what the plan "
             + "and the 3D view show now, \"apply\" shows it again, \"delete\" removes it)");
       }
+    } else if ("set_layer_style".equals(action) || "layer_style".equals(action)) {
+      setLayerStyle(command, tally, notes);
     } else if ("list_layers".equals(action) || "list_tags".equals(action)) {
       notes.add(describeLayers(this.home));
     } else {
@@ -220,6 +225,46 @@ class AssistantLayerCommands {
         + describeViews(layer) + ". " + describeSystemLayers(this.home));
   }
 
+  /**
+   * Gives the runs of a layer of the building systems a color and a line type, in the plan and in the
+   * elevations of walls.
+   */
+  private void setLayerStyle(AssistantCommand command, int [] tally, List<String> notes) {
+    this.executor.warnUnknownKeys(command, java.util.Arrays.asList("action", "system", "color", "line"));
+    String layer = HomeSystems.parseLayer(command.getString("system"));
+    if (layer == null) {
+      notes.add("Ignored set_layer_style: \"system\" is one of " + HomeSystems.getLayers());
+      return;
+    }
+    Object colorValue = command.getParameters().get("color");
+    Object lineValue = command.getParameters().get("line");
+    boolean noColor = command.has("color") && (colorValue == null || Boolean.FALSE.equals(colorValue));
+    boolean noLine = command.has("line") && (lineValue == null || Boolean.FALSE.equals(lineValue));
+    Integer color = !command.has("color") || noColor ? null : AssistantCommandExecutor.parseColor(String.valueOf(colorValue));
+    String line = !command.has("line") || noLine ? null : HomeSystems.parseLineType(String.valueOf(lineValue));
+    if (command.has("color") && !noColor && color == null) {
+      notes.add("Ignored set_layer_style: \"color\" is a color as \"#8E44AD\", or false for the usual color of the layer");
+      return;
+    } else if (command.has("line") && !noLine && line == null) {
+      notes.add("Ignored set_layer_style: \"line\" is one of " + HomeSystems.getLineTypes() + ", or false for the usual line of the layer");
+      return;
+    } else if (!command.has("color") && !command.has("line")) {
+      notes.add("Ignored set_layer_style: give \"color\" and / or \"line\" (" + HomeSystems.getLineTypes() + ")");
+      return;
+    }
+    this.executor.beginTurnUpdate();
+    HomeSystems.setProperties(this.home, this.homeController.getUndoableEditSupport(), HomeSystems.LAYER_STYLES_PROPERTY,
+        HomeSystems.getLayerStyles(this.home, layer, noColor ? Integer.valueOf(-1) : color, noLine ? "" : line));
+    tally [4]++;
+    Integer layerColor = HomeSystems.getLayerColor(this.home, layer);
+    String layerLine = HomeSystems.getLayerLineType(this.home, layer);
+    notes.add("The runs of the layer " + layer + " are drawn "
+        + (layerColor != null ? "in " + String.format("#%06X", layerColor.intValue()) : "in their usual color") + ", "
+        + (layerLine != null ? "with a " + layerLine.replace('_', ' ') + " line" : "with their usual line")
+        + ", in the plan and in the elevations of walls. The symbols of the devices keep the color of their trade"
+        + (layer.equals("plumbing.supply") || layer.equals("plumbing") ? ", and hot supply lines stay red" : ""));
+  }
+
   private String describeViews(String layer) {
     boolean plan = !HomeSystems.isLayerHidden(this.home, layer, true);
     boolean view3D = !HomeSystems.isLayerHidden(this.home, layer, false);
@@ -271,7 +316,12 @@ class AssistantLayerCommands {
         boolean plan = !HomeSystems.isLayerHidden(home, layer, true);
         boolean view3D = !HomeSystems.isLayerHidden(home, layer, false);
         text.append(text.length() == 0 ? "Layers of the building systems: " : ", ").append(layer).append(" (").append(count)
-            .append(plan && view3D ? "" : plan ? ", plan only" : view3D ? ", 3D only" : ", hidden").append(')');
+            .append(plan && view3D ? "" : plan ? ", plan only" : view3D ? ", 3D only" : ", hidden")
+            .append(HomeSystems.isLayerLocked(home, layer) ? ", locked" : "")
+            .append(HomeSystems.getLayerColor(home, layer) != null
+                ? String.format(", color #%06X", HomeSystems.getLayerColor(home, layer).intValue()) : "")
+            .append(HomeSystems.getLayerLineType(home, layer) != null ? ", " + HomeSystems.getLayerLineType(home, layer) + " line" : "")
+            .append(')');
       }
     }
     return text.toString();

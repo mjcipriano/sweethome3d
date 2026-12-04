@@ -1132,6 +1132,7 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     home.addPropertyChangeListener(HomeSystems.PRESET_PROPERTY, systemsListener);
     home.addPropertyChangeListener(HomeSystems.LEGEND_PROPERTY, systemsListener);
     home.addPropertyChangeListener(HomeSystems.HIDDEN_IN_PLAN_PROPERTY, systemsListener);
+    home.addPropertyChangeListener(HomeSystems.LAYER_STYLES_PROPERTY, systemsListener);
     home.addPropertyChangeListener(Home.Property.BACKGROUND_IMAGE,
       new PropertyChangeListener() {
         public void propertyChange(PropertyChangeEvent ev) {
@@ -3217,7 +3218,7 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     }
 
     if (paintMode == PaintMode.PAINT) {
-      List<Selectable> selectedItems = this.home.getSelectedItems();
+      List<Selectable> selectedItems = getSelectedItemsShownInPlan();
 
       Color selectionColor = getSelectionColor();
       Color furnitureOutlineColor = getFurnitureOutlineColor();
@@ -3309,13 +3310,32 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
   }
 
   /**
+   * Returns the selected items without the devices and the runs of the layers of the building
+   * systems that the plan leaves out: they are drawn in the 3D view only, and get no selection mark here.
+   */
+  private List<Selectable> getSelectedItemsShownInPlan() {
+    List<Selectable> selectedItems = this.home.getSelectedItems();
+    if (this.home.getProperty(HomeSystems.HIDDEN_IN_PLAN_PROPERTY) != null) {
+      List<Selectable> shownItems = new ArrayList<Selectable>(selectedItems.size());
+      for (Selectable item : selectedItems) {
+        if (!(item instanceof HomePieceOfFurniture)
+            || !HomeSystems.isLayerHidden(this.home, (HomePieceOfFurniture)item, true)) {
+          shownItems.add(item);
+        }
+      }
+      return shownItems;
+    }
+    return selectedItems;
+  }
+
+  /**
    * Paints home items at the given scale, and with background and foreground colors.
    * Outline around selected items will be painted only under <code>PAINT</code> mode.
    */
   protected void paintHomeItems(Graphics g, Level level, float planScale,
                                 Color backgroundColor, Color foregroundColor, PaintMode paintMode) throws InterruptedIOException {
     Graphics2D g2D = (Graphics2D)g;
-    List<Selectable> selectedItems = this.home.getSelectedItems();
+    List<Selectable> selectedItems = getSelectedItemsShownInPlan();
     if (this.sortedLevelFurniture == null) {
       // Sort home furniture in elevation order
       this.sortedLevelFurniture = new ArrayList<HomePieceOfFurniture>();

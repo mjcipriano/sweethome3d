@@ -52,6 +52,9 @@ change the *Visible* box of the pieces. The **Locked** box of a row keeps its
 devices and its runs from being moved with the pointer. **Save layer
 preset...** keeps under a name what the two views show now, and **Apply
 layer preset...** shows it again; the presets are saved with the home.
+**Color and line of runs...** chooses the color and the line type the plan
+draws the cables, the pipes or the ducts of the chosen row with. Each of
+these changes is one step of **Edit > Undo**.
 
 Roofs and the ground built by the house modeling commands are tagged `roof`
 and `terrain`: untick these rows to look into the house or to hide the garden.

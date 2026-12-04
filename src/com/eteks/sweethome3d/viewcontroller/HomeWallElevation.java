@@ -219,6 +219,9 @@ final class HomeWallElevation {
         float runElevation = (piece.getLevel() != null ? piece.getLevel().getElevation() : 0) - levelElevation;
         String layer = HomeSystems.getLayer(piece);
         int color = getColor(layer, "hot".equals(run.get("temperature")));
+        if (HomeSystems.getLayerColor(this.home, layer) != null && !"hot".equals(run.get("temperature"))) {
+          color = 0xFF000000 | HomeSystems.getLayerColor(this.home, layer).intValue();
+        }
         double [] previous = null;
         boolean inWall = false;
         boolean crosses = false;

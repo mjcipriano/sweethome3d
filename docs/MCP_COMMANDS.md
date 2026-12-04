@@ -2759,7 +2759,13 @@ pieces staying visible:
   `{"action":"layer_preset","save":"Rough-in"}`, then `"apply":"Rough-in"`
   and `"delete":"Rough-in"`. Without a key it lists the presets. A preset
   keeps the layers left out of the plan and of the 3D view and the preset of
-  the plan; it isn't undone by Edit > Undo.
+  the plan.
+- `set_layer_style`, as `{"action":"set_layer_style","system":"plumbing.dwv","color":"#8E44AD","line":"dashed"}`,
+  gives the runs of a layer, or of a trade, a color and a line type (`solid`,
+  `dashed`, `dotted`, `dash_dot`) in the plan and in the elevations of walls.
+  A layer without its own takes the ones of its trade, and `false` gives the
+  usual one again. The symbols of the devices keep the color of their trade,
+  and hot supply lines stay red.
 
 **What is kept about a device.** `circuit`, `status` (`as_built`, `proposed`
 or `assumed`), `source` (a photo, a measure, a report), `load` in VA, `gfci`
@@ -3031,8 +3037,8 @@ one.
 `"wall":"W12"` draws one side of a wall with its devices at their height, the
 runs in it and its studs ([MCP server](MCP_SERVER.md#elevations)).
 
-**Not there yet.** A color and a line type chosen for each layer of the
-systems: the plan draws each trade in its own fixed color.
+**Not there yet.** A color chosen for the symbols of the devices of a layer:
+they keep the color of their trade.
 
 ### Framing estimate
 
