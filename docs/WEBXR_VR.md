@@ -94,7 +94,8 @@ go back to the start. Enter uses what is at the center of the view - opens or
 closes a door, flips a switch, lights a light, puts a piece in its next state
 (Shift+Enter: the previous one) - in the home itself: a message names it when
 you look at it, Sweet Home 3D changes the home in one undo step and the page
-loads it again where you stand. Only the page of the computer that runs Sweet
+shows that piece as it is now, in a fraction of a second, without loading the
+home again (a door opens at once, without turning). Only the page of the computer that runs Sweet
 Home 3D may; the controllers of a headset don't do it yet. N writes a review note on what the mouse points at, for
 Claude to act on (`docs/REVIEW_NOTES.md`), and T lists the notes.
 

@@ -468,6 +468,20 @@ export function findDoor(world, player, reach = 2.2) {
 }
 
 /**
+ * Puts the box of a piece of furniture where its entry of the plan now tells it is.
+ */
+export function updatePiece(world, piece) {
+  const level = world.levels[piece.level];
+  for (const solid of world.solids) {
+    if (solid.kind === 'furniture' && solid.key === piece.key && level) {
+      Object.assign(solid, {cx: piece.x, cz: piece.z, hx: piece.width / 2, hz: piece.depth / 2,
+          cos: Math.cos(piece.angle), sin: Math.sin(piece.angle),
+          y0: level.elevation + piece.elevation, y1: level.elevation + piece.elevation + piece.height});
+    }
+  }
+}
+
+/**
  * Opens or closes a door. A door isn't closed on someone standing in it.
  */
 export function toggleDoor(world, panel, player) {

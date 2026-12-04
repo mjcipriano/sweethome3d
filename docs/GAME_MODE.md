@@ -53,9 +53,13 @@ and **B** closes them again. The other things the home lets a visitor change
 in the home itself: a switch and its lights, a light, a piece with states, a
 window with leaves on hinges. A line under the cross tells which: "E - open
 the door (in this page only)" or "E - TV down (changes the home)". Sweet
-Home 3D makes the change in one undo step, exports the home again, and the
-page loads again where the player stood, which takes the time the home took
-to load.
+Home 3D makes the change in one undo step and writes the model of that piece
+alone; the page shows it in place of the one it had, and moves the box that
+stops the player. Nothing is loaded again: on a small test home a light
+changed in 0.1 second and a table that its state moves in 0.1 to 0.3 second
+(headless Chrome; not measured on a large home, where the time is the one of
+one piece, not of the home). A page opened later asks which pieces changed
+since the home was exported, and shows them as they are.
 
 Only the page open on the computer that runs Sweet Home 3D changes the home;
 from another device the line says so and nothing changes. The lights of the

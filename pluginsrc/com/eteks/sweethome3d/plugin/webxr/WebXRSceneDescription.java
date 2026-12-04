@@ -53,6 +53,22 @@ public class WebXRSceneDescription {
     return com.eteks.sweethome3d.viewcontroller.HomeReviewNotes.getKey(item);
   }
 
+  /**
+   * Returns where a piece is, as its entry in the description tells it: in meters, with its key.
+   */
+  public static java.util.Map<String, Object> getPlace(HomePieceOfFurniture piece) {
+    java.util.Map<String, Object> place = new java.util.LinkedHashMap<String, Object>();
+    place.put("key", getKey(piece));
+    place.put("x", Double.valueOf(piece.getX() / 100.));
+    place.put("z", Double.valueOf(piece.getY() / 100.));
+    place.put("width", Double.valueOf(piece.getWidth() / 100.));
+    place.put("depth", Double.valueOf(piece.getDepth() / 100.));
+    place.put("angle", Double.valueOf(piece.getAngle()));
+    place.put("elevation", Double.valueOf(piece.getElevation() / 100.));
+    place.put("height", Double.valueOf(piece.getHeight() / 100.));
+    return place;
+  }
+
   private static String getUse(java.util.Map<String, String> useLabels, HomePieceOfFurniture piece) {
     String label = useLabels != null ? useLabels.get(getKey(piece)) : null;
     return label != null ? ",\"use\":" + quote(label) : "";

@@ -432,10 +432,23 @@ public class WebXRPreviewPlugin extends Plugin {
 
   /**
    * Returns what changes <code>home</code> when the visitor of a page uses a piece: the piece takes its
-   * next state in the home, in one undo step, then the home is exported again for the page to show it.
+   * next state in the home, in one undo step, then the model of that piece alone is written for the page
+   * to show it in place of the one it had.
    */
   private WebXRPreviewServer.UseHandler createUseHandler(final Home home, final File exportDir) {
+    final int [] useCount = new int [1];
+    // The last answer about each piece that changed since the export
+    final Map<String, String> changes = new java.util.LinkedHashMap<String, String>();
     return new WebXRPreviewServer.UseHandler() {
+        public synchronized String getChanges() {
+          StringBuilder json = new StringBuilder("[");
+          for (String change : changes.values()) {
+            json.append(json.length() > 1 ? "," : "").append(change);
+          }
+          return json.append(']').toString();
+        }
+
+
         public synchronized String use(String json) {
           Object request = com.eteks.sweethome3d.viewcontroller.JSONParser.parse(json);
           if (!(request instanceof Map) || !(((Map<?, ?>)request).get("key") instanceof String)) {
@@ -444,6 +457,9 @@ public class WebXRPreviewPlugin extends Plugin {
           final String key = (String)((Map<?, ?>)request).get("key");
           final boolean backwards = Boolean.TRUE.equals(((Map<?, ?>)request).get("back"));
           final String [] done = new String [1];
+          final Map<String, Object> answer = new java.util.LinkedHashMap<String, Object>();
+          // The piece, and the pieces of a group that changes as a whole
+          final List<String> keys = new ArrayList<String>();
           runInEDT(new Runnable() {
               public void run() {
                 HomeVisitActions actions = getVisitActions(home);
@@ -454,6 +470,19 @@ public class WebXRPreviewPlugin extends Plugin {
                     HomeVisitActions.Target target = actions.getTarget(piece);
                     if (target != null) {
                       done [0] = actions.use(target, backwards);
+                      target = actions.getTarget(piece);
+                      answer.put("key", key);
+                      answer.put("next", target != null ? target.getLabel(false) : null);
+                      List<HomePieceOfFurniture> changed = new ArrayList<HomePieceOfFurniture>();
+                      collectPieces(java.util.Collections.singletonList(piece), changed);
+                      List<Object> entries = new ArrayList<Object>();
+                      for (HomePieceOfFurniture changedPiece : changed) {
+                        if (!(changedPiece instanceof com.eteks.sweethome3d.model.HomeFurnitureGroup)) {
+                          keys.add(WebXRSceneDescription.getKey(changedPiece));
+                          entries.add(WebXRSceneDescription.getPlace(changedPiece));
+                        }
+                      }
+                      answer.put("entries", entries);
                     }
                     return;
                   }
@@ -463,19 +492,58 @@ public class WebXRPreviewPlugin extends Plugin {
           if (done [0] == null) {
             throw new IllegalArgumentException("Nothing to change");
           }
-          // The home as it is now, for the page that loads it again
+          // The piece alone as it is now, for the page to show in place of the one it had
           try {
-            Home exportedHome = exportHome(exportDir, home);
-            writeViewer(exportDir, exportedHome, getUseLabels(home), HomeVisitActions.getReach(home));
+            Home clonedHome = cloneHomeInEDT(home);
+            showAllLevels(clonedHome);
+            List<HomePieceOfFurniture> clonedPieces = new ArrayList<HomePieceOfFurniture>();
+            collectPieces(clonedHome.getFurniture(), clonedPieces);
+            List<HomePieceOfFurniture> exportedPieces = new ArrayList<HomePieceOfFurniture>();
+            for (HomePieceOfFurniture piece : clonedPieces) {
+              if (keys.contains(WebXRSceneDescription.getKey(piece))) {
+                exportedPieces.add(piece);
+              }
+            }
+            String model = "use-" + ++useCount [0];
+            exportPieces(new File(exportDir, model + ".obj"), clonedHome, exportedPieces);
+            answer.put("model", model);
           } catch (Exception ex) {
-            throw new IllegalArgumentException("The home changed but couldn't be exported again: " + ex.getMessage());
+            throw new IllegalArgumentException("The home changed but the piece couldn't be exported: " + ex.getMessage());
           }
-          Map<String, Object> answer = new java.util.LinkedHashMap<String, Object>();
           answer.put("done", done [0]);
-          answer.put("reload", Boolean.TRUE);
-          return com.eteks.sweethome3d.viewcontroller.JSONParser.toJSON(answer);
+          String change = com.eteks.sweethome3d.viewcontroller.JSONParser.toJSON(answer);
+          changes.remove(key);
+          changes.put(key, change);
+          return change;
         }
       };
+  }
+
+  /**
+   * Writes some pieces of <code>home</code> in an OBJ file, their shapes named as in the model of the whole home.
+   */
+  static void exportPieces(File objFile, Home home, List<HomePieceOfFurniture> pieces) throws RecorderException {
+    Object3DFactory factory = new Object3DBranchFactory();
+    OBJWriter writer = null;
+    try {
+      writer = new OBJWriter(objFile.getAbsolutePath(), "Piece changed during a visit", -1);
+      for (HomePieceOfFurniture piece : pieces) {
+        Node node = (Node)factory.createObject3D(home, piece, true);
+        if (node != null) {
+          writer.writeNode(node, "piece_" + WebXRSceneDescription.getKey(piece));
+        }
+      }
+    } catch (IOException ex) {
+      throw new RecorderException("Couldn't export to OBJ in " + objFile, ex);
+    } finally {
+      if (writer != null) {
+        try {
+          writer.close();
+        } catch (IOException ex) {
+          throw new RecorderException("Couldn't export to OBJ in " + objFile, ex);
+        }
+      }
+    }
   }
 
   /**

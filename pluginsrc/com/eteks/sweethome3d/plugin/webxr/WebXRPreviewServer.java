@@ -235,8 +235,8 @@ public class WebXRPreviewServer {
         }
         return;
       }
-      if (NOTES_PATH.equals(path) && notesStore != null) {
-        byte [] notes = notesStore.getNotes().getBytes("UTF-8");
+      if (NOTES_PATH.equals(path) && notesStore != null || USE_PATH.equals(path) && useHandler != null) {
+        byte [] notes = (NOTES_PATH.equals(path) ? notesStore.getNotes() : useHandler.getChanges()).getBytes("UTF-8");
         exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
         exchange.getResponseHeaders().set("Cache-Control", "no-store");
         boolean head = "HEAD".equalsIgnoreCase(exchange.getRequestMethod());
@@ -346,6 +346,12 @@ public class WebXRPreviewServer {
      * @throws IllegalArgumentException if nothing can be changed
      */
     String use(String json);
+
+    /**
+     * Returns as a JSON array the answers that tell how the pieces changed since the home was exported,
+     * for a page that loads it now.
+     */
+    String getChanges();
   }
 
   private volatile UseHandler useHandler;

@@ -1,10 +1,9 @@
 // What the visitor of a page may change in the home: the door, the switch, the light or the piece with
 // states under the center of the view, which the description of the plan marks with a "use" - what the
-// key does on it. Sweet Home 3D makes the change and exports the home again; the page then loads again
-// where the visitor stands. No three.js here: tested with Node (test/webxr/use.test.mjs).
+// key does on it. Sweet Home 3D makes the change and writes the model of that piece alone, which the
+// page shows in place of the one it had: nothing is loaded again. No three.js here: tested with Node (test/webxr/use.test.mjs).
 
 export const DEFAULT_REACH = 2.5;
-const POSE_KEY = 'sweetHome3DVisitPose';
 
 // The distance at which a ray enters the box of a piece or of an opening, or -1
 function boxDistance(entry, base, top, eye, direction, margin = 0.03) {
@@ -110,7 +109,7 @@ export function findUse(scene, eye, direction, reach = scene && scene.useReach |
 
 /**
  * Asks Sweet Home 3D to put a piece in its next state, or in the previous one. Returns its answer
- * ({done, reload}) or null if the home can't be changed from this page: only the page of the computer
+ * ({done, next, key, entries, model}) or null if the home can't be changed from this page: only the page of the computer
  * that runs Sweet Home 3D may.
  */
 export async function postUse(key, back = false, fetchFunction = fetch) {
@@ -125,25 +124,102 @@ export async function postUse(key, back = false, fetchFunction = fetch) {
 }
 
 /**
- * Keeps where the visitor stands while the page loads the changed home again.
+ * Returns the answers that tell how the pieces changed since the home was exported, for a page that
+ * loads it now: an empty array if none did or if the program doesn't tell.
  */
-export function savePose(pose, storage = globalThis.sessionStorage) {
+export async function getChanges(fetchFunction = fetch) {
   try {
-    storage.setItem(POSE_KEY, JSON.stringify(pose));
+    const response = await fetchFunction('use', {cache: 'no-store'});
+    const changes = response.ok ? await response.json() : [];
+    return Array.isArray(changes) ? changes : [];
   } catch (ex) {
-    // The visit starts again from its first place
+    return [];
   }
 }
 
 /**
- * Returns the place kept by savePose, once, or null.
+ * Returns the key of the item of the home that a shape of the model belongs to, or null.
  */
-export function takePose(storage = globalThis.sessionStorage) {
-  try {
-    const pose = storage.getItem(POSE_KEY);
-    storage.removeItem(POSE_KEY);
-    return pose ? JSON.parse(pose) : null;
-  } catch (ex) {
-    return null;
+export function keyOf(name) {
+  const match = /^(?:piece|wall)_([A-Za-z0-9]+)(?:_|$)/.exec(name || '');
+  return match ? match[1] : null;
+}
+
+/**
+ * Brings the description of the plan up to date with the answer of the program: where the changed
+ * pieces are now, and what the key does next on the piece that was used. Returns the changed entries.
+ */
+export function applyAnswer(scene, answer) {
+  const changed = [];
+  for (const place of answer.entries || []) {
+    for (const entry of scene.furniture || []) {
+      if (entry.key === place.key) {
+        Object.assign(entry, {x: place.x, z: place.z, width: place.width, depth: place.depth, angle: place.angle,
+            elevation: place.elevation, height: place.height});
+        changed.push(entry);
+      }
+    }
+    for (const entry of scene.openings || []) {
+      if (entry.key === place.key) {
+        Object.assign(entry, {x: place.x, z: place.z, width: place.width, depth: place.depth, angle: place.angle,
+            sill: place.elevation, height: place.height});
+        changed.push(entry);
+      }
+    }
+  }
+  for (const entry of [...(scene.furniture || []), ...(scene.openings || [])]) {
+    if (entry.key === answer.key) {
+      if (answer.next) {
+        entry.use = answer.next;
+      } else {
+        delete entry.use;
+      }
+    }
+  }
+  return changed;
+}
+
+/**
+ * Loads the model of the pieces that changed, written by the program beside the model of the home.
+ */
+export function loadPieces(model, MTLLoader, OBJLoader) {
+  return new Promise((resolve, reject) => {
+    new MTLLoader().setPath('./').load(model + '.mtl', materials => {
+      materials.preload();
+      new OBJLoader().setMaterials(materials).setPath('./').load(model + '.obj', resolve, undefined, reject);
+    }, undefined, reject);
+  });
+}
+
+/**
+ * Shows the shapes of a loaded model in place of the ones of the pieces with the given keys.
+ * groups maps the key of a piece to the group of its shapes; createGroup makes the group of a
+ * piece that had none.
+ */
+export function swapPieces(loaded, keys, groups, createGroup) {
+  for (const key of keys) {
+    let group = groups.get(key);
+    if (!group) {
+      group = createGroup(key);
+      groups.set(key, group);
+    }
+    group.traverse(node => {
+      if (node.isMesh && node.geometry) {
+        node.geometry.dispose();
+      }
+    });
+    group.clear();
+  }
+  const meshes = [];
+  loaded.traverse(node => {
+    if (node.isMesh) {
+      meshes.push(node);
+    }
+  });
+  for (const mesh of meshes) {
+    const group = groups.get(keyOf(mesh.name));
+    if (group) {
+      group.add(mesh);
+    }
   }
 }

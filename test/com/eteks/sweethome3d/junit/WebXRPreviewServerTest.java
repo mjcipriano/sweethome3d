@@ -271,7 +271,11 @@ public class WebXRPreviewServerTest {
               throw new IllegalArgumentException("No key");
             }
             requests.add(json);
-            return "{\"done\":\"open Door\",\"reload\":true}";
+            return "{\"done\":\"open Door\",\"model\":\"use-1\"}";
+          }
+
+          public String getChanges() {
+            return "[" + (requests.isEmpty() ? "" : "{\"done\":\"open Door\",\"model\":\"use-1\"}") + "]";
           }
         });
       HttpURLConnection connection = (HttpURLConnection)new URL(useUrl).openConnection();
@@ -287,7 +291,9 @@ public class WebXRPreviewServerTest {
         answer.write(b);
       }
       in.close();
-      assertEquals("{\"done\":\"open Door\",\"reload\":true}", answer.toString("UTF-8"));
+      assertEquals("{\"done\":\"open Door\",\"model\":\"use-1\"}", answer.toString("UTF-8"));
+      // A page loaded later asks what changed
+      assertEquals("[{\"done\":\"open Door\",\"model\":\"use-1\"}]", read(useUrl));
       assertEquals(1, requests.size());
       // Not without the header a page of another site can't send
       assertEquals(403, postNotes(useUrl, "{\"key\":\"door\"}", null, null));

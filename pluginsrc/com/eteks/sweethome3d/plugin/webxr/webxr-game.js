@@ -394,25 +394,43 @@ function showUseMessage(message, seconds) {
   useMessageEnd = performance.now() + seconds * 1000;
 }
 
+// Shows a piece as the program says it is now, in place of the one the page showed
+async function showChange(answer) {
+  const changed = visitUse.applyAnswer(game.world.scene, answer);
+  for (const entry of changed) {
+    physics.updatePiece(game.world, entry);
+  }
+  // The doors of the game stay the ones of the page
+  const keys = changed.filter(entry => !game.doors.has(entry.key)).map(entry => entry.key);
+  if (answer.model && keys.length > 0) {
+    const loaded = await visitUse.loadPieces(answer.model, MTLLoader, OBJLoader);
+    visitUse.swapPieces(loaded, keys, game.objects, key => {
+      const object = new THREE.Group();
+      object.userData.key = key;
+      modelGroup.add(object);
+      return object;
+    });
+  }
+}
+
 async function usePiece(back) {
   const use = findUse();
   if (!use || game.using) {
     return false;
   }
   game.using = true;
-  showUseMessage('Changing the home...', 60);
-  const answer = await visitUse.postUse(use.key, back);
-  game.using = false;
-  if (!answer) {
-    showUseMessage('Only the page of the computer that runs Sweet Home 3D changes the home', 4);
-    return false;
+  try {
+    const answer = await visitUse.postUse(use.key, back);
+    if (!answer) {
+      showUseMessage('Only the page of the computer that runs Sweet Home 3D changes the home', 4);
+      return false;
+    }
+    await showChange(answer);
+    showUseMessage('Done: ' + answer.done, 2);
+    return true;
+  } finally {
+    game.using = false;
   }
-  // The home was exported again: the page loads it where the player stands
-  const player = game.player;
-  visitUse.savePose({page: 'game', x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: game.pitch, flying: player.flying,
-      thirdPerson: game.thirdPerson, done: answer.done});
-  location.reload();
-  return true;
 }
 game.usePiece = usePiece;
 
@@ -707,6 +725,12 @@ async function load() {
       throw new Error('The exported home is empty.');
     }
     hangDoors();
+    // What was changed from a page since the home was exported
+    if (game.world.scene.useReach) {
+      for (const change of await visitUse.getChanges()) {
+        await showChange(change);
+      }
+    }
     notes.load();
     // Land around the home, as far as someone may walk or fly
     const land = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000).rotateX(-Math.PI / 2),
@@ -714,16 +738,8 @@ async function load() {
     land.position.y = game.world.lowest - 0.03;
     scene.add(land);
     respawn();
-    // Back where the player stood when the home was changed from this page
-    const pose = visitUse.takePose();
-    if (pose && pose.page === 'game') {
-      Object.assign(game.player, {x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw, flying: !!pose.flying});
-      game.pitch = pose.pitch || 0;
-      game.thirdPerson = !!pose.thirdPerson;
-    }
     game.ready = true;
-    setStart(pose && pose.page === 'game' ? 'Done: ' + pose.done + '\n\nClick to go on'
-        : 'Click to play\n\nMouse to look, W A S D to move, Space to jump,\nF to fly, E for doors, switches, lights and\n'
+    setStart('Click to play\n\nMouse to look, W A S D to move, Space to jump,\nF to fly, E for doors, switches, lights and\n'
         + 'the states of furniture, click to break, B to rebuild', 1);
     document.getElementById('startTrack').style.display = 'none';
   } catch (ex) {

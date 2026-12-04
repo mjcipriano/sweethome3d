@@ -749,6 +749,10 @@ renderer.domElement.addEventListener('pointermove', event => {
 // ---- Doors, switches, lights and pieces with states: changed in the home itself ----
 
 const useDirection = new THREE.Vector3();
+// The shapes of each piece a visitor may change, kept apart from the merged meshes to be replaced
+const useGroups = new Map();
+const usedPieces = new THREE.Group();
+modelGroup.add(usedPieces);
 let shownUse = null;
 
 // What the center of the view shows that the home lets a visitor change, or null
@@ -777,25 +781,39 @@ function announceUse() {
   }
 }
 
+// Shows a piece as the program says it is now, in place of the one the page showed
+async function showChange(answer) {
+  const changed = visitUse.applyAnswer(plan, answer);
+  colliders = walk.buildColliders(plan, levelIndex);
+  if (answer.model && changed.length > 0) {
+    const loaded = await visitUse.loadPieces(answer.model, MTLLoader, OBJLoader);
+    visitUse.swapPieces(loaded, changed.map(entry => entry.key), useGroups, key => {
+      const group = new THREE.Group();
+      usedPieces.add(group);
+      return group;
+    });
+  }
+}
+
 async function usePiece(back) {
   const use = findUse();
   if (!use || state.using) {
     return false;
   }
   state.using = true;
-  showMessage('Changing the home...', 60);
-  const answer = await visitUse.postUse(use.key, back);
-  state.using = false;
-  if (!answer) {
-    showMessage('Only the page of the computer that runs\nSweet Home 3D changes the home', 4);
-    return false;
+  try {
+    const answer = await visitUse.postUse(use.key, back);
+    if (!answer) {
+      showMessage('Only the page of the computer that runs\nSweet Home 3D changes the home', 4);
+      return false;
+    }
+    await showChange(answer);
+    shownUse = null;
+    showMessage('Done: ' + answer.done, 2);
+    return true;
+  } finally {
+    state.using = false;
   }
-  // The home was exported again: the page loads it where the visitor stands
-  headPosition();
-  visitUse.savePose({page: 'walk', x: head.x, z: head.z, level: levelIndex, stairHeight, yaw: rig.rotation.y, pitch: desktopPitch,
-      done: answer.done});
-  location.reload();
-  return true;
 }
 state.usePiece = usePiece;
 
@@ -875,7 +893,14 @@ function chunkOf(position, start, count) {
 // meshes, far too many draw calls for a headset
 function mergeModel(model) {
   const merged = new THREE.Group();
+  const usable = new Set();
+  for (const entry of plan ? [...(plan.furniture || []), ...(plan.openings || [])] : []) {
+    if (entry.use) {
+      usable.add(entry.key);
+    }
+  }
   const kept = [];
+  const usableNodes = [];
   const parts = [];
   const materials = new Map();
   const geometries = [];
@@ -885,6 +910,12 @@ function mergeModel(model) {
       state.meshes++;
     }
     if (node === model || node.isGroup && !node.isMesh) {
+      return;
+    }
+    const useKey = node.isMesh ? visitUse.keyOf(node.name) : null;
+    if (useKey && usable.has(useKey)) {
+      // What a visitor may change keeps its own shapes
+      usableNodes.push([useKey, node]);
       return;
     }
     const geometry = node.geometry;
@@ -920,6 +951,15 @@ function mergeModel(model) {
   });
   for (const node of kept) {
     merged.attach(node);
+  }
+  for (const [key, node] of usableNodes) {
+    let group = useGroups.get(key);
+    if (!group) {
+      group = new THREE.Group();
+      useGroups.set(key, group);
+      usedPieces.add(group);
+    }
+    group.add(node);
   }
   for (const part of mergeParts(parts)) {
     const geometry = new THREE.BufferGeometry();
@@ -972,17 +1012,6 @@ async function load() {
     logError('No plan description: ' + ex);
   }
   reset();
-  // Back where the visitor stood when the home was changed from this page
-  const pose = visitUse.takePose();
-  if (pose && pose.page === 'walk' && plan) {
-    setLevel(Math.max(0, Math.min(plan.levels.length - 1, pose.level || 0)), false);
-    stairHeight = pose.stairHeight || 0;
-    rig.rotation.set(0, pose.yaw || 0, 0);
-    desktopPitch = pose.pitch || 0;
-    camera.rotation.set(desktopPitch, 0, 0);
-    rig.updateMatrixWorld(true);
-    placeHead(pose.x, pose.z);
-  }
   try {
     setLoading('Loading the home...', 0);
     let model = await loadModel();
@@ -1010,6 +1039,12 @@ async function load() {
       throw new Error('The exported home is empty.');
     }
     modelGroup.add(model);
+    // What was changed from a page since the home was exported
+    if (plan && plan.useReach) {
+      for (const change of await visitUse.getChanges()) {
+        await showChange(change);
+      }
+    }
     if (!plan) {
       // Without the plan, stand in the middle of the model
       const bounds = new THREE.Box3().setFromObject(modelGroup);
