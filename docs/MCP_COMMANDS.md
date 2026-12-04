@@ -2729,9 +2729,11 @@ homes are devices.
   wall is in reach the command fails and the device stays where it was.
 - `add_device` and `modify_device` list the keys they didn't read.
 - `"snap":"studs"` puts a device of a wall beside the closest stud, as a box
-  nailed to its side. Studs are counted every 40.64 cm (16 in) from the start
-  of the wall, or every `stud_spacing` cm: where they would be, not where
-  they are.
+  nailed to its side: a stud of the layout stored by `set_wall_studs`
+  ([Studs of walls](#studs-of-walls)), and the answer tells whether it is as
+  built. In a wall without layout, studs are counted every 40.64 cm (16 in)
+  from the start of the wall, or every `stud_spacing` cm: where they would
+  be, not where they are.
 - `height` may be negative, down to -300 cm, for a device on the outer side
   of a wall: a hose bib or a weatherproof outlet over a ground lower than
   the floor. `"height_from":"grade"` measures `height` from the ground at
@@ -2946,7 +2948,10 @@ one.
   screen, or 5 mm on paper, is drawn at that size, up to three times its
   real size, growing from the face of its wall. The devices themselves don't
   change.
-- `get_plan_image` takes `"preset"` and `"systems_legend":true` for one
+- `"studs":true` draws the studs of the walls in the plan, and the framing
+  in the 3D view while its walls are seen through
+  ([Studs of walls](#studs-of-walls)).
+- `get_plan_image` takes `"preset"`, `"systems_legend":true` and `"studs"` for one
   picture, whatever the home is set to. With a `target` or an `area`, the
   legend is drawn at the right of that part and the picture gets wider.
 
@@ -3060,10 +3065,11 @@ one.
   - `"highlight_circuit":"B-12"` draws the runs of that circuit thick in
     magenta and the other ones in gray.
   - `"studs":true` adds the framing of the straight walls: a bottom plate, a
-    double top plate, studs every 40.64 cm (16 in; `stud_spacing` changes it)
-    from the start of each wall, and king studs, a header and a sill at each
-    door and window. It is where studs would be by the usual rules, not
-    where they are.
+    double top plate, the studs of the layout stored by `set_wall_studs`
+    ([Studs of walls](#studs-of-walls)), and king studs, a header and a sill
+    at each door and window. A wall without layout gets studs every 40.64 cm
+    (16 in; `stud_spacing` changes it) from its start: where studs would be
+    by the usual rules, not where they are.
 - `system_schedule` with `"type":"materials"` lists the devices by type and
   plate and the runs by system and size, with their lengths.
 - When `modify_device` moves a device, the assumed runs that end at it are
@@ -3111,10 +3117,120 @@ one.
 
 **Elevation of a wall.** `get_elevation_image` of the MCP server with
 `"wall":"W12"` draws one side of a wall with its devices at their height, the
-runs in it and its studs ([MCP server](MCP_SERVER.md#elevations)).
+runs in it and its studs - the ones stored by `set_wall_studs`, as-built
+ones darker ([MCP server](MCP_SERVER.md#elevations)).
 
 **Not there yet.** A color chosen for the symbols of the devices of a layer:
 they keep the color of their trade.
+
+### Studs of walls
+
+Where the studs of a wall are, as they were built or as they are assumed, is
+kept with the wall. The plan, the 3D view, the elevation of a wall, the snap
+of devices and the framing estimate all read that one layout.
+
+```json
+{"action":"set_wall_studs","ids":["W3"],"spacing":40.64,"offset":38,"from":"end","size":"2x4","status":"as_built","source":"stud finder, 2026-12"}
+{"action":"set_wall_studs","wall":"W3","studs":[12,52.6,93.3,134],"source":"photo of the open wall"}
+{"action":"set_wall_studs","wall":"W3","add":[75],"remove":[82.5],"blocking":[{"from":40,"to":81,"height":120}]}
+{"action":"set_wall_studs","ids":["W3","W4"],"spacing":16,"offset":15.25,"unit":"in"}
+{"action":"set_wall_studs","wall":"W3","reset":true}
+{"action":"list_wall_studs","ids":["W3"]}
+{"action":"set_plan_preset","studs":true}
+```
+
+| Field of `set_wall_studs` | Default | Meaning |
+| --- | --- | --- |
+| `ids`, `wall`, `where`, `all` | | The walls. One of them is needed; `"all":true` is every wall |
+| `spacing` | 40.64 (16 in) | The distance between the centers of the regular studs, from 10 to 200 cm; 60.96 is 24 in |
+| `offset` | 1.9 | The distance from the end of the wall to the center of its first regular stud |
+| `from` | `start` | The end of the wall the positions are measured from: `start` or `end`. Changing it keeps the studs given one by one where they are |
+| `size` | `2x4` | The lumber: `2x4` (8.9 cm across the wall) or `2x6` (14 cm), no deeper than the wall lets it be |
+| `studs` | | The positions of a wall measured stud by stud. They **replace** the regular studs; `[]` goes back to the regular ones |
+| `add`, `remove` | | Positions of studs added to the regular layout, and of studs that aren't there. A stud to remove is the one less than 2.5 cm from the position given |
+| `blocking` | | Horizontal blocks between studs: `{"from","to","height"}`, the height being the one of the middle of the block. The list replaces the one of the wall |
+| `status` | `assumed` | `as_built` when the regular studs were checked on site. The studs given by `studs` and `add` are always as built |
+| `source` | | A note about where the layout comes from |
+| `unit` | `cm` | `in` reads `spacing`, `offset` and every position in inches |
+| `reset` | | `true` forgets the layout of the walls: their studs are the assumed regular ones again |
+
+- A position is the distance in cm from the `from` end of the wall, along
+  its middle line, to the center of a stud. Half a centimeter is the
+  precision of the stud tool; the commands keep two decimals.
+- **What is always computed**, whatever the layout: a bottom plate cut at
+  the doors, a double top plate, a stud at each end of the wall, king studs
+  at the sides of each door and window, a header over each opening, a sill
+  under each window, and the cripples of the studs that an opening cuts. A
+  stud measured within 3.8 cm of the side of an opening or of an end of the
+  wall *is* that king stud or that end stud, where it was measured.
+- **Corners.** Of two walls joined at a corner, one has its end stud in the
+  corner and the other one against the face of the first, so the corner
+  isn't framed twice. A wall that stops against the side of another one has
+  its end stud against that side.
+- `list_wall_studs` gives for each wall its status, lumber, spacing, offset,
+  count and the position of each stud from the start of the wall. Without
+  ids it lists the walls that have a stored layout; `"all":true` lists every
+  wall. `describe_item` of a wall tells the same, and `get_home` marks the
+  walls whose studs are as built or partly measured.
+- **Shown.** `{"action":"set_plan_preset","studs":true}` draws the studs in
+  the plan, inside their walls at their size: as-built ones solid, assumed
+  ones lighter and outlined, blocking as a thin line. The option is kept
+  with the home and is off in a new home. With it and X-ray walls
+  (`"xray_walls":true`), the 3D view of the window shows the framing behind
+  the walls; it is drawn in the scene only, so the home gets no piece of
+  furniture for it. `get_plan_image` takes `"studs":true` or `false` for
+  one picture.
+- **Used by.** `add_device` with `"snap":"studs"` goes beside the closest
+  stud of the stored layout; `framing_estimate` counts the studs of a stored
+  layout as they are; `get_elevation_image` with `"wall"` and `"studs":true`
+  draws them, as-built ones darker, and lists their positions;
+  `get_3d_image` with `"studs":true` builds the framing from them.
+- `split_wall` and `remove_wall_part` give each part of the wall the studs
+  that stand in it.
+- Each command is one step of undo.
+
+**What is stored.** A wall with a layout has the property `wallStuds`, a
+JSON text; a wall without it has the assumed regular studs. The home has the
+property `wallStudsShown` while the plan draws the studs. Both are saved in
+the file of the home and ignored by the programs that don't know them.
+
+```json
+{"spacing":40.64,"offset":1.9,"from":"start","size":"2x4","added":[75],"removed":[82.5],
+ "blocking":[{"from":40,"to":81,"height":120}],"status":"as_built","source":"stud finder"}
+```
+
+**In the window.** Plan > Building systems has:
+- *Studs in the plan*: the option above.
+- *Studs of the selected walls...*: the spacing with 16 in, 24 in, 40 cm and
+  60 cm at a click, the place of the first stud and the end it is measured
+  from, the lumber, *As built*, the source, and for one wall the list of its
+  studs with *Add*, *Remove*, *Only the studs listed* and *Reset to regular
+  spacing*. A drawing of the wall with its openings and its studs follows
+  what is typed. A length may be typed in inches, as `16 in`.
+- *Stud tool*: with it, a click on a wall of the plan adds an as-built stud
+  at that place, snapped to half a centimeter; a click on a stud selects it,
+  dragging moves it along its wall, and a right click or Delete removes it.
+  The distances to the two ends of the wall follow the pointer. Escape ends
+  the tool. Each action is one step of undo. A regular stud that is moved
+  becomes a measured one; the studs of the ends of a wall and the king studs
+  of the openings can't be moved.
+
+**Limits.**
+- Round walls have no studs. A wall shorter than 10 cm or lower than 30 cm
+  has none either.
+- A wall whose top slopes is framed at its mean height in the 3D view; the
+  elevation of a wall draws the studs up to the slope.
+- A layout is the one of the whole thickness of a wall: staggered studs and
+  double walls aren't described. Jack studs, bracing and the studs of a
+  corner beyond the two above aren't drawn.
+- The plan doesn't draw the studs at a scale where they are thinner than
+  about half a pixel.
+- The framing of the 3D view is the one of the window: the photos and the
+  pictures made from the 3D view don't have it, except `get_3d_image` with
+  `"studs":true`.
+- When a wall gets longer or shorter, the positions stay measured from the
+  same end: the studs past the new end aren't drawn, and come back with the
+  length.
 
 ### Framing estimate
 
@@ -3143,7 +3259,10 @@ How it counts:
 
 - **Studs**: for each wall `ceil(length / stud_spacing) + 1`, plus 2 for each
   door or window in it (king and jack), plus 2 for each corner where two
-  walls are joined. A stud is as long as its wall is high.
+  walls are joined. A stud is as long as its wall is high. A wall that has a
+  layout stored by `set_wall_studs` ([Studs of walls](#studs-of-walls)) is
+  counted as it is there: its studs, the ones of its ends and its king
+  studs; the line of the wall says so.
 - **Plates**: `plates` x the length of the walls.
 - **Headers**: one for each opening, as long as the opening is wide plus
   2 x 7.6 cm.
