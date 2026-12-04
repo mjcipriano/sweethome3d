@@ -3324,6 +3324,29 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
    * <li>Shift: faster
    * <li>M: mouse look in the virtual visit, until M, Escape or a click</ul>
    */
+  /**
+   * What the keys E and Enter do in a virtual visit on what the visitor looks at.
+   */
+  public interface VisitKeyHandler {
+    /**
+     * Uses what the visitor looks at, once for a key kept down, and returns <code>false</code> if the
+     * key has nothing to change and keeps the use it had.
+     * @param backwards <code>true</code> if the Shift key is down
+     */
+    boolean visitKeyPressed(boolean backwards);
+
+    void visitKeyReleased();
+  }
+
+  private VisitKeyHandler visitKeyHandler;
+
+  /**
+   * Sets what the keys E and Enter do in a virtual visit before they move the camera.
+   */
+  public void setVisitKeyHandler(VisitKeyHandler visitKeyHandler) {
+    this.visitKeyHandler = visitKeyHandler;
+  }
+
   private class SmoothNavigator extends java.awt.event.KeyAdapter implements ActionListener {
     private static final int FORWARD = 0;
     private static final int SIDEWAYS = 1;
@@ -3396,6 +3419,12 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
       } else if (ev.getKeyCode() == KeyEvent.VK_ESCAPE && this.mouseLook) {
         stopMouseLook();
         ev.consume();
+      } else if ((ev.getKeyCode() == KeyEvent.VK_E || ev.getKeyCode() == KeyEvent.VK_ENTER)
+                 && !ev.isControlDown() && !ev.isMetaDown() && !ev.isAltDown()
+                 && visitKeyHandler != null && isNavigationPossible()
+                 && visitKeyHandler.visitKeyPressed(ev.isShiftDown())) {
+        // The visitor used what they look at: E doesn't raise them
+        ev.consume();
       } else if (getAxis(ev) >= 0 && isNavigationPossible()) {
         this.fast = ev.isShiftDown();
         if (ev.getKeyCode() == KeyEvent.VK_LEFT || ev.getKeyCode() == KeyEvent.VK_RIGHT) {
@@ -3415,6 +3444,9 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
 
     @Override
     public void keyReleased(KeyEvent ev) {
+      if ((ev.getKeyCode() == KeyEvent.VK_E || ev.getKeyCode() == KeyEvent.VK_ENTER) && visitKeyHandler != null) {
+        visitKeyHandler.visitKeyReleased();
+      }
       Integer key = Integer.valueOf(ev.getKeyCode());
       if (this.pressedKeys.containsKey(key)) {
         // Some systems release a held key before each time they repeat it

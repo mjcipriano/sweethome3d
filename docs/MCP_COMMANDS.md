@@ -2390,6 +2390,62 @@ Limits to know:
   the look of the model again. A color given to the whole piece by
   `set_color` hides its materials, so `set_material` removes it.
 
+## Virtual visit: what the visitor changes
+
+During a virtual visit a key acts on the piece the visitor looks at and puts
+it in its next state: **E** (or Enter, or a double click) in the 3D view of the
+application, **E** in the game mode and **Enter** in the walk-through of
+`start_visit`. `docs/VIEW_3D_NAVIGATION.md` describes it for the user. Two
+commands do the same from Claude and choose what the key does.
+
+```json
+{"action":"use_piece","ids":["F12"]}
+{"action":"use_piece","ids":["F12"],"back":true}
+{"action":"use_piece","ids":["F12"],"state":"open"}
+{"action":"set_visit_action","ids":["F12"],"cycle":["closed","open"]}
+{"action":"set_visit_action","ids":["F12"],"cycle":"none"}
+{"action":"set_visit_action","ids":["F12"],"angle":-90}
+{"action":"set_visit_action","reach":300}
+```
+
+| What the visitor looks at | What the key does | The command that makes the change |
+| --- | --- | --- |
+| A door or a window whose model has leaves on hinges | closed, open by 90 degrees, closed | `open_door` |
+| A sliding, pocket, barn or bifold door of `add_door_or_window` | closed, open, closed | `modify_furniture` with `open` |
+| A piece with two states or more | its next state, in the order they were added | `set_state` |
+| A switch | its lights on, then off | `set_device_state` |
+| A light | on, then off (the power it had comes back) | `set_device_state` |
+
+- `use_piece` does on the pieces given what the key does: `"back":true` goes
+  to the previous state, as Shift with the key, and `"state"` goes to one
+  state of the cycle. The reply tells the state each piece left and the one
+  it is in, and names the pieces the key does nothing on.
+- `set_visit_action` chooses what the key does on a piece. `"cycle"` lists
+  the states it goes through, in their order: some of the states of a piece
+  with states, `closed` and `open`, or `off` and `on`. `"cycle":"none"` makes
+  a piece inert (a door that should stay closed), `"cycle":"default"` gives
+  back what the key did. `"angle"` is the angle the leaves of a door open by:
+  give the opposite angle when they open through the wall the wrong way.
+  `"reach"` alone is how far the visitor reaches, 250 cm by default, for the
+  whole home.
+- Each change of the key is one undo step named after the piece, as "Open
+  Front door" or "TV down".
+- The target is the nearest such piece under the center of the view, on the
+  level that is visited and within reach. A wall hides what is behind it, but
+  not what is seen through its doors and its windows.
+- `describe_item` tells what the key does on a piece. `get_home` marks with
+  `visit:` the pieces it changes (`visit:switch`, `visit:states`,
+  `visit:light`, `visit:sliding_door`, `visit:door`, `visit:none`); it
+  doesn't read the models of the doors, so a hinged door is marked once it
+  was opened or once `set_visit_action` was used on it, and `describe_item`
+  tells about the others.
+
+Limits: the model of a door must name its leaves and its hinges, as the doors
+of the default catalog do, for the key to open it; a model with rails only
+(not made by `add_door_or_window`) is not slid. Only doors turn or slide in a
+few pictures; states, switches and lights change at once. Lights that have
+no switch are every `HomeLight`, lamps included.
+
 ## Camera
 
 | Command | What it does |

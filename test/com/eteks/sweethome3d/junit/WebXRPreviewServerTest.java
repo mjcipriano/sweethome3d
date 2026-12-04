@@ -255,6 +255,57 @@ public class WebXRPreviewServerTest {
     return connection.getResponseCode();
   }
 
+  @Test
+  public void testUseChangesAPieceForThePageOfThisComputerOnly() throws Exception {
+    File exportDir = createExportDir();
+    WebXRPreviewServer server = new WebXRPreviewServer(exportDir);
+    final java.util.List<String> requests = new java.util.ArrayList<String>();
+    try {
+      server.start();
+      String useUrl = server.getLocalUrl().replace("index.html", "use");
+      // Without a handler the page changes nothing
+      assertEquals(404, postNotes(useUrl, "{\"key\":\"door\"}", "1", null));
+      server.setUseHandler(new WebXRPreviewServer.UseHandler() {
+          public String use(String json) {
+            if (!json.contains("\"key\"")) {
+              throw new IllegalArgumentException("No key");
+            }
+            requests.add(json);
+            return "{\"done\":\"open Door\",\"model\":\"use-1\"}";
+          }
+
+          public String getChanges() {
+            return "[" + (requests.isEmpty() ? "" : "{\"done\":\"open Door\",\"model\":\"use-1\"}") + "]";
+          }
+        });
+      HttpURLConnection connection = (HttpURLConnection)new URL(useUrl).openConnection();
+      connection.setRequestMethod("POST");
+      connection.setDoOutput(true);
+      connection.setRequestProperty(WebXRPreviewServer.NOTES_HEADER, "1");
+      connection.getOutputStream().write("{\"key\":\"door\",\"back\":false}".getBytes("UTF-8"));
+      connection.getOutputStream().close();
+      assertEquals(200, connection.getResponseCode());
+      java.io.ByteArrayOutputStream answer = new java.io.ByteArrayOutputStream();
+      java.io.InputStream in = connection.getInputStream();
+      for (int b; (b = in.read()) != -1; ) {
+        answer.write(b);
+      }
+      in.close();
+      assertEquals("{\"done\":\"open Door\",\"model\":\"use-1\"}", answer.toString("UTF-8"));
+      // A page loaded later asks what changed
+      assertEquals("[{\"done\":\"open Door\",\"model\":\"use-1\"}]", read(useUrl));
+      assertEquals(1, requests.size());
+      // Not without the header a page of another site can't send
+      assertEquals(403, postNotes(useUrl, "{\"key\":\"door\"}", null, null));
+      assertEquals(1, requests.size());
+      // What the application refuses
+      assertEquals(400, postNotes(useUrl, "{}", "1", null));
+    } finally {
+      server.stop();
+      deleteRecursively(exportDir);
+    }
+  }
+
   private static int post(String url, String body) throws IOException {
     HttpURLConnection connection = (HttpURLConnection)new URL(url).openConnection();
     connection.setRequestMethod("POST");

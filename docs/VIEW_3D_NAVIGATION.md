@@ -97,6 +97,7 @@ What changed in the limits of the camera:
 | Drag with the middle or the right button | Step sideways and go up or down |
 | Mouse wheel | Walk forward / backward |
 | `M` | Mouse look: the mouse turns the visitor without any button, its pointer hidden and captured in the view. `M`, Escape, a click or another window ends it |
+| `E` or Enter on what the white square shows, or a double click | Use it: open or close the door, flip the switch, turn the light on or off, put the piece in its next state. Shift goes back to the previous state |
 
 The keys move the visitor at each frame, at a speed that starts and stops smoothly (2.6 m per
 second forward, 110 degrees per second to turn), instead of one step each time the system
@@ -119,6 +120,48 @@ that left the view stopped turning the visitor until it came back in.
 The pointer is given back when you press `M` or Escape, click, or switch to another window.
 Where the system doesn't let a program move the pointer (some Wayland sessions), the visitor
 turns as far as the pointer can go (`swing/MouseLookCapture`).
+
+### Using what the visitor looks at
+
+During a virtual visit a small white square marks the center of the 3D view.
+When the visitor looks at something they may change, within 250 cm, a label
+under the square names it and tells what the key does: "E: open Front door",
+"E: TV down", "E: lights on, Switch". `E`, Enter or a double click does it:
+
+- a door or a window whose model has leaves on hinges opens by 90 degrees,
+  then closes; a sliding, pocket, barn or bifold door slides. It moves in six
+  pictures, in 0.4 second;
+- a piece with states (`docs/FURNITURE_STATES.md`) takes its next state, and
+  Shift with the key the previous one;
+- a switch turns its lights on or off, and a light is lit or dark.
+
+Each use is one step of **Edit > Undo**, named after the piece ("Open Front
+door"). When the visitor looks at nothing to change, `E` raises them as it
+did. A key kept down is one use. A wall hides what is behind it.
+
+Two options of the **3D view** menu:
+
+- **Put back what a visit changed when it ends**: when the virtual visit ends
+  (back to the aerial view), the pieces the visitor changed take the state
+  they had when it started, in one undo step - for a walk-through shown to
+  someone. Off by default: what the visitor changes stays.
+- **Closed doors stop the visitor**: the visitor doesn't walk through a door
+  they could open and that is closed. Off by default. Walls and the other
+  pieces stop no one in this visit, and neither do windows.
+
+Claude chooses what the key does on a piece with `set_visit_action`, and
+does the same as the key with `use_piece` (`docs/MCP_COMMANDS.md`).
+
+Limits: the label and the square are small windows over the 3D view, as the
+map of the visit, read again 7 times a second: the label follows the look
+with that delay. States, switches and lights change at once, without
+animation. The click is a double click because a single one turns the
+visitor. Tried by tests that press the key in the key listener of the 3D
+view, not yet by hand in the running application.
+
+Implementation: `viewcontroller/HomeVisitActions` (the target, its cycle and
+the commands of a change), `viewcontroller/AssistantVisitCommands`,
+`swing/VisitInteraction` (the square, the label, the key, the options).
 
 ### Why the virtual visit was slow
 

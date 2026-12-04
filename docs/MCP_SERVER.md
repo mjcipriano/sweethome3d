@@ -144,7 +144,7 @@ check its work with a picture.
 | `inspect_room` | Six pictures of a room from its middle, looking up at its walls and its ceiling |
 | `export_home` | Writes the home as PDF, SVG, OBJ, glTF (`glb`, in meters, with the georeference of the home), CSV, a 3D web page or a 360 degree panorama |
 | `add_note` | Pins a review note to an item or a place |
-| `start_visit` | Opens the game mode or the walk-through in your browser |
+| `start_visit` | Opens the game mode or the walk-through in your browser; E (game) or Enter (walk-through) uses the door, the switch, the light or the piece with states the visitor looks at |
 
 The tools don't reach the network unless you tick **Allow web services
 (elevation, parcels, OpenStreetMap, aerial pictures)** in the dialog. With it,

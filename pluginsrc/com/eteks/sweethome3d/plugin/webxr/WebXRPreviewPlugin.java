@@ -15,6 +15,7 @@ import java.util.Collection;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.swing.JOptionPane;
@@ -26,6 +27,8 @@ import com.eteks.sweethome3d.j3d.ModelManager;
 import com.eteks.sweethome3d.j3d.OBJWriter;
 import com.eteks.sweethome3d.j3d.Object3DBranchFactory;
 import com.eteks.sweethome3d.viewcontroller.Object3DFactory;
+import com.eteks.sweethome3d.viewcontroller.AssistantCommandExecutor;
+import com.eteks.sweethome3d.viewcontroller.HomeVisitActions;
 import com.eteks.sweethome3d.model.Content;
 import com.eteks.sweethome3d.model.DimensionLine;
 import com.eteks.sweethome3d.model.Elevatable;
@@ -67,8 +70,8 @@ public class WebXRPreviewPlugin extends Plugin {
 
   /** The files of the viewer copied from the plugin resources to each export. */
   private static final String [] VIEWER_RESOURCES = {"webxr-viewer.js", "webxr-walk.js", "webxr-merge.js",
-                                                     "webxr-game.js", "webxr-game-physics.js",
-                                                     "webxr-notes.js", "webxr-notes-ui.js",
+                                                     "webxr-game.js", "webxr-game-physics.js", "webxr-game-play.js", "webxr-game-avatar.js",
+                                                     "webxr-notes.js", "webxr-notes-ui.js", "webxr-use.js",
                                                      // three.js 0.155.0 (MIT license), kept with the pages
                                                      // so that they need no Internet access
                                                      "three.module.min.js", "three-MTLLoader.js",
@@ -332,9 +335,10 @@ public class WebXRPreviewPlugin extends Plugin {
     WebXRPreviewServer server;
     try {
       Home exportedHome = exportHome(exportDir, home);
-      writeViewer(exportDir, exportedHome);
+      writeViewer(exportDir, exportedHome, getUseLabels(home), HomeVisitActions.getReach(home));
       server = new WebXRPreviewServer(exportDir);
       server.setNotesStore(createNotesStore(home));
+      server.setUseHandler(createUseHandler(home, exportDir));
       server.start();
     } catch (Exception ex) {
       deleteDirectory(exportDir);
@@ -354,6 +358,202 @@ public class WebXRPreviewPlugin extends Plugin {
     } else {
       openInBrowser(new URL(server.getLocalUrl()), indexFile);
       showConnectInstructions(server);
+    }
+  }
+
+  // ---- What the visitor of a page changes in the home ----
+
+  private Home             visitedHome;
+  private HomeVisitActions visitActions;
+
+  /**
+   * Returns what the visitors of <code>home</code> may change in it. Called in the event dispatch thread.
+   */
+  private HomeVisitActions getVisitActions(Home home) {
+    if (this.visitActions == null || this.visitedHome != home) {
+      AssistantCommandExecutor executor = new AssistantCommandExecutor(home, getUserPreferences(), getHomeController());
+      executor.setModelSizeProvider(new com.eteks.sweethome3d.swing.AssistantModelSizeProvider());
+      executor.setModelInspector(new com.eteks.sweethome3d.swing.AssistantModelInspector());
+      this.visitActions = executor.getVisitActions();
+      this.visitedHome = home;
+    }
+    return this.visitActions;
+  }
+
+  private static void runInEDT(Runnable runnable) {
+    if (EventQueue.isDispatchThread()) {
+      runnable.run();
+    } else {
+      try {
+        EventQueue.invokeAndWait(runnable);
+      } catch (InterruptedException ex) {
+        Thread.currentThread().interrupt();
+        throw new IllegalArgumentException("Interrupted");
+      } catch (InvocationTargetException ex) {
+        throw new IllegalArgumentException(String.valueOf(ex.getCause()));
+      }
+    }
+  }
+
+  private static void collectPieces(List<HomePieceOfFurniture> furniture, List<HomePieceOfFurniture> pieces) {
+    for (HomePieceOfFurniture piece : furniture) {
+      pieces.add(piece);
+      if (piece instanceof com.eteks.sweethome3d.model.HomeFurnitureGroup) {
+        collectPieces(((com.eteks.sweethome3d.model.HomeFurnitureGroup)piece).getFurniture(), pieces);
+      }
+    }
+  }
+
+  /**
+   * Returns what the key of the visit does on each piece of <code>home</code> that a visitor may change,
+   * by the key of the piece in the description of the scene.
+   */
+  private Map<String, String> getUseLabels(final Home home) {
+    final Map<String, String> labels = new java.util.LinkedHashMap<String, String>();
+    try {
+      runInEDT(new Runnable() {
+          public void run() {
+            HomeVisitActions actions = getVisitActions(home);
+            List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
+            collectPieces(home.getFurniture(), pieces);
+            for (HomePieceOfFurniture piece : pieces) {
+              HomeVisitActions.Target target = piece.isVisible() ? actions.getTarget(piece) : null;
+              if (target != null) {
+                labels.put(WebXRSceneDescription.getKey(piece), target.getLabel(false));
+              }
+            }
+          }
+        });
+    } catch (RuntimeException ex) {
+      // A visit that changes nothing
+    }
+    return labels;
+  }
+
+  /**
+   * Returns what changes <code>home</code> when the visitor of a page uses a piece: the piece takes its
+   * next state in the home, in one undo step, then the model of that piece alone is written for the page
+   * to show it in place of the one it had.
+   */
+  private WebXRPreviewServer.UseHandler createUseHandler(final Home home, final File exportDir) {
+    final int [] useCount = new int [1];
+    // The last answer about each piece that changed since the export
+    final Map<String, String> changes = new java.util.LinkedHashMap<String, String>();
+    return new WebXRPreviewServer.UseHandler() {
+        public synchronized String getChanges() {
+          StringBuilder json = new StringBuilder("[");
+          for (String change : changes.values()) {
+            json.append(json.length() > 1 ? "," : "").append(change);
+          }
+          return json.append(']').toString();
+        }
+
+
+        public synchronized String use(String json) {
+          Object request = com.eteks.sweethome3d.viewcontroller.JSONParser.parse(json);
+          if (!(request instanceof Map) || !(((Map<?, ?>)request).get("key") instanceof String)) {
+            throw new IllegalArgumentException("No key");
+          }
+          final String key = (String)((Map<?, ?>)request).get("key");
+          final boolean backwards = Boolean.TRUE.equals(((Map<?, ?>)request).get("back"));
+          final String [] done = new String [1];
+          final Map<String, Object> answer = new java.util.LinkedHashMap<String, Object>();
+          // The piece, and the pieces of a group that changes as a whole
+          final List<String> keys = new ArrayList<String>();
+          runInEDT(new Runnable() {
+              public void run() {
+                HomeVisitActions actions = getVisitActions(home);
+                List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
+                collectPieces(home.getFurniture(), pieces);
+                for (HomePieceOfFurniture piece : pieces) {
+                  if (key.equals(WebXRSceneDescription.getKey(piece))) {
+                    HomeVisitActions.Target target = actions.getTarget(piece);
+                    if (target != null) {
+                      done [0] = actions.use(target, backwards);
+                      target = actions.getTarget(piece);
+                      answer.put("key", key);
+                      answer.put("next", target != null ? target.getLabel(false) : null);
+                      List<HomePieceOfFurniture> changed = new ArrayList<HomePieceOfFurniture>();
+                      collectPieces(java.util.Collections.singletonList(piece), changed);
+                      List<Object> entries = new ArrayList<Object>();
+                      for (HomePieceOfFurniture changedPiece : changed) {
+                        if (!(changedPiece instanceof com.eteks.sweethome3d.model.HomeFurnitureGroup)) {
+                          keys.add(WebXRSceneDescription.getKey(changedPiece));
+                          entries.add(WebXRSceneDescription.getPlace(changedPiece));
+                        }
+                      }
+                      answer.put("entries", entries);
+                      // Which lights are lit now: a switch changes the ones it controls
+                      List<Object> lights = new ArrayList<Object>();
+                      for (HomePieceOfFurniture lightPiece : pieces) {
+                        if (lightPiece instanceof com.eteks.sweethome3d.model.HomeLight) {
+                          Map<String, Object> light = new java.util.LinkedHashMap<String, Object>();
+                          light.put("key", WebXRSceneDescription.getKey(lightPiece));
+                          light.put("on", Boolean.valueOf(((com.eteks.sweethome3d.model.HomeLight)lightPiece).getPower() > 0));
+                          lights.add(light);
+                        }
+                      }
+                      answer.put("lights", lights);
+                    }
+                    return;
+                  }
+                }
+              }
+            });
+          if (done [0] == null) {
+            throw new IllegalArgumentException("Nothing to change");
+          }
+          // The piece alone as it is now, for the page to show in place of the one it had
+          try {
+            Home clonedHome = cloneHomeInEDT(home);
+            showAllLevels(clonedHome);
+            List<HomePieceOfFurniture> clonedPieces = new ArrayList<HomePieceOfFurniture>();
+            collectPieces(clonedHome.getFurniture(), clonedPieces);
+            List<HomePieceOfFurniture> exportedPieces = new ArrayList<HomePieceOfFurniture>();
+            for (HomePieceOfFurniture piece : clonedPieces) {
+              if (keys.contains(WebXRSceneDescription.getKey(piece))) {
+                exportedPieces.add(piece);
+              }
+            }
+            String model = "use-" + ++useCount [0];
+            exportPieces(new File(exportDir, model + ".obj"), clonedHome, exportedPieces);
+            answer.put("model", model);
+          } catch (Exception ex) {
+            throw new IllegalArgumentException("The home changed but the piece couldn't be exported: " + ex.getMessage());
+          }
+          answer.put("done", done [0]);
+          String change = com.eteks.sweethome3d.viewcontroller.JSONParser.toJSON(answer);
+          changes.remove(key);
+          changes.put(key, change);
+          return change;
+        }
+      };
+  }
+
+  /**
+   * Writes some pieces of <code>home</code> in an OBJ file, their shapes named as in the model of the whole home.
+   */
+  static void exportPieces(File objFile, Home home, List<HomePieceOfFurniture> pieces) throws RecorderException {
+    Object3DFactory factory = new Object3DBranchFactory();
+    OBJWriter writer = null;
+    try {
+      writer = new OBJWriter(objFile.getAbsolutePath(), "Piece changed during a visit", -1);
+      for (HomePieceOfFurniture piece : pieces) {
+        Node node = (Node)factory.createObject3D(home, piece, true);
+        if (node != null) {
+          writer.writeNode(node, "piece_" + WebXRSceneDescription.getKey(piece));
+        }
+      }
+    } catch (IOException ex) {
+      throw new RecorderException("Couldn't export to OBJ in " + objFile, ex);
+    } finally {
+      if (writer != null) {
+        try {
+          writer.close();
+        } catch (IOException ex) {
+          throw new RecorderException("Couldn't export to OBJ in " + objFile, ex);
+        }
+      }
     }
   }
 
@@ -661,6 +861,14 @@ public class WebXRPreviewPlugin extends Plugin {
    * <code>home</code> in <code>exportDir</code>, and returns the page.
    */
   public static File writeViewer(File exportDir, Home home) throws IOException {
+    return writeViewer(exportDir, home, null, 0);
+  }
+
+  /**
+   * Writes the viewer page, its scripts and the description of the plan of <code>home</code>, with what
+   * the key of the visit does on its pieces if <code>useLabels</code> isn't <code>null</code>.
+   */
+  public static File writeViewer(File exportDir, Home home, Map<String, String> useLabels, float useReach) throws IOException {
     copyResource("webxr-viewer.html", new File(exportDir, "index.html"));
     copyResource("webxr-game.html", new File(exportDir, "game.html"));
     for (String resource : VIEWER_RESOURCES) {
@@ -668,7 +876,7 @@ public class WebXRPreviewPlugin extends Plugin {
     }
     OutputStream out = new java.io.FileOutputStream(new File(exportDir, "scene.json"));
     try {
-      out.write(WebXRSceneDescription.toJSON(home).getBytes(StandardCharsets.UTF_8));
+      out.write(WebXRSceneDescription.toJSON(home, useLabels, useReach).getBytes(StandardCharsets.UTF_8));
     } finally {
       out.close();
     }

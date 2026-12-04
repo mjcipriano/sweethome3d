@@ -60,7 +60,9 @@ UTF-8/ASCII.
   the file of a home and in furniture libraries.
 - `docs/VIEW_3D_NAVIGATION.md`: zoom of the 3D view (wheel, keys, tool bar
   buttons), standard views, the 3D view on the whole screen and the map of
-  the virtual visit (`swing/VisitMinimap`), located screenshots (a picture
+  the virtual visit (`swing/VisitMinimap`), the key that opens doors, flips
+  switches and cycles the states of what the visitor looks at
+  (`viewcontroller/HomeVisitActions`, `swing/VisitInteraction`), located screenshots (a picture
   kept with its camera, `viewcontroller/HomeScreenshots`), the sun at a date
   and a time, and
   Plan > Add room dimensions.

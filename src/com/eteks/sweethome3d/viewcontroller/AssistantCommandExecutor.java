@@ -246,6 +246,7 @@ public class AssistantCommandExecutor {
   private final AssistantCutOutCommands cutOutCommands;
   private final AssistantRailingCommands   railingCommands;
   private final AssistantStateCommands     stateCommands;
+  private final AssistantVisitCommands     visitCommands;
   // Remarks of the commands of a turn about the items they designate
   private List<String>               turnWarnings;
   // Ids of the commands of a turn that designate no item of the home
@@ -285,6 +286,7 @@ public class AssistantCommandExecutor {
     this.cutOutCommands = new AssistantCutOutCommands(home, homeController, this);
     this.railingCommands = new AssistantRailingCommands(home, homeController, this);
     this.stateCommands = new AssistantStateCommands(home, homeController, this);
+    this.visitCommands = new AssistantVisitCommands(home, homeController, this);
   }
 
   /**
@@ -533,6 +535,17 @@ public class AssistantCommandExecutor {
 
   AssistantCutOutCommands getCutOutCommands() {
     return this.cutOutCommands;
+  }
+
+  AssistantVisitCommands getVisitCommands() {
+    return this.visitCommands;
+  }
+
+  /**
+   * Returns what the visitors of the home may change in it.
+   */
+  public HomeVisitActions getVisitActions() {
+    return this.visitCommands.getActions();
   }
 
   AssistantStateCommands getStateCommands() {
@@ -1302,7 +1315,7 @@ public class AssistantCommandExecutor {
     }
   }
 
-  private void applyCommand(AssistantCommand command, int [] tally, List<String> notFound,
+  void applyCommand(AssistantCommand command, int [] tally, List<String> notFound,
                             List<String> notes) {
     String action = command.getAction();
     if (command.has("dry_run") && command.getBoolean("dry_run", false) && !DRY_RUN_ACTIONS.contains(action)) {
@@ -1413,6 +1426,7 @@ public class AssistantCommandExecutor {
                && !this.wallFinishCommands.apply(action, command, tally, notes)
                && !this.railingCommands.apply(action, command, tally, notes)
                && !this.stateCommands.apply(action, command, tally, notes)
+               && !this.visitCommands.apply(action, command, tally, notes)
                && !this.wallSplitCommands.apply(action, command, tally, notes)
                && !this.cutOutCommands.apply(action, command, tally, notes)) {
       this.planCommands.apply(action, command, tally, notes);

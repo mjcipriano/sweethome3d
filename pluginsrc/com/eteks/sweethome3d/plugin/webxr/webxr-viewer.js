@@ -6,6 +6,7 @@ import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
 import * as walk from './webxr-walk.js';
 import {mergeParts} from './webxr-merge.js';
 import {createNotesUI} from './webxr-notes-ui.js';
+import * as visitUse from './webxr-use.js';
 
 // The model is exported in centimeters
 const MODEL_SCALE = 0.01;
@@ -706,7 +707,10 @@ window.addEventListener('keydown', event => {
     return;
   }
   keys[event.code] = true;
-  if (event.code === 'KeyR') {
+  if ((event.code === 'Enter' || event.code === 'NumpadEnter') && !event.repeat && state.ready) {
+    event.preventDefault();
+    usePiece(event.shiftKey);
+  } else if (event.code === 'KeyR') {
     reset();
   } else if (event.code === 'KeyC') {
     collisions = !collisions;
@@ -741,6 +745,77 @@ renderer.domElement.addEventListener('pointermove', event => {
     camera.rotation.set(desktopPitch, 0, 0);
   }
 });
+
+// ---- Doors, switches, lights and pieces with states: changed in the home itself ----
+
+const useDirection = new THREE.Vector3();
+// The shapes of each piece a visitor may change, kept apart from the merged meshes to be replaced
+const useGroups = new Map();
+const usedPieces = new THREE.Group();
+modelGroup.add(usedPieces);
+let shownUse = null;
+
+// What the center of the view shows that the home lets a visitor change, or null
+function findUse() {
+  if (!plan || !plan.useReach) {
+    return null;
+  }
+  headPosition();
+  camera.getWorldDirection(useDirection);
+  return visitUse.findUse(plan, head, useDirection);
+}
+state.findUse = findUse;
+
+// Tells what Enter would do, when it changes
+function announceUse() {
+  if (!state.ready || state.using) {
+    return;
+  }
+  const use = findUse();
+  const label = use ? use.label : null;
+  if (label !== shownUse) {
+    shownUse = label;
+    if (label) {
+      showMessage((renderer.xr.isPresenting ? '' : 'Enter - ') + label, 3);
+    }
+  }
+}
+
+// Shows a piece as the program says it is now, in place of the one the page showed
+async function showChange(answer) {
+  const changed = visitUse.applyAnswer(plan, answer);
+  colliders = walk.buildColliders(plan, levelIndex);
+  if (answer.model && changed.length > 0) {
+    const loaded = await visitUse.loadPieces(answer.model, MTLLoader, OBJLoader);
+    visitUse.swapPieces(loaded, changed.map(entry => entry.key), useGroups, key => {
+      const group = new THREE.Group();
+      usedPieces.add(group);
+      return group;
+    });
+  }
+}
+
+async function usePiece(back) {
+  const use = findUse();
+  if (!use || state.using) {
+    return false;
+  }
+  state.using = true;
+  try {
+    const answer = await visitUse.postUse(use.key, back);
+    if (!answer) {
+      showMessage('Only the page of the computer that runs\nSweet Home 3D changes the home', 4);
+      return false;
+    }
+    await showChange(answer);
+    shownUse = null;
+    showMessage('Done: ' + answer.done, 2);
+    return true;
+  } finally {
+    state.using = false;
+  }
+}
+state.usePiece = usePiece;
 
 function handleKeyboard(delta) {
   if (renderer.xr.isPresenting) {
@@ -818,7 +893,14 @@ function chunkOf(position, start, count) {
 // meshes, far too many draw calls for a headset
 function mergeModel(model) {
   const merged = new THREE.Group();
+  const usable = new Set();
+  for (const entry of plan ? [...(plan.furniture || []), ...(plan.openings || [])] : []) {
+    if (entry.use) {
+      usable.add(entry.key);
+    }
+  }
   const kept = [];
+  const usableNodes = [];
   const parts = [];
   const materials = new Map();
   const geometries = [];
@@ -828,6 +910,12 @@ function mergeModel(model) {
       state.meshes++;
     }
     if (node === model || node.isGroup && !node.isMesh) {
+      return;
+    }
+    const useKey = node.isMesh ? visitUse.keyOf(node.name) : null;
+    if (useKey && usable.has(useKey)) {
+      // What a visitor may change keeps its own shapes
+      usableNodes.push([useKey, node]);
       return;
     }
     const geometry = node.geometry;
@@ -863,6 +951,15 @@ function mergeModel(model) {
   });
   for (const node of kept) {
     merged.attach(node);
+  }
+  for (const [key, node] of usableNodes) {
+    let group = useGroups.get(key);
+    if (!group) {
+      group = new THREE.Group();
+      useGroups.set(key, group);
+      usedPieces.add(group);
+    }
+    group.add(node);
   }
   for (const part of mergeParts(parts)) {
     const geometry = new THREE.BufferGeometry();
@@ -942,6 +1039,12 @@ async function load() {
       throw new Error('The exported home is empty.');
     }
     modelGroup.add(model);
+    // What was changed from a page since the home was exported
+    if (plan && plan.useReach) {
+      for (const change of await visitUse.getChanges()) {
+        await showChange(change);
+      }
+    }
     if (!plan) {
       // Without the plan, stand in the middle of the model
       const bounds = new THREE.Box3().setFromObject(modelGroup);
@@ -983,6 +1086,7 @@ renderer.setAnimationLoop(() => {
     }
     handleControllers(delta);
     handleKeyboard(delta);
+    announceUse();
     if (messagePanel.visible && performance.now() > messageTimeout) {
       messagePanel.visible = false;
     }

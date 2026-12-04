@@ -71,12 +71,15 @@ function addWallBoxes(world, wall, x1, z1, x2, z2, base, openings) {
     add(gap.from, gap.to, base, sill);
     add(gap.from, gap.to, sill + gap.opening.height, top);
     // The door or the window itself
-    if (!gap.opening.panel && gap.to - gap.from > 0.05) {
+    // A doorway without a leaf has nothing to open: it is walked through
+    if (!gap.opening.panel && !gap.opening.passage && gap.to - gap.from > 0.05) {
       const middle = (gap.from + gap.to) / 2;
       const panel = box(gap.opening.door ? 'door' : 'window', gap.opening.key, x1 + ux * middle, z1 + uz * middle,
           (gap.to - gap.from) / 2, Math.max(0.03, Math.min(half, gap.opening.depth / 2)), angle,
           sill, sill + gap.opening.height);
-      panel.open = false;
+      // A door left open in the home is drawn open: it stays so
+      panel.homeOpen = !!gap.opening.open;
+      panel.open = panel.homeOpen;
       panel.wallKey = wall.key;
       gap.opening.panel = panel;
       world.solids.push(panel);
@@ -443,7 +446,7 @@ export function findDoor(world, player, reach = 2.2) {
   const sin = Math.sin(player.yaw);
   const cos = Math.cos(player.yaw);
   for (const panel of world.panels) {
-    if (panel.kind !== 'door' || !panel.active
+    if (panel.kind !== 'door' || !panel.active || panel.homeOpen
         || panel.y1 < player.y + 0.3 || panel.y0 > player.y + PLAYER_HEIGHT) {
       continue;
     }
@@ -465,6 +468,20 @@ export function findDoor(world, player, reach = 2.2) {
     }
   }
   return best;
+}
+
+/**
+ * Puts the box of a piece of furniture where its entry of the plan now tells it is.
+ */
+export function updatePiece(world, piece) {
+  const level = world.levels[piece.level];
+  for (const solid of world.solids) {
+    if (solid.kind === 'furniture' && solid.key === piece.key && level) {
+      Object.assign(solid, {cx: piece.x, cz: piece.z, hx: piece.width / 2, hz: piece.depth / 2,
+          cos: Math.cos(piece.angle), sin: Math.sin(piece.angle),
+          y0: level.elevation + piece.elevation, y1: level.elevation + piece.elevation + piece.height});
+    }
+  }
 }
 
 /**
@@ -516,7 +533,7 @@ export function rebuild(world) {
   for (const solid of world.solids) {
     solid.active = true;
     if (solid.kind === 'door') {
-      solid.open = false;
+      solid.open = !!solid.homeOpen;
     }
   }
   for (const entry of world.stairs) {

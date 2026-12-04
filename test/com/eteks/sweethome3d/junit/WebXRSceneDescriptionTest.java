@@ -11,6 +11,7 @@
 package com.eteks.sweethome3d.junit;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
@@ -216,6 +217,48 @@ public class WebXRSceneDescriptionTest {
   }
 
   @Test
+  @SuppressWarnings("unchecked")
+  public void testWhatTheVisitKeyDoesIsDescribed() throws Exception {
+    Home home = new Home(250);
+    home.addWall(new Wall(0, 200, 400, 200, 10, 250));
+    com.eteks.sweethome3d.model.HomePieceOfFurniture door = createDoor(200, 200);
+    home.addPieceOfFurniture(door);
+    // A page that can't change the home tells nothing about the key
+    Map<String, Object> scene = (Map<String, Object>)JSONParser.parse(WebXRSceneDescription.toJSON(home));
+    assertNull(scene.get("useReach"));
+    assertNull(((Map<String, Object>)((List<Object>)scene.get("openings")).get(0)).get("use"));
+
+    Map<String, String> labels = new java.util.HashMap<String, String>();
+    labels.put(WebXRSceneDescription.getKey(door), "open Door");
+    scene = (Map<String, Object>)JSONParser.parse(WebXRSceneDescription.toJSON(home, labels, 250));
+    assertEquals(2.5, ((Number)scene.get("useReach")).doubleValue(), 1e-4);
+    assertEquals("open Door", ((Map<String, Object>)((List<Object>)scene.get("openings")).get(0)).get("use"));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  public void testDoorwaysLightsAndRoomNamesAreDescribed() throws Exception {
+    Home home = new Home(250);
+    home.addWall(new Wall(0, 200, 400, 200, 10, 250));
+    com.eteks.sweethome3d.model.HomePieceOfFurniture door = createDoor(200, 200);
+    home.addPieceOfFurniture(door);
+    com.eteks.sweethome3d.model.Room room = new com.eteks.sweethome3d.model.Room(new float [][] {{0, 0}, {400, 0}, {400, 200}, {0, 200}});
+    room.setName("Hall");
+    home.addRoom(room);
+    Map<String, Object> scene = (Map<String, Object>)JSONParser.parse(WebXRSceneDescription.toJSON(home));
+    Map<String, Object> opening = (Map<String, Object>)((List<Object>)scene.get("openings")).get(0);
+    // A door without sash is a doorway that is walked through, closed in the home
+    assertEquals(Boolean.valueOf(((com.eteks.sweethome3d.model.HomeDoorOrWindow)door).getSashes().length == 0), opening.get("passage"));
+    assertEquals(Boolean.FALSE, opening.get("open"));
+    assertEquals("Hall", ((Map<String, Object>)((List<Object>)scene.get("rooms")).get(0)).get("name"));
+    assertTrue(((List<Object>)scene.get("lights")).isEmpty());
+    // Opened in the home, it is open in the game
+    door.setProperty("assistantOpeningAngle", "90");
+    scene = (Map<String, Object>)JSONParser.parse(WebXRSceneDescription.toJSON(home));
+    assertEquals(Boolean.TRUE, ((Map<String, Object>)((List<Object>)scene.get("openings")).get(0)).get("open"));
+  }
+
+  @Test
   public void testViewerFilesAreWritten() throws Exception {
     File folder = Files.createTempDirectory("sh3d-webxr-test").toFile();
     try {
@@ -233,8 +276,16 @@ public class WebXRSceneDescriptionTest {
       assertTrue(gameScript.contains("./webxr-notes-ui.js"));
       assertTrue(new File(folder, "webxr-notes-ui.js").isFile());
       assertTrue(new File(folder, "webxr-notes.js").isFile());
+      // What the key of the visit changes
+      assertTrue(gameScript.contains("./webxr-use.js"));
+      assertTrue(gameScript.contains("./webxr-game-play.js"));
+      assertTrue(new File(folder, "webxr-game-play.js").isFile());
+      assertTrue(gameScript.contains("./webxr-game-avatar.js"));
+      assertTrue(new File(folder, "webxr-game-avatar.js").isFile());
+      assertTrue(new File(folder, "webxr-use.js").isFile());
       String viewer = new String(Files.readAllBytes(new File(folder, "webxr-viewer.js").toPath()), "UTF-8");
       assertTrue(viewer.contains("./webxr-walk.js"));
+      assertTrue(viewer.contains("./webxr-use.js"));
       assertTrue(new File(folder, "webxr-walk.js").length() > 0);
       assertTrue(viewer.contains("./webxr-merge.js"));
       assertTrue(new File(folder, "webxr-merge.js").length() > 0);
