@@ -1624,6 +1624,10 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
       this.home.getObserverCamera().removePropertyChangeListener(this.sunListener);
     }
     homeEnvironment.removePropertyChangeListener(HomeEnvironment.Property.WALLS_ALPHA, this.wallsAlphaListener);
+    if (this.wallFraming != null) {
+      this.wallFraming.dispose();
+      this.wallFraming = null;
+    }
     homeEnvironment.removePropertyChangeListener(HomeEnvironment.Property.DRAWING_MODE, this.drawingModeListener);
     this.home.removePropertyChangeListener(com.eteks.sweethome3d.viewcontroller.HomeSystems.HIDDEN_IN_3D_PROPERTY, this.systemLayersListener);
     homeEnvironment.removePropertyChangeListener(HomeEnvironment.Property.SUBPART_SIZE_UNDER_LIGHT, this.subpartSizeListener);
@@ -4722,6 +4726,16 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
       this.home.addSelectionListener(this.selectionListener);
       // Add environment listeners
       addEnvironmentListeners();
+      // The framing of the walls, shown behind the walls seen through when the studs are shown:
+      // shapes of the scene only, the home gets no piece for them
+      this.wallFraming = new WallFraming3D(this.home, homeRoot, new Runnable() {
+          public void run() {
+            if (openGLView != null) {
+              openGLView.repaint();
+            }
+            clearPrintedImageCache();
+          }
+        });
       // Should update shadow on floor too but in the facts
       // User Interface doesn't propose to modify the furniture of a home
       // that displays shadow on floor yet
@@ -5397,6 +5411,9 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
     } else {
       group.insertChild(object3D, index);
     }
+    if (this.wallFraming != null && listenToHomeUpdates) {
+      this.wallFraming.scheduleUpdate();
+    }
     if (this.openGLView != null) {
       this.openGLView.repaint();
     }
@@ -5435,7 +5452,8 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
     return this.object3dFactory;
   }
 
-  private boolean dollHouseView;
+  private boolean       dollHouseView;
+  private WallFraming3D wallFraming;
 
   /**
    * Returns <code>true</code> if the aerial view leaves out the walls that
@@ -5532,6 +5550,9 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
   private void deleteObject(Selectable homeObject) {
     this.homeObjects.get(homeObject).detach();
     this.homeObjects.remove(homeObject);
+    if (this.wallFraming != null) {
+      this.wallFraming.scheduleUpdate();
+    }
     if (this.homeObjectsToUpdate != null
         && this.homeObjectsToUpdate.contains(homeObject)) {
       this.homeObjectsToUpdate.remove(homeObject);
@@ -5559,6 +5580,10 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
    * Updates 3D <code>objects</code> later. Should be invoked from Event Dispatch Thread.
    */
   private void updateObjects(Collection<? extends Selectable> objects) {
+    if (this.wallFraming != null) {
+      // The framing follows the walls, their doors and their windows
+      this.wallFraming.scheduleUpdate();
+    }
     if (this.homeObjectsToUpdate != null) {
       this.homeObjectsToUpdate.addAll(objects);
     } else {

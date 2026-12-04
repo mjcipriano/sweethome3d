@@ -243,6 +243,7 @@ public class AssistantCommandExecutor {
   private final AssistantShapeCommands     shapeCommands;
   private final AssistantWallFinishCommands wallFinishCommands;
   private final AssistantWallSplitCommands wallSplitCommands;
+  private final AssistantStudCommands studCommands;
   private final AssistantCutOutCommands cutOutCommands;
   private final AssistantRailingCommands   railingCommands;
   private final AssistantStateCommands     stateCommands;
@@ -283,6 +284,7 @@ public class AssistantCommandExecutor {
     this.shapeCommands = new AssistantShapeCommands(home, preferences, homeController, this);
     this.wallFinishCommands = new AssistantWallFinishCommands(home, homeController, this);
     this.wallSplitCommands = new AssistantWallSplitCommands(home, homeController, this);
+    this.studCommands = new AssistantStudCommands(home, homeController, this);
     this.cutOutCommands = new AssistantCutOutCommands(home, homeController, this);
     this.railingCommands = new AssistantRailingCommands(home, homeController, this);
     this.stateCommands = new AssistantStateCommands(home, homeController, this);
@@ -1428,6 +1430,7 @@ public class AssistantCommandExecutor {
                && !this.stateCommands.apply(action, command, tally, notes)
                && !this.visitCommands.apply(action, command, tally, notes)
                && !this.wallSplitCommands.apply(action, command, tally, notes)
+               && !this.studCommands.apply(action, command, tally, notes)
                && !this.cutOutCommands.apply(action, command, tally, notes)) {
       this.planCommands.apply(action, command, tally, notes);
     }

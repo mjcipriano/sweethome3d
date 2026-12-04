@@ -446,6 +446,12 @@ public class HomeToolsMenus {
         }
       });
     menu.add(xrayItem);
+    // The studs of the walls: drawn in the plan, the form of the selected walls and the tool of the plan
+    WallStudsMenu.addItems(menu, this.parent, this.home, this.controller, new SystemsPalette.CommandRunner() {
+        public String run(Map<String, Object> command) {
+          return runCommands(command);
+        }
+      });
     menu.add(item("Route the circuit of the selected device", new Runnable() {
         public void run() {
           for (HomePieceOfFurniture piece : getSelected(HomePieceOfFurniture.class)) {

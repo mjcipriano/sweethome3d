@@ -748,9 +748,12 @@ drilled.
 - The runs in the wall, as lines in the color of their trade, and a circle
   where a run goes through the wall. The devices of the other side are drawn
   as outlines. `"xray":false` leaves the runs and these outlines out.
-- `"studs":true` draws the studs as the framing estimate lays them, every
-  `stud_spacing` cm (40.64 by default) from the start point of the wall, with
-  the ones at the sides of the openings and their headers. It isn't a survey.
+- `"studs":true` draws the studs of the wall: the layout stored by the
+  command `set_wall_studs`, as-built studs darker, with their positions in
+  the answer ([Studs of walls](MCP_COMMANDS.md#studs-of-walls)). A wall
+  without layout gets the studs of the framing estimate, every
+  `stud_spacing` cm (40.64 by default) from its start point, with the ones
+  at the sides of the openings and their headers: that isn't a survey.
 - `room` or `face` (`left` or `right`, seen from the start point of the wall to
   its end point) chooses the side. Without them, it is the side with the most
   devices. Seen from its left side, the start of a wall is at the right of the

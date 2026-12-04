@@ -147,6 +147,41 @@ may lose its permission to run - then use `sh view-in-browser.sh`.
 The 360 degree panorama (`docs/VIEW_3D_NAVIGATION.md`) needs none of this:
 its `index.html` contains the picture and opens with a double click.
 
+## Studs of walls
+
+A wall keeps where its studs are, so that the plan, the 3D view, the
+elevation of a wall and the framing estimate show the wall as it was built.
+
+1. Select one or more walls and choose **Plan > Building systems > Studs of
+   the selected walls...**. Give the spacing (16 in, 24 in, 40 cm and 60 cm
+   are one click away), the distance from an end of the wall to its first
+   stud, and that end. Check **As built** when you measured them, and write
+   in **Source** how: a stud finder, a photo of the open wall, the plans.
+2. For a wall measured stud by stud, select it alone: type each distance
+   and click **Add**, and check **Only the studs listed** to leave the
+   regular studs out. **Reset to regular spacing** forgets them. The drawing
+   at the top shows the wall from above with its openings and its studs.
+3. Or find the studs in the plan: **Stud tool** in the same menu. Click a
+   wall where a stud is - the distances to the two ends of the wall follow
+   the pointer, by half a centimeter -, drag a stud to move it, right-click
+   it or press Delete to remove it, and press Escape when it's done.
+
+**Studs in the plan** draws them inside the walls: the ones that were
+measured solid, the assumed ones lighter and outlined, blocking as a thin
+line. With **X-ray walls in the 3D view** also on, the 3D view shows the
+plates, the studs, the headers and the sills behind the walls. Nothing is
+added to the furniture of the home for that.
+
+The studs at the ends of a wall and beside its doors and windows are always
+there: they follow the wall and its openings. Round walls have no studs.
+The commands, what is stored and the limits are in
+[Studs of walls](MCP_COMMANDS.md#studs-of-walls) of the command reference.
+
+`viewcontroller/HomeWallStuds` holds the layout and computes the members;
+`swing/PlanStudsPainter`, `swing/WallFraming3D`, `swing/WallStudsPanel` and
+`swing/WallStudsTool` show and edit them (`HomeWallStudsTest`,
+`WallStudsPlanTest`, `WallFraming3DTest`).
+
 ## Implementation
 
 - `viewcontroller/AssistantDesignCommands` - `replace_furniture`,
@@ -180,6 +215,9 @@ from the menus. Each item runs one change that **Edit > Undo** reverts.
 | | Connect the selected switches and lights | The switches turn these lights on; a click on a switch during a virtual visit does it |
 | | Plan preset, Legend of the devices in the plan | An electrical, plumbing or HVAC plan over faded furniture, or a plan without devices; and their legend |
 | | Check the systems, Panel schedule | Advice about the devices, and the breakers with their loads |
+| | Studs in the plan | Draws the studs inside the walls at their size - as-built ones solid, assumed ones lighter - and the framing in the 3D view while **X-ray walls in the 3D view** is on. See [Studs of walls](#studs-of-walls) |
+| | Studs of the selected walls... | Spacing, first stud, end they are measured from, lumber, as built or assumed, and for one wall the list of its studs, with a drawing of the wall that follows what is typed |
+| | Stud tool: add, move and remove studs in the plan | A click on a wall adds a stud where it was found, dragging moves one, a right click or Delete removes it, Escape ends |
 | | Add a symbol... | On the selected wall at a distance from its start, or at the middle of the selected room, to move as a piece of furniture |
 | | Outlets along the walls of the selected rooms... | At a regular distance, leaving doors free |
 | **Plan** | Measure the selection | One piece: the free space on its four sides. Two items: the distance between them. More: the size they take together |
