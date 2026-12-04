@@ -114,7 +114,7 @@ class AssistantScheduleCommands {
         + "  {\"action\":\"list_symbols\"}  (the types of symbols, where each one is fixed and its default height)\n"
         + "  {\"action\":\"framing_estimate\",\"ids\":[\"W1\",\"W2\"],\"level\":\"<level>\",\"stud_spacing\":40.64,\"stud\":\"2x4|2x6\","
         + "\"plates\":3,\"header\":\"2x8\",\"waste\":0.1}  (the lumber of the given straight walls, or of all of them, framed in wood: "
-        + "studs every stud_spacing cm plus 2 per opening and 2 per corner, plates, doubled headers over the openings, sheathing and "
+        + "studs every stud_spacing cm plus 2 per opening and 2 per corner - or the studs of the layout a wall got from set_wall_studs -, plates, doubled headers over the openings, sheathing and "
         + "drywall surface net of openings; in pieces, meters, feet and board feet. An ESTIMATE for a budget, not a structural design)\n";
   }
 
@@ -1217,6 +1217,7 @@ class AssistantScheduleCommands {
     int roundWalls = 0;
     int studCount = 0;
     int openingCount = 0;
+    int storedLayouts = 0;
     double wallLength = 0;
     double studLength = 0;
     double headerLength = 0;
@@ -1235,6 +1236,15 @@ class AssistantScheduleCommands {
         continue;
       }
       int wallStuds = (int)Math.ceil(quantity.length / spacing - 1E-6) + 1 + 2 * quantity.openings.size();
+      HomeWallStuds.Layout storedLayout = HomeWallStuds.getLayout(wall);
+      if (storedLayout != null) {
+        // The studs of the layout stored with the wall
+        int storedStuds = HomeWallStuds.getStudCount(HomeWallStuds.getMembers(wall, storedLayout, quantity));
+        if (storedStuds > 0) {
+          wallStuds = storedStuds;
+          storedLayouts++;
+        }
+      }
       double wallHeaders = 0;
       for (HomeQuantities.Opening opening : quantity.openings) {
         wallHeaders += opening.width + 2 * 7.6;
@@ -1258,7 +1268,8 @@ class AssistantScheduleCommands {
       surface += quantity.getNetSide() * 2;
       if (wallCount <= 40) {
         lines.append("\n- ").append(getId(wall)).append(": ").append(format(quantity.length / 100, 2)).append(" m long, ")
-            .append(format(quantity.height / 100, 2)).append(" m high, ").append(wallStuds).append(" studs");
+            .append(format(quantity.height / 100, 2)).append(" m high, ").append(wallStuds).append(" studs")
+            .append(storedLayout != null ? " (its stored layout)" : "");
         if (!quantity.openings.isEmpty()) {
           lines.append(", ").append(quantity.openings.size()).append(quantity.openings.size() == 1 ? " opening" : " openings")
               .append(", ").append(format(wallHeaders / 100, 2)).append(" m of header");
@@ -1289,6 +1300,10 @@ class AssistantScheduleCommands {
         .append(" cm plus one at the end of each wall, 2 more for each of the ").append(openingCount)
         .append(openingCount == 1 ? " opening" : " openings").append(" and for each of the ").append(corners.size())
         .append(corners.size() == 1 ? " corner)" : " corners)");
+    if (storedLayouts > 0) {
+      text.append(". ").append(storedLayouts).append(storedLayouts == 1 ? " wall has" : " walls have")
+          .append(" a layout of studs stored by set_wall_studs: the studs of such a wall are counted as they are there");
+    }
     text.append("\n- Plates: ").append(describeLength(plateLength)).append(" of ").append(studName).append(" (")
         .append(format(plates)).append(" along each wall)");
     text.append("\n- Headers: ").append(openingCount).append(openingCount == 1 ? " header, " : " headers, ")

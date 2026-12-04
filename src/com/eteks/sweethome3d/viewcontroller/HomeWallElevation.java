@@ -33,8 +33,11 @@ import com.eteks.sweethome3d.model.Wall;
  * The elevation of one side of a wall, seen square on from the room: its doors and its windows, the
  * devices of the building systems that stand on it at their height, the runs in the wall and the
  * ones that cross it, and its studs. It is the drawing that tells where a wall can be drilled.
+ * {@link #draw(int, int, boolean, double, List) draw} lays the wall out in a rectangle of pixels and
+ * returns shapes to paint; after it, {@link #getOffsetAt(double) getOffsetAt} and
+ * {@link #getHeightAt(double) getHeightAt} give back the place in the wall of a point of the drawing.
  */
-final class HomeWallElevation {
+public final class HomeWallElevation {
   private static final int ELECTRICAL_COLOR = 0xFFA93226;
   private static final int PLUMBING_COLOR = 0xFF1F618D;
   private static final int HOT_COLOR = 0xFFC0392B;
@@ -51,7 +54,7 @@ final class HomeWallElevation {
   private double        originX;
   private double        floorY;
 
-  HomeWallElevation(Home home, Wall wall, boolean left) {
+  public HomeWallElevation(Home home, Wall wall, boolean left) {
     this.home = home;
     this.wall = wall;
     this.left = left;
@@ -59,10 +62,69 @@ final class HomeWallElevation {
   }
 
   /**
+   * Lays the wall out in a drawing of the given size, without drawing it.
+   */
+  public void layout(int width, int height) {
+    double top = getTop();
+    this.scale = Math.max(this.length * 1.25 / width, top * 1.5 / height);
+    this.originX = (width - this.length / this.scale) / 2;
+    this.floorY = height / 2. + top / this.scale / 2;
+  }
+
+  private double getTop() {
+    float wallHeight = this.wall.getHeight() != null ? this.wall.getHeight() : this.home.getWallHeight();
+    float wallHeightAtEnd = this.wall.getHeightAtEnd() != null ? this.wall.getHeightAtEnd() : wallHeight;
+    return Math.max(wallHeight, wallHeightAtEnd);
+  }
+
+  /**
+   * Returns the count of cm a pixel of the drawing shows.
+   */
+  public double getScale() {
+    return this.scale;
+  }
+
+  /**
+   * Returns <code>true</code> if the drawing shows the left side of the wall: its start point is then at the right.
+   */
+  public boolean isLeft() {
+    return this.left;
+  }
+
+  /**
+   * Returns the abscissa in the drawing of a point of the wall at a distance from its start point.
+   */
+  public float getXAt(double offset) {
+    return getX(offset);
+  }
+
+  /**
+   * Returns the ordinate in the drawing of a height above the floor of the wall.
+   */
+  public float getYAt(double height) {
+    return getY(height);
+  }
+
+  /**
+   * Returns the distance from the start point of the wall of the point drawn at an abscissa.
+   */
+  public double getOffsetAt(double x) {
+    double abscissa = (x - this.originX) * this.scale;
+    return this.left ? this.length - abscissa : abscissa;
+  }
+
+  /**
+   * Returns the height above the floor of the wall of the point drawn at an ordinate.
+   */
+  public double getHeightAt(double y) {
+    return (this.floorY - y) * this.scale;
+  }
+
+  /**
    * Returns the side of a wall that faces a room, the one with the most devices if <code>room</code>
    * is <code>null</code>, or the left one.
    */
-  static boolean getFace(Home home, Wall wall, Room room) {
+  public static boolean getFace(Home home, Wall wall, Room room) {
     if (room != null) {
       double [] place = AssistantDeviceCommands.getPlaceOnWall(wall, wall.getLength() / 2, true, 30);
       return room.containsPoint((float)place [0], (float)place [1], 1);
@@ -126,15 +188,13 @@ final class HomeWallElevation {
    * Adds the shapes of the elevation to <code>shapes</code>, for a picture of the given size, and
    * returns what it shows.
    * @param xray        <code>true</code> to draw the runs in the wall and the devices of its other side
-   * @param studSpacing the distance between studs in cm, or 0 to draw none
+   * @param studSpacing the distance in cm between the studs of a wall that has no stored layout, or 0 to draw no stud
    */
-  String draw(int width, int height, boolean xray, double studSpacing, List<Object []> shapes) {
+  public String draw(int width, int height, boolean xray, double studSpacing, List<Object []> shapes) {
     float wallHeight = this.wall.getHeight() != null ? this.wall.getHeight() : this.home.getWallHeight();
     float wallHeightAtEnd = this.wall.getHeightAtEnd() != null ? this.wall.getHeightAtEnd() : wallHeight;
     double top = Math.max(wallHeight, wallHeightAtEnd);
-    this.scale = Math.max(this.length * 1.25 / width, top * 1.5 / height);
-    this.originX = (width - this.length / this.scale) / 2;
-    this.floorY = height / 2. + top / this.scale / 2;
+    layout(width, height);
     float levelElevation = this.wall.getLevel() != null ? this.wall.getLevel().getElevation() : 0;
     String wallId = HomeItemIds.getId(this.wall);
     StringBuilder text = new StringBuilder("Elevation of the " + (this.left ? "left" : "right") + " side of the wall " + wallId
@@ -161,35 +221,55 @@ final class HomeWallElevation {
       }
     }
     if (studSpacing >= 10) {
-      int studColor = 0x80A67C52;
-      float studWidth = (float)Math.max(1, 3.8 / this.scale);
+      // The studs of the layout stored with the wall, or the regular ones: the same members as the plan and the 3D view
+      HomeWallStuds.Layout layout = HomeWallStuds.getLayout(this.wall);
+      List<HomeWallStuds.Member> members = HomeWallStuds.getMembers(this.home, this.wall, studSpacing);
+      double meanTop = (wallHeight + wallHeightAtEnd) / 2 - 2 * HomeWallStuds.STUD_THICKNESS;
+      float studWidth = (float)Math.max(1, HomeWallStuds.STUD_THICKNESS / this.scale);
       int count = 0;
-      for (double offset = 0; offset < this.length + 0.5; offset += studSpacing) {
-        boolean inOpening = false;
-        for (HomeQuantities.Opening opening : openings) {
-          inOpening |= offset > opening.start && offset < opening.end;
-        }
-        if (!inOpening) {
-          double studTop = wallHeight + (wallHeightAtEnd - wallHeight) * offset / this.length;
-          shapes.add(shape("line", new float [] {getX(offset), getY(0), getX(offset), getY(studTop)}, null, studColor, studWidth, null));
-          count++;
-        }
-      }
-      for (HomeQuantities.Opening opening : openings) {
-        for (double offset : new double [] {opening.start - 1.9, opening.end + 1.9}) {
-          if (offset > 0 && offset < this.length) {
-            double studTop = wallHeight + (wallHeightAtEnd - wallHeight) * offset / this.length;
-            shapes.add(shape("line", new float [] {getX(offset), getY(0), getX(offset), getY(studTop)}, null, studColor, studWidth, null));
+      int asBuiltCount = 0;
+      for (HomeWallStuds.Member member : members) {
+        int color = member.isAsBuilt() ? 0xD08A5A2B : 0x80A67C52;
+        HomeWallStuds.Kind kind = member.getKind();
+        if (member.isFullStud() || kind == HomeWallStuds.Kind.CRIPPLE) {
+          double offset = member.getPosition();
+          // Under the top of a wall that slopes
+          double studTop = member.getTop() >= meanTop - 0.01
+              ? wallHeight + (wallHeightAtEnd - wallHeight) * offset / this.length - 2 * HomeWallStuds.STUD_THICKNESS
+              : member.getTop();
+          shapes.add(shape("line", new float [] {getX(offset), getY(member.getBottom()), getX(offset), getY(studTop)}, null, color, studWidth, null));
+          if (member.isFullStud()) {
+            count++;
+            if (member.isAsBuilt()) {
+              asBuiltCount++;
+            }
           }
+        } else if (kind == HomeWallStuds.Kind.HEADER || kind == HomeWallStuds.Kind.SILL || kind == HomeWallStuds.Kind.BLOCKING
+                   || kind == HomeWallStuds.Kind.BOTTOM_PLATE) {
+          double middle = (member.getBottom() + member.getTop()) / 2;
+          shapes.add(shape("line", new float [] {getX(member.getStart()), getY(middle), getX(member.getEnd()), getY(middle)},
+              null, color, (float)Math.max(kind == HomeWallStuds.Kind.HEADER ? 2 : 1, (member.getTop() - member.getBottom()) / this.scale), null));
         }
-        // The header over the opening
-        shapes.add(shape("line", new float [] {getX(opening.start), getY(opening.top + 4), getX(opening.end), getY(opening.top + 4)},
-            null, studColor, (float)Math.max(2, 14 / this.scale), null));
       }
-      text.append(" Studs: ").append(count).append(" drawn every ").append(String.valueOf(Math.round(studSpacing * 10) / 10.))
-          .append(" cm from the start point of the wall (the ").append(this.left ? "right" : "left")
-          .append(" end of the drawing), with the ones at the sides of the openings and their headers. It is the layout of the "
-              + "framing estimate, not a survey: check with a stud finder before drilling.");
+      text.append(" Studs: ").append(count).append(" drawn");
+      if (layout != null) {
+        text.append(", the layout stored with the wall (").append(asBuiltCount == count ? "as built" : asBuiltCount > 0
+            ? asBuiltCount + " as built, drawn darker, the other ones assumed" : "assumed").append(")");
+      } else {
+        text.append(" every ").append(String.valueOf(Math.round(studSpacing * 10) / 10.))
+            .append(" cm from the start point of the wall (the ").append(this.left ? "right" : "left").append(" end of the drawing)");
+      }
+      text.append(", with the ones at the sides of the openings, their headers and their sills");
+      if (count > 0 && count <= 40) {
+        List<Double> positions = new ArrayList<Double>();
+        for (Double position : HomeWallStuds.getStudPositions(members)) {
+          positions.add(Double.valueOf(getAbscissa(position.doubleValue())));
+        }
+        java.util.Collections.sort(positions);
+        text.append(", at ").append(HomeWallStuds.formatPositions(positions)).append(" cm from the left end");
+      }
+      text.append(asBuiltCount == count && count > 0 ? "." : ". " + (layout != null ? "The assumed studs are" : "It is")
+          + " the layout of the framing estimate, not a survey: check with a stud finder before drilling.");
     }
 
     // Doors and windows

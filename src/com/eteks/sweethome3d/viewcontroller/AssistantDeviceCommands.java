@@ -128,7 +128,7 @@ final class AssistantDeviceCommands {
         + "marks an outlet protected from the load side of a GFCI before it. A device given by \"x\" and \"y\" goes to the "
         + "selected level if it has a room there, else to the only level that has one, and the answer names it; out of "
         + "the rooms and the walls of its level it gets a warning unless \"outside\":true. \"snap\":\"studs\" puts a device of "
-        + "a wall beside the closest stud, counted every \"stud_spacing\" cm (40.64 by default) from the start of the wall. Equipment: ceiling_return (or "
+        + "a wall beside the closest stud of the layout stored by set_wall_studs, or counted every \"stud_spacing\" cm (40.64 by default) from the start of a wall that has none. Equipment: ceiling_return (or "
         + "return_grille with \"mount\":\"ceiling\"), air_handler, furnace, condenser, attic_ladder, junction_box, manifold. "
         + "Types and default heights: "
         + "list_devices. It has the tags of its trade and of its system, as electrical and electrical.power, which hide_layer, "
@@ -192,7 +192,7 @@ final class AssistantDeviceCommands {
         + "for the data, phone, coax, fiber, security, audio and control ones - or all of them; "
         + "\"legend\" draws the legend of the devices shown at the right of the plan; \"lock\":true keeps the devices and "
         + "the runs from being moved with the pointer, the ones of one trade or layer with \"system\":\"electrical\"; \"xray_walls\":true makes the walls of the 3D view three quarters "
-        + "transparent, in the application and in the pictures, until \"xray_walls\":false. Switch legs - dashed curves from a switch to "
+        + "transparent, in the application and in the pictures, until \"xray_walls\":false; \"studs\":true draws the studs of the walls in the plan, and the framing in the 3D view while its walls are seen through, until \"studs\":false. Switch legs - dashed curves from a switch to "
         + "the lights it controls - and the circuit of each device are drawn with the devices)\n"
         + "  {\"action\":\"add_run\",\"from\":\"F12\",\"to\":\"F40\",\"system\":\"electrical.power\",\"size\":\"12/2 NM\","
         + "\"via\":\"ceiling|floor|vent\",\"circuit\":\"B-12\",\"status\":\"assumed\"}  (a cable, a pipe or a duct inside the walls, "
@@ -283,11 +283,18 @@ final class AssistantDeviceCommands {
    * Chooses what the plan shows of the building systems.
    */
   private void setPlanPreset(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
-    if (!command.has("preset") && !command.has("legend") && !command.has("lock") && !command.has("xray_walls")) {
+    if (!command.has("preset") && !command.has("legend") && !command.has("lock") && !command.has("xray_walls") && !command.has("studs")) {
       throw new IOException("give the \"preset\" (" + join(HomeSystems.getPresets(), ", ") + ", or \"none\"), \"legend\":true|false, "
-          + "\"lock\":true|false or \"xray_walls\":true|false");
+          + "\"lock\":true|false, \"xray_walls\":true|false or \"studs\":true|false");
     }
     List<String> done = new ArrayList<String>();
+    if (command.has("studs")) {
+      // The studs of the walls, in the plan and behind the walls seen through of the 3D view
+      boolean studs = command.getBoolean("studs", true);
+      changeHomeProperty(HomeWallStuds.SHOWN_PROPERTY, studs ? "true" : null);
+      done.add(studs ? "the plan draws the studs of the walls, as-built ones solid and assumed ones outlined, and the 3D view "
+          + "shows the framing while its walls are seen through (\"xray_walls\":true)" : "the studs of the walls aren't drawn");
+    }
     if (command.has("xray_walls")) {
       // The walls of the 3D view seen through, to show what add_run put in them
       Object value = command.getParameters().get("xray_walls");
@@ -1269,7 +1276,20 @@ final class AssistantDeviceCommands {
         if (!(spacing >= 20 && spacing <= 122)) {
           throw new IOException("\"stud_spacing\" goes from 20 to 122 cm: 40.64 for 16 in, 61 for 24 in");
         }
+        // The closest stud of the layout of the wall, or of the regular one when it has none
+        HomeWallStuds.Layout studLayout = HomeWallStuds.getLayout(wall);
         double stud = Math.rint((offset - STUD_WIDTH / 2) / spacing) * spacing + STUD_WIDTH / 2;
+        if (studLayout != null) {
+          double closest = Double.NaN;
+          for (Double position : HomeWallStuds.getStudPositions(HomeWallStuds.getMembers(this.home, wall, spacing))) {
+            if (Double.isNaN(closest) || Math.abs(position.doubleValue() - offset) < Math.abs(closest - offset)) {
+              closest = position.doubleValue();
+            }
+          }
+          if (!Double.isNaN(closest)) {
+            stud = closest;
+          }
+        }
         double beside = STUD_WIDTH / 2 + Math.min(type.width, 12) / 2;
         double snapped = offset >= stud ? stud + beside : stud - beside;
         if (snapped < 0 || snapped > length) {
@@ -1277,8 +1297,10 @@ final class AssistantDeviceCommands {
         }
         if (snapped >= 0 && snapped <= length) {
           offset = snapped;
-          offsetReason += ", beside the stud " + format(Math.max(0, stud)) + " cm from the start of the wall (studs counted every "
-              + format(spacing) + " cm from there: where they would be, not where they are)";
+          offsetReason += ", beside the stud " + format(Math.max(0, stud)) + " cm from the start of the wall ("
+              + (studLayout != null ? "the layout of studs stored with the wall, " + (studLayout.isAsBuilt() ? "as built"
+                  : studLayout.hasMeasuredStuds() ? "partly measured" : "assumed") + ")"
+                  : "studs counted every " + format(spacing) + " cm from there: where they would be, not where they are)");
         }
       }
       String side = command.getString("side");
@@ -3408,55 +3430,29 @@ final class AssistantDeviceCommands {
   private static final double STUD_WIDTH = 3.8;
 
   /**
-   * Returns pieces that show the framing of the straight walls for an X-ray picture: a bottom plate, a
-   * double top plate, studs every <code>spacing</code> cm from the start of each wall, and around each
-   * door and window its king studs, its header and its sill. It is where studs would be by the usual
-   * rules, not where they are.
+   * Returns pieces that show the framing of the straight walls for an X-ray picture: plates, the studs
+   * of the layout stored with each wall or every <code>spacing</code> cm from the start of a wall that
+   * has none, and around each door and window its king studs, its header and its sill.
+   * The members are the ones of {@link HomeWallStuds}.
    */
   List<HomePieceOfFurniture> createFraming(double spacing) {
     List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
     for (HomeQuantities.WallQuantity quantity : new HomeQuantities(this.home).getWallQuantities()) {
       Wall wall = quantity.wall;
       double length = wall.getLength();
-      if (!HomeQuantities.isStraight(wall) || length < 10 || wall.getLevel() != null && !wall.getLevel().isViewable()
-          || pieces.size() >= 600) {
+      if (wall.getLevel() != null && !wall.getLevel().isViewable() || pieces.size() >= 600) {
         continue;
       }
-      double height = HomeQuantities.getHeight(this.home, wall);
-      double depth = Math.max(3, Math.min(8.9, wall.getThickness() - 2.5));
-      if (height < 30) {
-        continue;
-      }
+      HomeWallStuds.Layout layout = HomeWallStuds.getLayout(wall, spacing);
+      double depth = HomeWallStuds.getDepth(wall, layout);
       List<Map<String, Object>> parts = new ArrayList<Map<String, Object>>();
-      int wood = 0xD9B77E;
-      parts.add(framingPart(0, 0, length, depth, STUD_WIDTH, wood));
-      parts.add(framingPart(0, height - 2 * STUD_WIDTH, length, depth, 2 * STUD_WIDTH, wood));
-      List<double []> openings = new ArrayList<double []>();
-      for (HomeQuantities.Opening opening : quantity.openings) {
-        if (!Double.isNaN(opening.start) && opening.end - opening.start > 10) {
-          openings.add(new double [] {Math.max(0, opening.start), Math.min(length, opening.end), Math.max(0, opening.bottom),
-                                      Math.min(height - 2 * STUD_WIDTH, opening.top)});
-        }
+      for (HomeWallStuds.Member member : HomeWallStuds.getMembers(wall, layout, quantity)) {
+        parts.add(framingPart(member.getPosition() - length / 2, member.getBottom(), member.getEnd() - member.getStart(), depth,
+            member.getTop() - member.getBottom(), member.getKind() == HomeWallStuds.Kind.HEADER ? 0xC9A56A : 0xD9B77E));
       }
-      for (double offset = STUD_WIDTH / 2; offset < length; offset += spacing) {
-        addStud(parts, offset, STUD_WIDTH, height - 2 * STUD_WIDTH, length, depth, openings, wood);
-      }
-      addStud(parts, length - STUD_WIDTH / 2, STUD_WIDTH, height - 2 * STUD_WIDTH, length, depth, openings, wood);
-      for (double [] opening : openings) {
-        // King studs, a header and a sill
-        for (double side : new double [] {opening [0] - STUD_WIDTH / 2, opening [1] + STUD_WIDTH / 2}) {
-          if (side > STUD_WIDTH && side < length - STUD_WIDTH) {
-            parts.add(framingPart(side - length / 2, STUD_WIDTH, STUD_WIDTH, depth, height - 3 * STUD_WIDTH, wood));
-          }
-        }
-        if (opening [3] < height - 2 * STUD_WIDTH - 1) {
-          parts.add(framingPart((opening [0] + opening [1]) / 2 - length / 2, opening [3], opening [1] - opening [0], depth,
-              Math.min(14, height - 2 * STUD_WIDTH - opening [3]), 0xC9A56A));
-        }
-        if (opening [2] > STUD_WIDTH + 5) {
-          parts.add(framingPart((opening [0] + opening [1]) / 2 - length / 2, opening [2] - STUD_WIDTH, opening [1] - opening [0], depth,
-              STUD_WIDTH, wood));
-        }
+      if (parts.isEmpty()) {
+        // A round wall, or a wall too small
+        continue;
       }
       try {
         AssistantGeneratedModel model = AssistantFurnitureBuilder.build(parts, new ArrayList<String>());
@@ -3487,34 +3483,6 @@ final class AssistantDeviceCommands {
     part.put("height", Double.valueOf(height));
     part.put("color", String.format("#%06X", color));
     return part;
-  }
-
-  /**
-   * Adds a stud at a distance from the start of a wall, cut where a door or a window opens.
-   */
-  private static void addStud(List<Map<String, Object>> parts, double offset, double bottom, double top, double length, double depth,
-                              List<double []> openings, int color) {
-    List<double []> spans = new ArrayList<double []>();
-    spans.add(new double [] {bottom, top});
-    for (double [] opening : openings) {
-      if (offset > opening [0] - STUD_WIDTH && offset < opening [1] + STUD_WIDTH) {
-        List<double []> cut = new ArrayList<double []>();
-        for (double [] span : spans) {
-          if (opening [2] > span [0] + 1) {
-            cut.add(new double [] {span [0], Math.min(span [1], opening [2])});
-          }
-          if (opening [3] + 14 < span [1] - 1) {
-            cut.add(new double [] {Math.max(span [0], opening [3] + 14), span [1]});
-          }
-        }
-        spans = cut;
-      }
-    }
-    for (double [] span : spans) {
-      if (span [1] - span [0] > 2) {
-        parts.add(framingPart(offset - length / 2, span [0], STUD_WIDTH, depth, span [1] - span [0], color));
-      }
-    }
   }
 
   /**

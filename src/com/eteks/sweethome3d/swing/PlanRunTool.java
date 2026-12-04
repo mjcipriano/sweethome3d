@@ -257,6 +257,11 @@ public class PlanRunTool implements PlanComponent.DragPointerTool {
   public void pointerReleased(float x, float y) {
   }
 
+  public boolean pointerSecondaryPressed(float x, float y) {
+    // The contextual menu of the plan stays
+    return false;
+  }
+
   public boolean keyPressed(int keyCode) {
     if (keyCode == KeyEvent.VK_ENTER) {
       finish(null);

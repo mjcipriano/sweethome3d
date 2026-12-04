@@ -865,6 +865,7 @@ class AssistantStructureCommands {
       text.append(", left side").append(describeFinish(wall.getLeftSideColor(), wall.getLeftSideTexture()));
       text.append(", right side").append(describeFinish(wall.getRightSideColor(), wall.getRightSideTexture()));
       text.append(this.executor.getWallFinishCommands().describeWall(wall));
+      text.append(", ").append(HomeWallStuds.describe(this.home, wall));
       if (wall.getWallAtStart() != null) {
         text.append(", joined at start to ").append(this.executor.getId(wall.getWallAtStart()));
       }
@@ -1028,7 +1029,7 @@ class AssistantStructureCommands {
     for (String name : names) {
       String value = item.getProperty(name);
       if (value != null && !HomeItemIds.ID_PROPERTY.equals(name) && !HomeItemTags.TAGS_PROPERTY.equals(name)
-          && !AssistantCommandExecutor.CREATED_BY_PROPERTY.equals(name)
+          && !AssistantCommandExecutor.CREATED_BY_PROPERTY.equals(name) && !HomeWallStuds.STUDS_PROPERTY.equals(name)
           // The states of a piece are told in words
           && !HomeFurnitureStates.isStateProperty(name) && !AssistantStateCommands.JOINT_NAMES_PROPERTY.equals(name)) {
         // The description of a roof is the one its commands take back: it is given whole

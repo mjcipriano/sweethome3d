@@ -297,6 +297,7 @@ class AssistantWallSplitCommands {
     }
     // What each part is, from the wall as it is now
     final double sweep = wall.getArcExtent() != null ? wall.getArcExtent().doubleValue() : 0;
+    final double wallLength = wall.getLength();
     final float [][] starts = new float [parts.size()][];
     final float [][] ends = new float [parts.size()][];
     final float [] heights = new float [parts.size()];
@@ -414,6 +415,35 @@ class AssistantWallSplitCommands {
           }
         }
       });
+    // The studs stored with the wall stay where they are: each part gets the ones it has now
+    HomeWallStuds.Layout studs = sweep == 0 ? HomeWallStuds.getLayout(wall) : null;
+    if (studs != null) {
+      final String [] oldStuds = new String [walls.size()];
+      final String [] newStuds = new String [walls.size()];
+      for (int i = 0; i < walls.size(); i++) {
+        oldStuds [i] = walls.get(i).getProperty(HomeWallStuds.STUDS_PROPERTY);
+        newStuds [i] = HomeWallStuds.getPartLayout(studs, wallLength, parts.get(i) [0] * wallLength, parts.get(i) [1] * wallLength).toJson();
+        walls.get(i).setProperty(HomeWallStuds.STUDS_PROPERTY, newStuds [i]);
+      }
+      this.executor.beginTurnUpdate();
+      this.homeController.getUndoableEditSupport().postEdit(new javax.swing.undo.AbstractUndoableEdit() {
+          @Override
+          public void undo() {
+            super.undo();
+            for (int i = 0; i < walls.size(); i++) {
+              walls.get(i).setProperty(HomeWallStuds.STUDS_PROPERTY, oldStuds [i]);
+            }
+          }
+
+          @Override
+          public void redo() {
+            super.redo();
+            for (int i = 0; i < walls.size(); i++) {
+              walls.get(i).setProperty(HomeWallStuds.STUDS_PROPERTY, newStuds [i]);
+            }
+          }
+        });
+    }
     HomeItemIds.ensureIds(this.home);
     return walls;
   }

@@ -204,6 +204,7 @@ import com.eteks.sweethome3d.tools.OperatingSystem;
 import com.eteks.sweethome3d.viewcontroller.Object3DFactory;
 import com.eteks.sweethome3d.viewcontroller.FurniturePlanVisibility;
 import com.eteks.sweethome3d.viewcontroller.HomeSystems;
+import com.eteks.sweethome3d.viewcontroller.HomeWallStuds;
 import com.eteks.sweethome3d.viewcontroller.PlanController;
 import com.eteks.sweethome3d.viewcontroller.PlanView;
 import com.eteks.sweethome3d.viewcontroller.View;
@@ -908,12 +909,20 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
             otherLevelsWallsCache = null;
             wallAreasCache = null;
             repaint();
+          } else if (HomeWallStuds.STUDS_PROPERTY.equals(propertyName)) {
+            repaint();
           }
         }
       };
     for (Wall wall : home.getWalls()) {
       wall.addPropertyChangeListener(wallChangeListener);
     }
+    // The studs of the walls, drawn or not
+    home.addPropertyChangeListener(HomeWallStuds.SHOWN_PROPERTY, new PropertyChangeListener() {
+        public void propertyChange(PropertyChangeEvent ev) {
+          repaint();
+        }
+      });
     home.addWallsListener(new CollectionListener<Wall> () {
         public void collectionChanged(CollectionEvent<Wall> ev) {
           if (ev.getType() == CollectionEvent.Type.ADD) {
@@ -1399,6 +1408,17 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
         @Override
         public void mousePressed(MouseEvent ev) {
           this.lastMousePressedLocation = ev.getPoint();
+          pointerToolPopupTaken = false;
+          if (isEnabled() && pointerTool instanceof DragPointerTool && SwingUtilities.isRightMouseButton(ev)) {
+            // The tool may use the secondary button in place of the contextual menu
+            SwingTools.requestFocusAtMousePress(PlanComponent.this);
+            pointerToolPopupTaken = ((DragPointerTool)pointerTool).pointerSecondaryPressed(
+                convertXPixelToModel(ev.getX()), convertYPixelToModel(ev.getY()));
+            repaint();
+            if (pointerToolPopupTaken) {
+              return;
+            }
+          }
           if (isEnabled() && !ev.isPopupTrigger() && pointerTool != null && SwingUtilities.isLeftMouseButton(ev)) {
             // The tool that takes the pointer gets the click
             SwingTools.requestFocusAtMousePress(PlanComponent.this);
@@ -3208,7 +3228,8 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
 
   /**
    * A tool that also follows the pointer while its button is held, and gets the count of clicks, the
-   * Shift key and the keys it uses, as the one that draws a run point by point.
+   * Shift key, the secondary button and the keys it uses, as the one that draws a run point by point
+   * or the one that moves the studs of the walls.
    */
   public interface DragPointerTool extends PointerTool {
     /**
@@ -3218,15 +3239,21 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     public boolean pointerPressed(float x, float y, int clickCount, boolean shiftDown);
 
     /**
-     * The pointer moved to a point of the plan, its button held or not.
+     * The pointer moved to a point of the plan, its left button held (a drag) or not.
      * @return <code>true</code> if the tool has something under the pointer
      */
     public boolean pointerMoved(float x, float y, boolean pressed, boolean shiftDown);
 
     /**
-     * The left button was released.
+     * The left button was released at a point of the plan.
      */
     public void pointerReleased(float x, float y);
+
+    /**
+     * The secondary button was pressed at a point of the plan, while this tool takes the pointer.
+     * @return <code>true</code> if the tool used the click: the contextual menu of the plan isn't shown then
+     */
+    public boolean pointerSecondaryPressed(float x, float y);
 
     /**
      * A key was pressed while the plan has the focus.
@@ -3235,8 +3262,10 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     public boolean keyPressed(int keyCode);
   }
 
-  private PointerTool     pointerTool;
-  private DragPointerTool itemEditor;
+  private PointerTool            pointerTool;
+  private DragPointerTool        itemEditor;
+  private boolean                pointerToolPopupTaken;
+  private HomeWallStuds.Cache    wallStudsCache;
 
   /**
    * Sets the tool that edits the selected item in place with its own handles, as the points of a run,
@@ -3267,11 +3296,21 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
   }
 
   /**
+   * Returns the contextual menu of this plan, or <code>null</code> when its pointer tool just used
+   * the click of the secondary button.
+   */
+  @Override
+  public javax.swing.JPopupMenu getComponentPopupMenu() {
+    return this.pointerToolPopupTaken ? null : super.getComponentPopupMenu();
+  }
+
+  /**
    * Sets the tool that takes the pointer of this plan, or <code>null</code> to give it back to the
    * modes of the plan.
    */
   public void setPointerTool(PointerTool pointerTool) {
     this.pointerTool = pointerTool;
+    this.pointerToolPopupTaken = false;
     setCursor(pointerTool != null ? Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR) : null);
     repaint();
   }
@@ -3489,6 +3528,13 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
               (foregroundColor.getBlue() * 2 + backgroundColor.getBlue() * 3) / 5)
         : foregroundColor;
     paintWalls(g2D, selectedItems, level, planScale, backgroundColor, wallsColor, paintMode);
+    if (paintMode != PaintMode.CLIPBOARD && HomeWallStuds.isShown(this.home)) {
+      // The studs inside the walls
+      if (this.wallStudsCache == null) {
+        this.wallStudsCache = new HomeWallStuds.Cache(this.home);
+      }
+      PlanStudsPainter.paintStuds(g2D, this.home, level, planScale, this.wallStudsCache, backgroundColor);
+    }
 
     checkCurrentThreadIsntInterrupted(paintMode);
     // The pieces of lower levels may be outlined or hidden at this level

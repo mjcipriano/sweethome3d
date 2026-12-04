@@ -1560,6 +1560,10 @@ public class HomeMCPHandler {
         "architectural", "electrical", "plumbing", "hvac", "everything"));
     imageProperties.put("systems_legend", property("boolean",
         "true to draw the legend of the devices shown - their symbol, what they are and their count - at the right of the picture"));
+    imageProperties.put("studs", property("boolean",
+        "true draws the studs inside the walls for this picture, at their size: as-built ones solid, assumed ones outlined "
+        + "(the command set_wall_studs stores them); false leaves them out. Default: the option of the home, set by "
+        + "the command set_plan_preset with \"studs\""));
     tools.add(tool("get_plan_image", "Picture of the plan",
         "Returns a PNG picture of the 2D plan of a level (walls, rooms, furniture, "
         + "dimensions), to see the layout or check the result of an edit. x grows to the right "
@@ -1632,9 +1636,10 @@ public class HomeMCPHandler {
     image3DProperties.put("highlight_circuit", property("string", "The name of a circuit: an X-ray picture where its runs are "
         + "drawn thick in magenta and the other ones in gray"));
     image3DProperties.put("studs", property("boolean", "true draws, in an X-ray picture, the framing of the straight walls: plates, "
-        + "studs every 40.64 cm (16 in, or \"stud_spacing\") from the start of each wall, headers and sills at the doors and the "
-        + "windows. It is where studs would be by the usual rules, not where they are"));
-    image3DProperties.put("stud_spacing", property("number", "With studs: the distance between studs in cm (40.64 by default; 61 for 24 in)"));
+        + "the studs of the layout stored by the command set_wall_studs, or every 40.64 cm (16 in, or \"stud_spacing\") from the "
+        + "start of a wall that has none, headers and sills at the doors and the windows. Without a stored layout it is where "
+        + "studs would be by the usual rules, not where they are"));
+    image3DProperties.put("stud_spacing", property("number", "With studs: the distance in cm between the studs of the walls that have no stored layout (40.64 by default; 61 for 24 in)"));
     image3DProperties.put("xray", property("boolean", "true draws the trees and the shrubs built by add_tree and add_shrub pale "
         + "and seen through, to see what is behind them"));
     image3DProperties.put("season", enumProperty("Draws the generated trees and shrubs in this season for this picture, "
@@ -1869,8 +1874,9 @@ public class HomeMCPHandler {
     elevationProperties.put("face", enumProperty("With wall, its side, seen from its start point to its end point "
         + "(default: the one of the room, or the one with the most devices)", "left", "right"));
     elevationProperties.put("xray", property("boolean", "With wall, draws the runs in the wall and the devices of its other side (default true)"));
-    elevationProperties.put("studs", property("boolean", "With wall, draws its studs as the framing estimate lays them (default false)"));
-    elevationProperties.put("stud_spacing", property("number", "With studs, the distance between them in cm (default 40.64)"));
+    elevationProperties.put("studs", property("boolean", "With wall, draws its studs: the layout stored by the command "
+        + "set_wall_studs, as-built studs darker, or the regular layout of the framing estimate (default false)"));
+    elevationProperties.put("stud_spacing", property("number", "With studs, the distance between them in cm in a wall without stored layout (default 40.64)"));
     elevationProperties.put("width", property("number", "Width of the image in pixels (default 1200, at most 2000)"));
     elevationProperties.put("height", property("number", "Height of the image in pixels (default 700, at most 1500)"));
     elevationProperties.put("dimensions", property("boolean", "Draws the width of the building and the heights of its levels and of its top (default true)"));
@@ -2531,6 +2537,9 @@ public class HomeMCPHandler {
     String homeLegend = this.home.getProperty(HomeSystems.LEGEND_PROPERTY);
     boolean presetGiven = arguments.get("preset") instanceof String;
     boolean legendGiven = arguments.get("systems_legend") != null;
+    // The studs of the walls, for this picture only
+    String homeStuds = this.home.getProperty(HomeWallStuds.SHOWN_PROPERTY);
+    boolean studsGiven = arguments.get("studs") != null;
     if (presetGiven && HomeSystems.getPreset((String)arguments.get("preset")) == null) {
       return toolResult("\"preset\" is one of " + HomeSystems.getPresets() + ".", true);
     }
@@ -2538,6 +2547,9 @@ public class HomeMCPHandler {
     try {
       if (presetGiven) {
         this.home.setProperty(HomeSystems.PRESET_PROPERTY, HomeSystems.getPreset((String)arguments.get("preset")));
+      }
+      if (studsGiven) {
+        this.home.setProperty(HomeWallStuds.SHOWN_PROPERTY, bool(arguments, "studs", false) ? "true" : null);
       }
       if (legendGiven) {
         if (!bool(arguments, "systems_legend", false)) {
@@ -2554,6 +2566,9 @@ public class HomeMCPHandler {
           : this.detached ? provider.getPlanImage(this.home, maxSize, level, area)
           : provider.getPlanImage(maxSize, level, area);
     } finally {
+      if (studsGiven) {
+        this.home.setProperty(HomeWallStuds.SHOWN_PROPERTY, homeStuds);
+      }
       if (presetGiven) {
         this.home.setProperty(HomeSystems.PRESET_PROPERTY, homePreset);
       }
@@ -4157,10 +4172,18 @@ public class HomeMCPHandler {
             frame.setLevel(levelIndex >= 0 && levelIndex < drawnHome.getLevels().size() ? drawnHome.getLevels().get(levelIndex) : null);
             drawnHome.addPieceOfFurniture(frame);
           }
+          int storedLayouts = 0;
+          for (com.eteks.sweethome3d.model.Wall wall : this.home.getWalls()) {
+            if (wall.getProperty(HomeWallStuds.STUDS_PROPERTY) != null) {
+              storedLayouts++;
+            }
+          }
           xrayText += " The framing of " + framing.size() + (framing.size() == 1 ? " wall is" : " walls are")
               + " drawn: plates, studs every " + String.format(java.util.Locale.US, "%.1f", Math.max(20, Math.min(122, number(arguments, "stud_spacing", 40.64))))
               + " cm from the start of each wall, and a header and a sill at each door and window - where studs would be by the "
-              + "usual rules, not where they are.";
+              + "usual rules, not where they are."
+              + (storedLayouts > 0 ? " " + storedLayouts + (storedLayouts == 1 ? " wall has" : " walls have")
+                  + " a layout stored by set_wall_studs, drawn in place of the regular one (list_wall_studs gives them)." : "");
         }
       }
       String sunText = "";

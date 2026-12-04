@@ -387,14 +387,6 @@ public class HomeToolsMenus {
           showPalette();
         }
       }));
-    menu.add(item("Draw a run...", new Runnable() {
-        public void run() {
-          // A cable, a pipe or a duct drawn point by point in the plan
-          showPalette();
-          palette.showRuns();
-        }
-      }));
-    installRunEditor();
     menu.add(item("Add a symbol...", new Runnable() {
         public void run() {
           addSymbol();
@@ -415,6 +407,33 @@ public class HomeToolsMenus {
           connectSelection();
         }
       }));
+    menu.addSeparator();
+    // The cables, the pipes and the ducts
+    menu.add(item("Draw a run...", new Runnable() {
+        public void run() {
+          // A cable, a pipe or a duct drawn point by point in the plan
+          showPalette();
+          palette.showRuns();
+        }
+      }));
+    installRunEditor();
+    menu.add(item("Route the circuit of the selected device", new Runnable() {
+        public void run() {
+          for (HomePieceOfFurniture piece : getSelected(HomePieceOfFurniture.class)) {
+            if (HomeSystems.getCircuit(piece) != null) {
+              showMessage("Route a circuit", runCommands(command("route_circuit", "circuit", HomeSystems.getCircuit(piece))));
+              return;
+            }
+          }
+          JOptionPane.showMessageDialog(SwingUtilities.getRootPane(parent), "Select a device that has a circuit first.");
+        }
+      }));
+    // The studs of the walls: drawn in the plan, the form of the selected walls and the tool of the plan
+    WallStudsMenu.addItems(menu, this.parent, this.home, this.controller, new SystemsPalette.CommandRunner() {
+        public String run(Map<String, Object> command) {
+          return runCommands(command);
+        }
+      });
     menu.addSeparator();
     // What the plan shows of the systems
     final JMenu presetMenu = new JMenu("Plan preset");
@@ -456,17 +475,6 @@ public class HomeToolsMenus {
         }
       });
     menu.add(xrayItem);
-    menu.add(item("Route the circuit of the selected device", new Runnable() {
-        public void run() {
-          for (HomePieceOfFurniture piece : getSelected(HomePieceOfFurniture.class)) {
-            if (HomeSystems.getCircuit(piece) != null) {
-              showMessage("Route a circuit", runCommands(command("route_circuit", "circuit", HomeSystems.getCircuit(piece))));
-              return;
-            }
-          }
-          JOptionPane.showMessageDialog(SwingUtilities.getRootPane(parent), "Select a device that has a circuit first.");
-        }
-      }));
     menu.addMenuListener(new javax.swing.event.MenuListener() {
         public void menuSelected(javax.swing.event.MenuEvent ev) {
           xrayItem.setSelected(home.getEnvironment().getWallsAlpha() > 0);

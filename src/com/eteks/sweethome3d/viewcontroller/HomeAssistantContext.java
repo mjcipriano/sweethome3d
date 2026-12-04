@@ -288,6 +288,10 @@ public class HomeAssistantContext {
             .append(") to (").append(format.format(wall.getXEnd())).append(", ")
             .append(format.format(wall.getYEnd())).append(") cm, ")
             .append(format.format(wall.getThickness())).append(" thick");
+        HomeWallStuds.Layout studs = HomeWallStuds.getLayout(wall);
+        if (studs != null && studs.hasMeasuredStuds()) {
+          brief.append(studs.isAsBuilt() ? ", studs as built" : ", studs partly measured");
+        }
         if (wall.getHeight() != null && wall.getHeightAtEnd() != null) {
           brief.append(", height ").append(format.format(wall.getHeight())).append(" to ")
               .append(format.format(wall.getHeightAtEnd()));
@@ -926,6 +930,7 @@ public class HomeAssistantContext {
         + AssistantStateCommands.getReference()
         + AssistantVisitCommands.getReference()
         + AssistantWallSplitCommands.getReference()
+        + AssistantStudCommands.getReference()
         + AssistantCutOutCommands.getReference()
         + "  {\"action\":\"duplicate\",\"id\":\"F1\",\"dx\":N,\"dy\":N,\"count\":N}  (copies of furniture, each shifted by dx,dy)\n"
         + "  {\"action\":\"set_camera\",\"x\":N,\"y\":N,\"height\":N,\"look_at_x\":N,\"look_at_y\":N,\"look_at_height\":N,"

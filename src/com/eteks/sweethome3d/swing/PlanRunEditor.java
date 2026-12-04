@@ -356,6 +356,11 @@ public class PlanRunEditor implements PlanComponent.DragPointerTool {
     run(command);
   }
 
+  public boolean pointerSecondaryPressed(float x, float y) {
+    // The contextual menu of the plan stays
+    return false;
+  }
+
   public boolean keyPressed(int keyCode) {
     if ((keyCode == KeyEvent.VK_DELETE || keyCode == KeyEvent.VK_BACK_SPACE) && this.selectedPoint >= 0) {
       HomePieceOfFurniture run = getSelectedRun();

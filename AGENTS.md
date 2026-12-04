@@ -76,7 +76,10 @@ UTF-8/ASCII.
 - `docs/DESIGN_TOOLS.md`: replace furniture in place, room shapes, decoration
   styles, the home report, the 3D web page export, and the menu items that run
   the commands of the assistant by hand (`swing/HomeToolsMenus`: garden,
-  symbols, schedules, furnishing a room, doors, the sun, measures).
+  symbols, schedules, furnishing a room, doors, the sun, measures). Its
+  section "Studs of walls" covers the studs kept with each wall
+  (`viewcontroller/HomeWallStuds`), drawn in the plan and behind X-ray walls
+  in the 3D view, their form and the stud tool of the plan.
 - `docs/GAME_MODE.md`: Tools > Game mode... - the home played as a video game
   in the browser (walk, jump, climb, fly, doors, breaking), and its physics.
 - `docs/REVIEW_NOTES.md`: notes pinned to walls, furniture and rooms while

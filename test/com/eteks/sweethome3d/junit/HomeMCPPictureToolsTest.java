@@ -859,7 +859,9 @@ public class HomeMCPPictureToolsTest {
     assertTrue(text, text.contains("witch at 450 cm, "));
     assertTrue(text, text.contains("runs in the wall (electrical.power)"));
     assertTrue(text, text.contains("goes through the wall at 300 cm, 60 cm high"));
-    assertTrue(text, text.contains("Studs: 15 drawn every 40.6 cm"));
+    // 15 studs from 1.9 cm every 40.64 cm, and the one of the end of the wall
+    assertTrue(text, text.contains("Studs: 16 drawn every 40.6 cm"));
+    assertTrue(text, text.contains("at 1.9, 42.5, 83.2, "));
     BufferedImage image = images(result).get(0);
     assertEquals(900, image.getWidth());
     assertEquals(500, image.getHeight());
