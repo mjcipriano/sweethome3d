@@ -6278,6 +6278,10 @@ public class HomePane extends JRootPane implements HomeView {
           public byte [] paint(byte [] image, List<Object []> shapes) {
             return paintPlanOverlay(image, shapes);
           }
+
+          public byte [] paint(int width, int height, List<Object []> shapes) {
+            return paintDrawing(width, height, shapes);
+          }
         });
       this.mcpHandler.setModelSizeProvider(new AssistantModelSizeProvider());
       this.mcpHandler.setModelInspector(new AssistantModelInspector());
@@ -7373,6 +7377,24 @@ public class HomePane extends JRootPane implements HomeView {
   /**
    * Returns a picture of the plan with shapes drawn over it.
    */
+  /**
+   * Returns a white PNG image of the given size with shapes drawn on it.
+   */
+  public static byte [] paintDrawing(int width, int height, List<Object []> shapes) {
+    try {
+      BufferedImage picture = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+      Graphics2D g2D = picture.createGraphics();
+      g2D.setColor(Color.WHITE);
+      g2D.fillRect(0, 0, width, height);
+      g2D.dispose();
+      java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+      ImageIO.write(picture, "png", out);
+      return paintPlanOverlay(out.toByteArray(), shapes);
+    } catch (IOException ex) {
+      return null;
+    }
+  }
+
   static byte [] paintPlanOverlay(byte [] image, List<Object []> shapes) {
     try {
       BufferedImage source = ImageIO.read(new java.io.ByteArrayInputStream(image));

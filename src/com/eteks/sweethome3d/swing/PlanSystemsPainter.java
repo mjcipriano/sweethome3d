@@ -71,7 +71,8 @@ final class PlanSystemsPainter {
   static List<HomePieceOfFurniture> getShownDevices(Home home, Level level, String preset) {
     List<HomePieceOfFurniture> devices = new ArrayList<HomePieceOfFurniture>();
     for (HomePieceOfFurniture device : HomeSystems.getDevices(home)) {
-      if (device.isVisible() && device.isAtLevel(level) && HomeSystems.isShown(device, preset)) {
+      if (device.isVisible() && device.isAtLevel(level) && HomeSystems.isShown(device, preset)
+          && !HomeSystems.isLayerHidden(home, device, true)) {
         devices.add(device);
       }
     }
@@ -109,7 +110,8 @@ final class PlanSystemsPainter {
     Graphics2D g = (Graphics2D)g2D.create();
     List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>(home.getFurniture());
     for (HomePieceOfFurniture piece : pieces) {
-      if (!piece.isVisible() || !piece.isAtLevel(level) || !HomeSystems.isRunShown(piece, preset)) {
+      if (!piece.isVisible() || !piece.isAtLevel(level) || !HomeSystems.isRunShown(piece, preset)
+          || HomeSystems.isLayerHidden(home, piece, true)) {
         continue;
       }
       float [][] points = HomeSystems.getRunPoints(piece);
@@ -127,6 +129,7 @@ final class PlanSystemsPainter {
         // Two lines, the width of the duct apart
         g.setColor(HVAC_COLOR);
         g.setStroke(new BasicStroke(Math.max(15, 5 * unit), BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER));
+        applyLayerStyle(g, home, piece, system, unit);
         g.draw(path);
         g.setColor(Color.WHITE);
         g.setStroke(new BasicStroke(Math.max(15, 5 * unit) - 2.4f * unit, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER));
@@ -149,9 +152,36 @@ final class PlanSystemsPainter {
         g.setColor(ELECTRICAL_COLOR);
         g.setStroke(new BasicStroke(1.2f * unit, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
       }
+      applyLayerStyle(g, home, piece, system, unit);
       g.draw(path);
     }
     g.dispose();
+  }
+
+  /**
+   * Gives the color and the line type chosen for the layer of a run, if it has any: a hot supply
+   * line stays red, and the line keeps its width.
+   */
+  private static void applyLayerStyle(Graphics2D g, Home home, HomePieceOfFurniture run, String system, float unit) {
+    if (home.getProperty(HomeSystems.LAYER_STYLES_PROPERTY) == null) {
+      return;
+    }
+    String layer = HomeSystems.getLayer(run);
+    Integer color = HomeSystems.getLayerColor(home, layer);
+    if (color != null && !system.endsWith(".hot")) {
+      g.setColor(new Color(color.intValue()));
+    }
+    String lineType = HomeSystems.getLayerLineType(home, layer);
+    if (lineType != null && g.getStroke() instanceof BasicStroke) {
+      float width = ((BasicStroke)g.getStroke()).getLineWidth();
+      float dash = Math.max(8 * unit, width * 2);
+      float [] dashes = "dashed".equals(lineType) ? new float [] {dash, dash * 0.6f}
+          : "dotted".equals(lineType) ? new float [] {dash * 0.25f, dash * 0.5f}
+          : "dash_dot".equals(lineType) ? new float [] {dash, dash * 0.45f, dash * 0.25f, dash * 0.45f} : null;
+      g.setStroke(dashes != null
+          ? new BasicStroke(width, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 1, dashes, 0)
+          : new BasicStroke(width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+    }
   }
 
   /**

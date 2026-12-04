@@ -57,6 +57,7 @@ import com.eteks.sweethome3d.model.HomePieceOfFurniture;
 import com.eteks.sweethome3d.model.Selectable;
 import com.eteks.sweethome3d.viewcontroller.HomeController;
 import com.eteks.sweethome3d.viewcontroller.HomeItemTags;
+import com.eteks.sweethome3d.viewcontroller.HomeSystems;
 
 /**
  * The user interface of the tags of furniture and of the layers they make:
@@ -340,6 +341,162 @@ public final class FurnitureLayersView {
   }
 
   /**
+   * The layers of the building systems that have devices or runs, under their trade, each one shown
+   * or left out in the plan and in the 3D view.
+   */
+  public static final class SystemLayersTableModel extends AbstractTableModel {
+    private final Home           home;
+    private final HomeController controller;
+    private List<String>         layers;
+    private String               state;
+
+    public SystemLayersTableModel(Home home) {
+      this(home, null);
+    }
+
+    /**
+     * @param controller the controller that makes the changes of this model undoable, or <code>null</code>
+     */
+    public SystemLayersTableModel(Home home, HomeController controller) {
+      this.controller = controller;
+      this.home = home;
+      this.layers = getSystemLayers(home);
+      this.state = getState();
+    }
+
+    private static List<String> getSystemLayers(Home home) {
+      List<String> layers = new ArrayList<String>();
+      for (String layer : HomeSystems.getLayers()) {
+        if (!HomeSystems.getLayerPieces(home, layer).isEmpty()) {
+          layers.add(layer);
+        }
+      }
+      return layers;
+    }
+
+    private String getState() {
+      StringBuilder state = new StringBuilder();
+      for (String layer : this.layers) {
+        state.append(layer).append(HomeSystems.getLayerPieces(this.home, layer).size())
+            .append(HomeSystems.isLayerLocked(this.home, layer) ? "L " : " ");
+      }
+      return state + "/" + this.home.getProperty(HomeSystems.HIDDEN_IN_PLAN_PROPERTY)
+          + "/" + this.home.getProperty(HomeSystems.HIDDEN_IN_3D_PROPERTY)
+          + "/" + this.home.getProperty(HomeSystems.LAYER_STYLES_PROPERTY);
+    }
+
+    boolean update() {
+      List<String> layers = getSystemLayers(this.home);
+      boolean sameRows = layers.equals(this.layers);
+      this.layers = layers;
+      String state = getState();
+      if (state.equals(this.state)) {
+        return false;
+      }
+      this.state = state;
+      if (sameRows) {
+        fireTableRowsUpdated(0, layers.size() - 1);
+      } else {
+        fireTableDataChanged();
+      }
+      return true;
+    }
+
+    String getLayer(int row) {
+      return this.layers.get(row);
+    }
+
+    public int getRowCount() {
+      return this.layers.size();
+    }
+
+    public int getColumnCount() {
+      return 6;
+    }
+
+    @Override
+    public String getColumnName(int column) {
+      return new String [] {"Plan", "3D", "Building systems", "Items", "Locked", "Runs"} [column];
+    }
+
+    @Override
+    public Class<?> getColumnClass(int column) {
+      return column < 2 || column == 4 ? Boolean.class : String.class;
+    }
+
+    @Override
+    public boolean isCellEditable(int row, int column) {
+      return column < 2 || column == 4;
+    }
+
+    public Object getValueAt(int row, int column) {
+      String layer = this.layers.get(row);
+      switch (column) {
+        case 0 :
+        case 1 :
+          if (layer.indexOf('.') < 0) {
+            // A trade is shown while one of its layers is
+            for (String other : this.layers) {
+              if (other.startsWith(layer + ".") && !HomeSystems.isLayerHidden(this.home, other, column == 0)) {
+                return Boolean.TRUE;
+              }
+            }
+            return Boolean.FALSE;
+          }
+          return Boolean.valueOf(!HomeSystems.isLayerHidden(this.home, layer, column == 0));
+        case 2 :
+          return getSystemLayerName(layer);
+        case 4 :
+          return Boolean.valueOf(HomeSystems.isLayerLocked(this.home, layer));
+        case 5 :
+          Integer color = HomeSystems.getLayerColor(this.home, layer);
+          String lineType = HomeSystems.getLayerLineType(this.home, layer);
+          return color == null && lineType == null ? ""
+              : "<html>" + (color != null ? "<font color='" + String.format("#%06X", color.intValue()) + "'>&#9632;</font> " : "")
+                  + (lineType != null ? lineType.replace('_', ' ') : "") + "</html>";
+        default :
+          return String.valueOf(HomeSystems.getLayerPieces(this.home, layer).size());
+      }
+    }
+
+    @Override
+    public void setValueAt(Object value, int row, int column) {
+      if (column < 2) {
+        String layer = this.layers.get(row);
+        boolean plan = column == 0;
+        String property = plan ? HomeSystems.HIDDEN_IN_PLAN_PROPERTY : HomeSystems.HIDDEN_IN_3D_PROPERTY;
+        String hidden = HomeSystems.getHiddenLayers(this.home, layer, plan, Boolean.TRUE.equals(value));
+        if (this.controller != null) {
+          this.controller.setSystemsProperties(property, hidden);
+        } else {
+          HomeSystems.setProperties(this.home, null, property, hidden);
+        }
+        update();
+      } else if (column == 4) {
+        // Locked, the devices and the runs of the layer aren't moved with the pointer
+        if (this.controller != null) {
+          this.controller.setSystemsLayerLocked(this.layers.get(row), Boolean.TRUE.equals(value));
+        } else {
+          HomeSystems.setLayerLocked(this.home, null, this.layers.get(row), Boolean.TRUE.equals(value));
+        }
+        update();
+      }
+    }
+  }
+
+  /**
+   * Returns the name of a layer of the building systems as the window shows it: a trade, or one
+   * of its layers under it.
+   */
+  static String getSystemLayerName(String layer) {
+    int dot = layer.indexOf('.');
+    String name = (dot < 0 ? layer : layer.substring(dot + 1)).replace('_', ' ');
+    name = name.equals("hvac") ? "HVAC" : name.equals("dwv") ? "Drains and vents (DWV)"
+        : Character.toUpperCase(name.charAt(0)) + name.substring(1);
+    return dot < 0 ? name : "      " + name;
+  }
+
+  /**
    * Shows the window of the layers of a home, where each layer can be shown,
    * hidden and selected, and the tags managed.
    */
@@ -468,12 +625,133 @@ public final class FurnitureLayersView {
     eastPanel.add(buttonsPanel, BorderLayout.NORTH);
     JLabel helpLabel = new JLabel("<html>Untick a layer to hide its furniture in the plan and the 3D view.<br>"
         + "Tag furniture from here or with a right click in the furniture list (Tags);<br>"
-        + "a piece may have several tags, shown in the Tags column of the list.</html>");
+        + "a piece may have several tags, shown in the Tags column of the list.<br>"
+        + "The layers of the building systems are shown or left out in the plan and in the 3D view separately.</html>");
     helpLabel.setBorder(BorderFactory.createEmptyBorder(0, 0, 8, 0));
+    // The layers of the building systems, in their own group under the tags
+    final SystemLayersTableModel systemsModel = new SystemLayersTableModel(home, controller);
+    final JTable systemsTable = new JTable(systemsModel);
+    systemsTable.setName("systemLayers");
+    systemsTable.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+    systemsTable.getColumnModel().getColumn(0).setMaxWidth(50);
+    systemsTable.getColumnModel().getColumn(1).setMaxWidth(50);
+    systemsTable.getColumnModel().getColumn(2).setPreferredWidth(220);
+    systemsTable.setPreferredScrollableViewportSize(new java.awt.Dimension(400, 150));
+    systemsTable.getColumnModel().getColumn(4).setMaxWidth(60);
+    systemsTable.setToolTipText("Untick Plan or 3D to leave the devices and the runs of a layer out of that view only; "
+        + "tick Locked to keep them from being moved with the pointer");
+    final JScrollPane systemsScrollPane = new JScrollPane(systemsTable);
+    systemsScrollPane.setBorder(BorderFactory.createTitledBorder("Systems"));
+    systemsScrollPane.setVisible(systemsModel.getRowCount() > 0);
+    final JButton selectSystemsButton = new JButton("Select devices");
+    selectSystemsButton.setToolTipText("Selects the devices and the runs of the chosen layers of the building systems");
+    selectSystemsButton.setEnabled(false);
+    systemsTable.getSelectionModel().addListSelectionListener(new ListSelectionListener() {
+        public void valueChanged(ListSelectionEvent ev) {
+          selectSystemsButton.setEnabled(systemsTable.getSelectedRowCount() > 0);
+        }
+      });
+    selectSystemsButton.addActionListener(new ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          List<Selectable> items = new ArrayList<Selectable>();
+          for (int row : systemsTable.getSelectedRows()) {
+            for (HomePieceOfFurniture piece : HomeSystems.getLayerPieces(home, systemsModel.getLayer(row))) {
+              if (!items.contains(piece) && home.getFurniture().contains(piece)) {
+                items.add(piece);
+              }
+            }
+          }
+          home.setSelectedItems(items);
+        }
+      });
+    buttonsPanel.add(new JLabel(" "));
+    buttonsPanel.add(selectSystemsButton);
+    // What the two views show, kept under a name with the home
+    final JButton savePresetButton = new JButton("Save layer preset...");
+    final JButton applyPresetButton = new JButton("Apply layer preset...");
+    savePresetButton.setToolTipText("Keeps under a name the layers of the building systems that the plan and the 3D view show now");
+    applyPresetButton.setToolTipText("Shows the layers of the building systems as a preset kept them");
+    savePresetButton.addActionListener(new ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          String name = javax.swing.JOptionPane.showInputDialog(dialog, "Name of the layer preset:", "Layer preset",
+              javax.swing.JOptionPane.QUESTION_MESSAGE);
+          if (name != null && name.trim().length() > 0) {
+            controller.setSystemsLayerPreset(name, false);
+          }
+        }
+      });
+    applyPresetButton.addActionListener(new ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          List<String> names = HomeSystems.getLayerPresetNames(home);
+          if (names.isEmpty()) {
+            javax.swing.JOptionPane.showMessageDialog(dialog, "This home has no layer preset yet: Save layer preset... keeps one.",
+                "Layer preset", javax.swing.JOptionPane.INFORMATION_MESSAGE);
+            return;
+          }
+          Object name = javax.swing.JOptionPane.showInputDialog(dialog, "Layer preset to show:", "Layer preset",
+              javax.swing.JOptionPane.QUESTION_MESSAGE, null, names.toArray(), names.get(0));
+          if (name != null) {
+            controller.setSystemsLayerPreset(name.toString(), true);
+            systemsModel.update();
+          }
+        }
+      });
+    buttonsPanel.add(savePresetButton);
+    buttonsPanel.add(applyPresetButton);
+    // The color and the line type of the runs of a layer
+    final JButton styleButton = new JButton("Color and line of runs...");
+    styleButton.setToolTipText("Chooses the color and the line type the plan draws the runs of the chosen layer with");
+    styleButton.setEnabled(false);
+    systemsTable.getSelectionModel().addListSelectionListener(new ListSelectionListener() {
+        public void valueChanged(ListSelectionEvent ev) {
+          styleButton.setEnabled(systemsTable.getSelectedRowCount() == 1);
+        }
+      });
+    styleButton.addActionListener(new ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          if (systemsTable.getSelectedRow() < 0) {
+            return;
+          }
+          String layer = systemsModel.getLayer(systemsTable.getSelectedRow());
+          List<String> lines = new ArrayList<String>();
+          lines.add("usual line");
+          lines.addAll(HomeSystems.getLineTypes());
+          String lineType = HomeSystems.getLayerLineType(home, layer);
+          Object line = javax.swing.JOptionPane.showInputDialog(dialog, "Line of the runs of " + getSystemLayerName(layer).trim() + ":",
+              "Color and line of runs", javax.swing.JOptionPane.QUESTION_MESSAGE, null, lines.toArray(),
+              lineType != null ? lineType : lines.get(0));
+          if (line == null) {
+            return;
+          }
+          Integer layerColor = HomeSystems.getLayerColor(home, layer);
+          String [] colorChoices = {"Choose a color...", "Usual color", "Keep the color"};
+          int choice = javax.swing.JOptionPane.showOptionDialog(dialog, "Color of the runs of " + getSystemLayerName(layer).trim() + ":",
+              "Color and line of runs", javax.swing.JOptionPane.DEFAULT_OPTION, javax.swing.JOptionPane.QUESTION_MESSAGE, null,
+              colorChoices, colorChoices [2]);
+          Integer color = null;
+          if (choice == 0) {
+            java.awt.Color chosen = javax.swing.JColorChooser.showDialog(dialog, "Color of the runs",
+                layerColor != null ? new java.awt.Color(layerColor.intValue()) : java.awt.Color.BLUE);
+            if (chosen == null) {
+              return;
+            }
+            color = Integer.valueOf(chosen.getRGB() & 0xFFFFFF);
+          } else if (choice == 1) {
+            color = Integer.valueOf(-1);
+          }
+          controller.setSystemsProperties(HomeSystems.LAYER_STYLES_PROPERTY,
+              HomeSystems.getLayerStyles(home, layer, color, line.equals(lines.get(0)) ? "" : line.toString()));
+          systemsModel.update();
+        }
+      });
+    buttonsPanel.add(styleButton);
+    JPanel tablesPanel = new JPanel(new BorderLayout(0, 6));
+    tablesPanel.add(new JScrollPane(table), BorderLayout.CENTER);
+    tablesPanel.add(systemsScrollPane, BorderLayout.SOUTH);
     JPanel panel = new JPanel(new BorderLayout(8, 0));
     panel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
     panel.add(helpLabel, BorderLayout.NORTH);
-    panel.add(new JScrollPane(table), BorderLayout.CENTER);
+    panel.add(tablesPanel, BorderLayout.CENTER);
     panel.add(eastPanel, BorderLayout.EAST);
     dialog.setContentPane(panel);
     table.setPreferredScrollableViewportSize(new java.awt.Dimension(400, 260));
@@ -485,6 +763,13 @@ public final class FurnitureLayersView {
     final Timer timer = new Timer(600, new ActionListener() {
         public void actionPerformed(ActionEvent ev) {
           model.update();
+          systemsModel.update();
+          savePresetButton.setEnabled(systemsModel.getRowCount() > 0);
+          applyPresetButton.setEnabled(systemsModel.getRowCount() > 0);
+          if (systemsScrollPane.isVisible() != systemsModel.getRowCount() > 0) {
+            systemsScrollPane.setVisible(systemsModel.getRowCount() > 0);
+            dialog.pack();
+          }
           buttonsUpdater.run();
         }
       });

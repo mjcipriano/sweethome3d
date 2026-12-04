@@ -1743,6 +1743,35 @@ public class HomeController implements Controller {
   }
 
   /**
+   * Changes properties of the home that tell how its building systems show (the layers a view leaves
+   * out, their colors, their presets), in one undoable operation.
+   * @param properties names followed by their values
+   */
+  public void setSystemsProperties(String ... properties) {
+    HomeSystems.setProperties(this.home, getUndoableEditSupport(), properties);
+  }
+
+  /**
+   * Locks or frees the devices and the runs of a layer of the building systems, in one undoable operation.
+   */
+  public void setSystemsLayerLocked(String layer, boolean locked) {
+    HomeSystems.setLayerLocked(this.home, getUndoableEditSupport(), layer, locked);
+  }
+
+  /**
+   * Saves under a name what the plan and the 3D view show of the building systems, or shows it
+   * again if <code>apply</code> is <code>true</code>, in one undoable operation.
+   */
+  public boolean setSystemsLayerPreset(String name, boolean apply) {
+    if (apply) {
+      return HomeSystems.applyLayerPreset(this.home, getUndoableEditSupport(), name);
+    } else {
+      HomeSystems.saveLayerPreset(this.home, getUndoableEditSupport(), name);
+      return true;
+    }
+  }
+
+  /**
    * Shows or hides pieces of furniture, in one undoable operation.
    * @return the count of pieces whose visibility changed
    */

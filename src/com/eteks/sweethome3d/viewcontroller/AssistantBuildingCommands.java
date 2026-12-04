@@ -452,6 +452,16 @@ class AssistantBuildingCommands {
     }
     final String name = command.getString("name");
     final boolean floorOffset = command.has("floor_offset");
+    // The colors of the floor and of the ceiling, as add_room and set_color give them
+    final Integer floorColor = AssistantCommandExecutor.parseColor(command.getString("floor_color"));
+    final Integer ceilingColor = AssistantCommandExecutor.parseColor(command.getString("ceiling_color"));
+    for (String key : new String [] {"floor_color", "ceiling_color"}) {
+      if (command.has(key) && AssistantCommandExecutor.parseColor(command.getString(key)) == null) {
+        notes.add("Ignored modify_room: \"" + key + "\" is a color as \"#F4F2EC\". Nothing was changed");
+        return;
+      }
+    }
+    final boolean colors = floorColor != null || ceilingColor != null;
     // "ceiling" is the kind of ceiling, follow_roof or flat; true and false show and hide it, as "ceiling_visible"
     Boolean shownCeiling = null;
     String ceilingKind = command.getString("ceiling") != null
@@ -522,14 +532,15 @@ class AssistantBuildingCommands {
     // Whether they are spaces left as they were built, as an attic or a crawl space
     wallFinish |= setRoomsUnfinished(command, rooms, tally, notes);
     if (wallFinish && !command.has("points") && ceilingShown == null && !command.has("floor_visible")
-        && !command.has("area_visible") && name == null && !floorOffset && !ceiling && !ceilingHeight) {
+        && !command.has("area_visible") && name == null && !floorOffset && !ceiling && !ceilingHeight && !colors) {
       return;
     }
     if (!command.has("points") && ceilingShown == null && !command.has("floor_visible")
-        && !command.has("area_visible") && name == null && !floorOffset && !ceiling && !ceilingHeight) {
+        && !command.has("area_visible") && name == null && !floorOffset && !ceiling && !ceilingHeight && !colors) {
       notes.add("Ignored modify_room: give at least one of \"ceiling_visible\", \"floor_visible\", "
           + "\"area_visible\", \"name\", \"points\", \"floor_offset\", \"ceiling\", \"ceiling_slopes\", \"flat_ceiling_at\", "
-          + "\"ceiling_height\" and \"ceiling_level\"");
+          + "\"ceiling_height\", \"ceiling_level\", \"floor_color\", \"ceiling_color\" and \"wall_color\" "
+          + "(set_texture gives a floor or a ceiling a texture). It read none of the keys " + command.getParameters().keySet());
       return;
     }
     final Map<Room, Boolean> ceilingsShownBefore = new java.util.HashMap<Room, Boolean>();
@@ -562,6 +573,14 @@ class AssistantBuildingCommands {
             }
             if (name != null) {
               room.setName(name.trim().length() > 0 ? name.trim() : null);
+            }
+            if (floorColor != null) {
+              room.setFloorColor(floorColor);
+              room.setFloorTexture(null);
+            }
+            if (ceilingColor != null) {
+              room.setCeilingColor(ceilingColor);
+              room.setCeilingTexture(null);
             }
             if (command.has("points")) {
               room.setPoints(points.toArray(new float [points.size()][]));

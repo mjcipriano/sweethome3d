@@ -1480,7 +1480,7 @@ class AssistantShapeCommands {
       "downspouts", "gable_walls", "dormers", "clip", "clip_to_walls", "clip_to_rooms", "clip_depth", "holes", "hole_pieces"};
   // The keys of the objects nested in the commands of roofs
   private static final List<String> EDGE_KEYS = java.util.Arrays.asList(
-      "type", "pitch", "overhang", "eave_height", "gutter", "gutter_spans", "fascia", "clip_of");
+      "type", "pitch", "overhang", "eave_height", "eave_spans", "gutter", "gutter_spans", "fascia", "clip_of");
   private static final List<String> DORMER_KEYS = java.util.Arrays.asList(
       "side", "edge", "position", "offset", "width", "height", "setback", "type", "pitch", "ridge", "overhang",
       "window", "windows", "window_width", "window_height", "window_spacing", "window_gap");
@@ -2161,6 +2161,13 @@ class AssistantShapeCommands {
         if (Boolean.FALSE.equals(change.get("gutter_spans")) || change.containsKey("gutter_spans") && change.get("gutter_spans") == null) {
           edge.remove("gutter_spans");
         }
+        if (Boolean.FALSE.equals(change.get("eave_spans")) || change.containsKey("eave_spans") && change.get("eave_spans") == null) {
+          edge.remove("eave_spans");
+        } else if (change.containsKey("eave_spans") && !(change.get("eave_spans") instanceof List)) {
+          throw new IOException("the \"eave_spans\" of the edge " + (index + 1) + " are [[from,to,height],...]: the distances in cm from "
+              + "the start of the edge and the height of the top of the wall between them, above the floor of the level of the roof; "
+              + "false gives the whole edge one eave height again");
+        }
         if (change.containsKey("eave_height") && !(change.get("eave_height") instanceof Number)) {
           if (change.get("eave_height") != null && !Boolean.FALSE.equals(change.get("eave_height"))) {
             throw new IOException("the \"eave_height\" of the edge " + (index + 1) + " is the height in cm of the top of the wall under it, "
@@ -2272,6 +2279,12 @@ class AssistantShapeCommands {
     for (int i = 0; i < roof.getEdgeCount(); i++) {
       if (Math.abs(roof.getEdgeEaveHeight(i) - roof.getEaveHeight()) > 0.01) {
         text.append(text.length() == 0 ? " (the edge " : ", the edge ").append(i + 1).append(" at ").append(format(roof.getEdgeEaveHeight(i)));
+      }
+      if (roof.getEdgeEaveSpans(i) != null) {
+        for (double [] span : roof.getEdgeEaveSpans(i)) {
+          text.append(text.length() == 0 ? " (the edge " : ", the edge ").append(i + 1).append(" at ").append(format(span [2]))
+              .append(" from ").append(format(span [0])).append(" to ").append(format(span [1]));
+        }
       }
     }
     return text.length() > 0 ? text + " cm)" : "";
@@ -3037,6 +3050,10 @@ class AssistantShapeCommands {
       if (Math.abs(oldRoof.getEdgeEaveHeight(i) - oldRoof.getEaveHeight()) > 0.01
           && (roof.getEdgeCount() != oldRoof.getEdgeCount() || Math.abs(roof.getEdgeEaveHeight(i) - roof.getEaveHeight()) <= 0.01)) {
         dropped.add("the edge " + (i + 1) + " (it was at " + format(oldRoof.getEdgeEaveHeight(i)) + " cm)");
+      } else if (oldRoof.getEdgeEaveSpans(i) != null
+          && (roof.getEdgeCount() != oldRoof.getEdgeCount() || roof.getEdgeEaveSpans(i) == null)) {
+        dropped.add("the edge " + (i + 1) + " (it had " + oldRoof.getEdgeEaveSpans(i).length + " eave span"
+            + (oldRoof.getEdgeEaveSpans(i).length > 1 ? "s" : "") + ")");
       }
     }
     if (!dropped.isEmpty()) {
@@ -3085,6 +3102,12 @@ class AssistantShapeCommands {
         }
         if (Math.abs(roof.getEdgeEaveHeight(i) - roof.getEaveHeight()) > 0.01) {
           text.append(" eave at ").append(format(roof.getEdgeEaveHeight(i))).append(" cm");
+        }
+        if (roof.getEdgeEaveSpans(i) != null) {
+          for (double [] span : roof.getEdgeEaveSpans(i)) {
+            text.append(" eave at ").append(format(span [2])).append(" cm from ").append(format(span [0]))
+                .append(" to ").append(format(span [1])).append(" cm");
+          }
         }
       }
       Map<String, Object> roofSpec = getRoofSpec(piece);
@@ -3246,7 +3269,7 @@ class AssistantShapeCommands {
         for (Object edge : (List<?>)spec.get("edges")) {
           Map<String, Object> keptEdge = new LinkedHashMap<String, Object>();
           if (edge instanceof Map) {
-            for (String key : new String [] {"eave_height", "gutter", "gutter_spans", "fascia"}) {
+            for (String key : new String [] {"eave_height", "eave_spans", "gutter", "gutter_spans", "fascia"}) {
               if (((Map<?, ?>)edge).get(key) != null) {
                 keptEdge.put(key, ((Map<?, ?>)edge).get(key));
                 kept = true;
@@ -3296,9 +3319,24 @@ class AssistantShapeCommands {
       double move = ((Number)command.getParameters().get("eave_height")).doubleValue() - ((Number)oldSpec.get("eave_height")).doubleValue();
       List<Object> movedEdges = new ArrayList<Object>();
       for (Object edge : (List<?>)spec.get("edges")) {
-        if (edge instanceof Map && ((Map<?, ?>)edge).get("eave_height") instanceof Number) {
+        if (edge instanceof Map && (((Map<?, ?>)edge).get("eave_height") instanceof Number
+                || ((Map<?, ?>)edge).get("eave_spans") instanceof List)) {
           Map<String, Object> movedEdge = new LinkedHashMap<String, Object>((Map<String, Object>)edge);
-          movedEdge.put("eave_height", Double.valueOf(((Number)movedEdge.get("eave_height")).doubleValue() + move));
+          if (movedEdge.get("eave_height") instanceof Number) {
+            movedEdge.put("eave_height", Double.valueOf(((Number)movedEdge.get("eave_height")).doubleValue() + move));
+          }
+          if (movedEdge.get("eave_spans") instanceof List) {
+            List<Object> movedSpans = new ArrayList<Object>();
+            for (Object span : (List<?>)movedEdge.get("eave_spans")) {
+              if (span instanceof List && ((List<?>)span).size() >= 3 && ((List<?>)span).get(2) instanceof Number) {
+                List<Object> movedSpan = new ArrayList<Object>((List<?>)span);
+                movedSpan.set(2, Double.valueOf(((Number)movedSpan.get(2)).doubleValue() + move));
+                span = movedSpan;
+              }
+              movedSpans.add(span);
+            }
+            movedEdge.put("eave_spans", movedSpans);
+          }
           edge = movedEdge;
         }
         movedEdges.add(edge);

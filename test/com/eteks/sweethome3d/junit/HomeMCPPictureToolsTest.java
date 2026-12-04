@@ -830,6 +830,57 @@ public class HomeMCPPictureToolsTest {
   }
 
   /**
+   * The elevation of a side of a wall shows its devices at their height, its openings, the runs in it and its studs (#310).
+   */
+  @Test
+  public void testWallElevation() throws Exception {
+    this.handler.setPlanOverlayPainter(new HomeMCPHandler.PlanOverlayPainter() {
+        public byte [] paint(byte [] image, List<Object []> shapes) {
+          return image;
+        }
+
+        public byte [] paint(int width, int height, List<Object []> shapes) {
+          return com.eteks.sweethome3d.swing.HomePane.paintDrawing(width, height, shapes);
+        }
+      });
+    Map<String, Object> result = call("apply_commands", "{\"commands\":["
+        + "{\"action\":\"add_device\",\"type\":\"outlet\",\"x\":150,\"y\":8,\"circuit\":\"B-3\"},"
+        + "{\"action\":\"add_device\",\"type\":\"switch\",\"x\":450,\"y\":8},"
+        + "{\"action\":\"add_run\",\"system\":\"electrical.power\",\"points\":[[150,0,30],[150,0,230],[450,0,230],[450,0,120]]},"
+        + "{\"action\":\"add_run\",\"system\":\"plumbing.supply\",\"points\":[[300,-100,60],[300,100,60]]}]}");
+    assertEquals(text(result), Boolean.FALSE, result.get("isError"));
+    String wallId = com.eteks.sweethome3d.viewcontroller.HomeItemIds.getId(this.home.getWalls().iterator().next());
+    result = call("get_elevation_image", "{\"wall\":\"" + wallId + "\",\"studs\":true,\"width\":900,\"height\":500}");
+    String text = text(result);
+    assertEquals(text, Boolean.FALSE, result.get("isError"));
+    // The wall from (0, 0) to (600, 0) seen from the room under it, its right side: its start is at the left
+    assertTrue(text, text.contains("Elevation of the right side of the wall " + wallId));
+    assertTrue(text, text.contains("Outlet B-3 at 150 cm, "));
+    assertTrue(text, text.contains("witch at 450 cm, "));
+    assertTrue(text, text.contains("runs in the wall (electrical.power)"));
+    assertTrue(text, text.contains("goes through the wall at 300 cm, 60 cm high"));
+    assertTrue(text, text.contains("Studs: 15 drawn every 40.6 cm"));
+    BufferedImage image = images(result).get(0);
+    assertEquals(900, image.getWidth());
+    assertEquals(500, image.getHeight());
+    // The cable is drawn in the color of the electrical trade, between the outlet and the switch
+    double scale = Math.max(600 * 1.25 / 900, 250 * 1.5 / 500);
+    int x = (int)Math.round((900 - 600 / scale) / 2 + 300 / scale);
+    int y = (int)Math.round(250 + 250 / scale / 2 - 230 / scale);
+    int rgb = image.getRGB(x, y);
+    assertTrue(Integer.toHexString(rgb), (rgb >> 16 & 0xFF) > 140 && (rgb >> 8 & 0xFF) < 90 && (rgb & 0xFF) < 90);
+    // Seen from the other side, the plan is mirrored and the devices are outlines
+    result = call("get_elevation_image", "{\"wall\":\"" + wallId + "\",\"face\":\"left\"}");
+    assertTrue(text(result), text(result).contains("Outlet B-3 at 450 cm, "));
+    assertTrue(text(result), text(result).contains("on the other side of the wall (outline)"));
+    // Without X-ray, the wall alone
+    result = call("get_elevation_image", "{\"wall\":\"" + wallId + "\",\"face\":\"left\",\"xray\":false}");
+    assertTrue(text(result), text(result).contains("No device of the building systems stands on this wall"));
+    assertTrue(isError("get_elevation_image", "{\"wall\":\"W999\"}"));
+    assertTrue(isError("get_elevation_image", "{}"));
+  }
+
+  /**
    * Some items are drawn alone, seen entirely.
    */
   @Test

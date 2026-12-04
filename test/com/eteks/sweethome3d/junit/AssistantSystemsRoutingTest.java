@@ -20,6 +20,7 @@
 package com.eteks.sweethome3d.junit;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -47,6 +48,7 @@ import com.eteks.sweethome3d.viewcontroller.AssistantCommandParser;
 import com.eteks.sweethome3d.viewcontroller.HomeAssistantContext;
 import com.eteks.sweethome3d.viewcontroller.HomeController;
 import com.eteks.sweethome3d.viewcontroller.HomeItemIds;
+import com.eteks.sweethome3d.viewcontroller.HomeSystems;
 import com.eteks.sweethome3d.viewcontroller.HomeItemTags;
 
 /**
@@ -512,6 +514,197 @@ public class AssistantSystemsRoutingTest {
   }
 
   /**
+   * Levels without a room of the house don't make a crawlspace or an attic an ordinary floor: a level of
+   * outdoor rooms under the house, a level without rooms over it (#320, 1).
+   */
+  @Test
+  public void testRunsFreeWithOutdoorAndEmptyLevels() {
+    // The ground with a patio beside the house, the house 90 cm above it, and a level without rooms for the roof
+    run("{\"action\":\"add_room\",\"name\":\"Patio\",\"points\":[[600,0],[1000,0],[1000,400],[600,400]]},"
+        + "{\"action\":\"modify_room\",\"id\":\"R1\",\"ceiling_visible\":false},"
+        + "{\"action\":\"add_level\",\"name\":\"House\",\"elevation\":90,\"height\":250},"
+        + "{\"action\":\"add_rectangular_room\",\"name\":\"Bath\",\"level\":\"House\",\"x\":0,\"y\":0,\"width\":500,\"depth\":400,"
+        + "\"thickness\":10,\"height\":250},"
+        + "{\"action\":\"add_level\",\"name\":\"Roof\",\"elevation\":340,\"height\":250}");
+    String summary = run("{\"action\":\"add_run\",\"system\":\"plumbing.dwv\",\"level\":\"House\","
+        + "\"points\":[[100,100,-30],[400,300,-36]]},"
+        + "{\"action\":\"add_run\",\"system\":\"hvac.supply\",\"level\":\"House\","
+        + "\"points\":[[100,100,262],[400,300,262]]},"
+        + "{\"action\":\"check_systems\"}");
+    assertTrue(summary, !summary.contains("run_diagonal"));
+    // A room of the house under the drain makes that floor an ordinary one
+    this.home.setSelectedLevel(this.home.getLevels().get(0));
+    run("{\"action\":\"add_rectangular_room\",\"name\":\"Cellar\",\"level\":\"" + this.home.getLevels().get(0).getName()
+        + "\",\"x\":0,\"y\":0,\"width\":500,\"depth\":400,\"thickness\":10,\"height\":80}");
+    summary = run("{\"action\":\"check_systems\"}");
+    assertTrue(summary, summary.contains("[run_diagonal]"));
+    assertTrue(summary, summary.contains("Drain"));
+    assertTrue(summary, !summary.contains("uct\" runs"));
+  }
+
+  /**
+   * modify_room takes the colors of the floor and of the ceiling, and a dry run doesn't promise more
+   * than it checks (#320, 4).
+   */
+  @Test
+  public void testModifyRoomColors() {
+    Room room = addBedroom();
+    String summary = run("{\"action\":\"modify_room\",\"ids\":[\"" + id(room) + "\"],\"ceiling_color\":\"#FFFFFF\",\"dry_run\":true}");
+    assertTrue(summary, summary.contains("checks its targets only"));
+    assertNull(room.getCeilingColor());
+    summary = run("{\"action\":\"modify_room\",\"ids\":[\"" + id(room) + "\"],\"ceiling_color\":\"#FFFFFF\",\"floor_color\":\"#806040\"}");
+    assertEquals(summary, 0xFFFFFF, room.getCeilingColor().intValue() & 0xFFFFFF);
+    assertEquals(summary, 0x806040, room.getFloorColor().intValue() & 0xFFFFFF);
+    summary = run("{\"action\":\"modify_room\",\"ids\":[\"" + id(room) + "\"],\"ceiling_color\":\"zzz\"}");
+    assertTrue(summary, summary.contains("\"ceiling_color\" is a color"));
+    summary = run("{\"action\":\"modify_room\",\"ids\":[\"" + id(room) + "\"],\"ceiling_colour\":\"#000000\"}");
+    assertTrue(summary, summary.contains("\"floor_color\", \"ceiling_color\""));
+    assertTrue(summary, summary.contains("ceiling_colour"));
+    // Every shape of create_furniture is in its syntax
+    summary = run("{\"action\":\"help\",\"command\":\"create_furniture\"}");
+    assertTrue(summary, summary.contains("box|cylinder|cone|sphere|prism|wedge|extrude|sweep|lathe|torus|capsule|cushion"));
+    assertTrue(summary, summary.contains("(or \"radius\")"));
+  }
+
+  /**
+   * A client that keeps an old list of tools after an update is told which arguments it may not send (#320, 2).
+   */
+  @Test
+  public void testStaleToolListNote() {
+    String oldTools = "{\"result\":{\"tools\":[{\"name\":\"get_3d_image\",\"inputSchema\":{\"properties\":{\"view\":{}}}}]}}";
+    String newTools = "{\"result\":{\"tools\":[{\"name\":\"get_3d_image\",\"inputSchema\":{\"properties\":{\"view\":{},"
+        + "\"xray_walls\":{},\"studs\":{}}}},{\"name\":\"get_notes\",\"inputSchema\":{\"properties\":{}}}]}}";
+    Object client = com.eteks.sweethome3d.swing.HomeMCPBridge.getTools(oldTools);
+    Object current = com.eteks.sweethome3d.swing.HomeMCPBridge.getTools(newTools);
+    String answer = "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"A picture\"}],\"isError\":false}}";
+    String call = "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"get_3d_image\",\"arguments\":{}}}";
+    String noted = com.eteks.sweethome3d.swing.HomeMCPBridge.addStaleToolsNote(answer, call, client, current, true);
+    assertTrue(noted, noted.contains("A picture"));
+    assertTrue(noted, noted.contains("get_3d_image now also takes [xray_walls, studs]"));
+    assertTrue(noted, noted.contains("New tools: [get_notes]"));
+    assertTrue(noted, noted.contains("Quit and start the client again"));
+    // An other tool, once the client was told: nothing is added
+    String other = call.replace("get_3d_image", "get_notes");
+    assertSame(answer, com.eteks.sweethome3d.swing.HomeMCPBridge.addStaleToolsNote(answer, other, client, current, false));
+  }
+
+  /**
+   * The layers of the building systems are shown in the plan and in the 3D view separately (#310).
+   */
+  @Test
+  public void testSystemLayersPerView() {
+    addBedroom();
+    run("{\"action\":\"add_device\",\"type\":\"ceiling_light\",\"x\":250,\"y\":200},"
+        + "{\"action\":\"add_device\",\"type\":\"outlet\",\"x\":250,\"y\":8}");
+    HomePieceOfFurniture light = getDevices("ceiling_light").get(0);
+    HomePieceOfFurniture outlet = getDevices("outlet").get(0);
+    assertEquals("electrical.lighting", HomeSystems.getLayer(light));
+    assertEquals("electrical.power", HomeSystems.getLayer(outlet));
+    String summary = run("{\"action\":\"hide_layer\",\"system\":\"electrical.lighting\",\"in\":\"3d\"}");
+    assertTrue(summary, summary.contains("The layer electrical.lighting (1 device or run) is shown in the plan only"));
+    assertTrue(summary, summary.contains("electrical.lighting (1, plan only)"));
+    assertTrue(HomeSystems.isLayerHidden(this.home, light, false));
+    assertFalse(HomeSystems.isLayerHidden(this.home, light, true));
+    assertFalse(HomeSystems.isLayerHidden(this.home, outlet, false));
+    // The piece itself stays visible
+    assertTrue(light.isVisible());
+    // The whole trade out of the plan, then one of its layers back in it
+    run("{\"action\":\"hide_layer\",\"system\":\"electrical\",\"in\":\"plan\"}");
+    assertEquals("electrical", this.home.getProperty(HomeSystems.HIDDEN_IN_PLAN_PROPERTY));
+    assertTrue(HomeSystems.isLayerHidden(this.home, outlet, true));
+    summary = run("{\"action\":\"show_layer\",\"system\":\"Electrical / Power\",\"in\":\"plan\"}");
+    assertFalse(summary, HomeSystems.isLayerHidden(this.home, outlet, true));
+    assertTrue(summary, HomeSystems.isLayerHidden(this.home, light, true));
+    summary = run("{\"action\":\"list_layers\"}");
+    assertTrue(summary, summary.contains("electrical.lighting (1, hidden)"));
+    assertTrue(summary, summary.contains("electrical.power (1)"));
+    // Shown in one view only
+    summary = run("{\"action\":\"show_layer\",\"system\":\"electrical.lighting\",\"in\":\"3d_only\"}");
+    assertTrue(summary, summary.contains("shown in the 3D view only"));
+    summary = run("{\"action\":\"select_layer\",\"system\":\"electrical\"}");
+    assertEquals(summary, 2, this.home.getSelectedItems().size());
+    summary = run("{\"action\":\"hide_layer\",\"system\":\"gas\"}");
+    assertTrue(summary, summary.contains("unknown system"));
+    // The group of the Layers window: the trade, then its layers
+    com.eteks.sweethome3d.swing.FurnitureLayersView.SystemLayersTableModel model =
+        new com.eteks.sweethome3d.swing.FurnitureLayersView.SystemLayersTableModel(this.home);
+    assertEquals(3, model.getRowCount());
+    assertEquals("Electrical", model.getValueAt(0, 2));
+    assertEquals("Lighting", model.getValueAt(2, 2).toString().trim());
+    assertEquals(Boolean.FALSE, model.getValueAt(2, 0));
+    assertEquals(Boolean.TRUE, model.getValueAt(2, 1));
+    model.setValueAt(Boolean.TRUE, 2, 0);
+    assertFalse(HomeSystems.isLayerHidden(this.home, light, true));
+    model.setValueAt(Boolean.FALSE, 0, 1);
+    assertTrue(HomeSystems.isLayerHidden(this.home, outlet, false));
+    assertEquals(Boolean.FALSE, model.getValueAt(1, 1));
+    // A layer locked alone, from the window and by a command
+    assertEquals(Boolean.FALSE, model.getValueAt(2, 4));
+    model.setValueAt(Boolean.TRUE, 2, 4);
+    assertFalse(light.isMovable());
+    assertTrue(outlet.isMovable());
+    summary = run("{\"action\":\"set_plan_preset\",\"lock\":true,\"system\":\"electrical.power\"}");
+    assertTrue(summary, summary.contains("1 device or run of the layer electrical.power is locked"));
+    assertFalse(outlet.isMovable());
+    run("{\"action\":\"set_plan_preset\",\"lock\":false}");
+    assertTrue(light.isMovable() && outlet.isMovable());
+    // What the views show kept under a name
+    run("{\"action\":\"hide_layer\",\"system\":\"electrical.lighting\",\"in\":\"3d\"},"
+        + "{\"action\":\"layer_preset\",\"save\":\"Rough-in\"},"
+        + "{\"action\":\"show_layer\",\"system\":\"electrical\"},"
+        + "{\"action\":\"hide_layer\",\"system\":\"electrical.power\",\"in\":\"plan\"}");
+    assertFalse(HomeSystems.isLayerHidden(this.home, light, false));
+    summary = run("{\"action\":\"layer_preset\",\"apply\":\"Rough-in\"}");
+    assertTrue(summary, summary.contains("Applied the layer preset \"Rough-in\""));
+    assertTrue(HomeSystems.isLayerHidden(this.home, light, false));
+    assertFalse(HomeSystems.isLayerHidden(this.home, outlet, true));
+    summary = run("{\"action\":\"list_layers\"}");
+    assertTrue(summary, summary.contains("layer presets: [Rough-in]"));
+    summary = run("{\"action\":\"layer_preset\",\"apply\":\"Other\"}");
+    assertTrue(summary, summary.contains("no preset \"Other\""));
+    run("{\"action\":\"layer_preset\",\"delete\":\"Rough-in\"}");
+    assertNull(this.home.getProperty(HomeSystems.LAYER_PRESETS_PROPERTY));
+    // A color and a line type for the runs of a layer, its trade giving them to the layers that have none
+    summary = run("{\"action\":\"set_layer_style\",\"system\":\"electrical\",\"color\":\"#8E44AD\",\"line\":\"dash-dot\"},"
+        + "{\"action\":\"set_layer_style\",\"system\":\"electrical.power\",\"line\":\"dotted\"}");
+    assertEquals(summary, Integer.valueOf(0x8E44AD), HomeSystems.getLayerColor(this.home, "electrical.power"));
+    assertEquals(summary, "dotted", HomeSystems.getLayerLineType(this.home, "electrical.power"));
+    assertEquals(summary, "dash_dot", HomeSystems.getLayerLineType(this.home, "electrical.lighting"));
+    assertNull(HomeSystems.getLayerColor(this.home, "plumbing.dwv"));
+    summary = run("{\"action\":\"list_layers\"}");
+    assertTrue(summary, summary.contains("color #8E44AD, dotted line"));
+    summary = run("{\"action\":\"set_layer_style\",\"system\":\"electrical\",\"line\":\"wavy\"}");
+    assertTrue(summary, summary.contains("\"line\" is one of [solid, dashed, dotted, dash_dot]"));
+    run("{\"action\":\"set_layer_style\",\"system\":\"electrical\",\"color\":false,\"line\":false},"
+        + "{\"action\":\"set_layer_style\",\"system\":\"electrical.power\",\"line\":false}");
+    assertNull(this.home.getProperty(HomeSystems.LAYER_STYLES_PROPERTY));
+    // What the window changes is undone
+    run("{\"action\":\"show_layer\",\"system\":\"electrical\"}");
+    com.eteks.sweethome3d.swing.FurnitureLayersView.SystemLayersTableModel undoModel =
+        new com.eteks.sweethome3d.swing.FurnitureLayersView.SystemLayersTableModel(this.home, this.homeController);
+    undoModel.setValueAt(Boolean.FALSE, 1, 1);
+    assertTrue(HomeSystems.isLayerHidden(this.home, outlet, false));
+    String before = this.home.getProperty(HomeSystems.HIDDEN_IN_3D_PROPERTY);
+    this.homeController.undo();
+    assertFalse(before + " -> " + this.home.getProperty(HomeSystems.HIDDEN_IN_3D_PROPERTY) + " " + this.homeController.getUndoHistory(5),
+        HomeSystems.isLayerHidden(this.home, outlet, false));
+    undoModel.setValueAt(Boolean.TRUE, 1, 4);
+    assertFalse(outlet.isMovable());
+    this.homeController.undo();
+    assertTrue(outlet.isMovable());
+    // Every type of device has a 3D model for its picture in the palette
+    for (HomeSystems.DeviceType type : HomeSystems.getDeviceTypes()) {
+      HomePieceOfFurniture preview = HomeSystems.createPreviewPiece(type.name);
+      assertNotNull(type.name, preview);
+      assertTrue(type.name, preview.getWidth() > 0 && preview.getHeight() > 0);
+    }
+    // Everything shown again leaves no property
+    run("{\"action\":\"show_layer\",\"system\":\"electrical\"}");
+    assertNull(this.home.getProperty(HomeSystems.HIDDEN_IN_PLAN_PROPERTY));
+    assertNull(this.home.getProperty(HomeSystems.HIDDEN_IN_3D_PROPERTY));
+  }
+
+  /**
    * Wall space continues around a corner: a short wall beside the outlet of the next wall gets none (#310).
    */
   @Test
@@ -532,6 +725,15 @@ public class AssistantSystemsRoutingTest {
     run("{\"action\":\"delete\",\"ids\":[\"" + id(getDevices("outlet").get(0)) + "\"]}");
     summary = run("{\"action\":\"check_systems\"}");
     assertTrue(summary, summary.contains("outlet_spacing"));
+    // In a smaller room, one outlet serves the wall across the room too, two corners away: 50 + 60 + 50 cm
+    run("{\"action\":\"delete\",\"ids\":[\"" + id(getDevices("outlet").get(0)) + "\"]},"
+        + "{\"action\":\"add_rectangular_room\",\"name\":\"Nook\",\"x\":500,\"y\":0,\"width\":100,\"depth\":60,"
+        + "\"thickness\":10,\"height\":250}");
+    summary = run("{\"action\":\"auto_layout_systems\",\"room\":\"" + id(this.home.getRooms().get(1)) + "\",\"systems\":[\"electrical\"]}");
+    assertEquals(summary, 1, getDevices("outlet").size());
+    assertTrue(summary, summary.contains("160 cm at most along the walls from an outlet"));
+    summary = run("{\"action\":\"check_systems\",\"room\":\"" + id(this.home.getRooms().get(1)) + "\"}");
+    assertTrue(summary, !summary.contains("outlet_spacing"));
   }
 
   /**

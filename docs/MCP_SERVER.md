@@ -134,7 +134,7 @@ check its work with a picture.
 | `undo` / `redo` | Undoes or redoes the last change, or the last `steps` changes |
 | `get_history` | The changes undo and redo would revert or apply again, yours and Claude's |
 | `get_changes` | What you added, deleted or modified by hand since Claude last asked |
-| `get_elevation_image` | A picture of one side of the building drawn square on, with its dimensions ([below](#elevations)) |
+| `get_elevation_image` | A picture of one side of the building drawn square on, with its dimensions, or one side of a wall with its devices, its runs and its studs ([below](#elevations)) |
 | `save_version`, `list_versions`, `compare_versions`, `restore_version` | Versions of the home ([below](#versions-and-saving)) |
 | `set_view` | How the 3D view shows on the screen of the user, to start a walkthrough for them: `fullscreen` (true or false) and `minimap` (true, false, or `on`, `corner` and `size`). See [Full screen and the map of the virtual visit](VIEW_3D_NAVIGATION.md#full-screen-and-the-map-of-the-virtual-visit). `get_3d_info` tells the state of both |
 | `list_screenshots`, `get_screenshot`, `describe_image` | The [located screenshots](VIEW_3D_NAVIGATION.md#located-screenshots) the user took in the 3D view: each picture with its camera and what was under the pointer. `get_screenshot` takes an `id` (or `latest`), `describe_image` the `path` of a `.png` or `.json` file |
@@ -734,6 +734,29 @@ them out, and `save_to` writes the picture.
 
 The answer gives the scale in centimeters for a pixel, so other sizes can be
 measured in the picture. Trees and furniture in front of the building show.
+
+With `"wall":"W12"` instead of `side`, the tool draws one side of that wall
+seen square on from the room, as a line drawing: where the wall can be
+drilled.
+
+```json
+{"wall":"W12","room":"R3","studs":true}
+```
+
+- The doors and the windows of the wall, and the devices of the building
+  systems that stand on it at their height, with their type and their circuit.
+- The runs in the wall, as lines in the color of their trade, and a circle
+  where a run goes through the wall. The devices of the other side are drawn
+  as outlines. `"xray":false` leaves the runs and these outlines out.
+- `"studs":true` draws the studs as the framing estimate lays them, every
+  `stud_spacing` cm (40.64 by default) from the start point of the wall, with
+  the ones at the sides of the openings and their headers. It isn't a survey.
+- `room` or `face` (`left` or `right`, seen from the start point of the wall to
+  its end point) chooses the side. Without them, it is the side with the most
+  devices. Seen from its left side, the start of a wall is at the right of the
+  drawing.
+- The answer lists each item with its distance from the left end of the
+  drawing and its height above the floor.
 
 ### Comparing with a photo
 

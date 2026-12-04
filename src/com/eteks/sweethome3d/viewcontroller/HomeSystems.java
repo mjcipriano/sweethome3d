@@ -45,6 +45,19 @@ public final class HomeSystems {
   /** The property of a home set to <code>"true"</code> when its plan shows the legend of its devices. */
   public static final String LEGEND_PROPERTY = "systemsPlanLegend";
 
+  /** The property of a home that keeps the layers of its systems its plan doesn't show, separated by spaces. */
+  public static final String HIDDEN_IN_PLAN_PROPERTY = "systemsHiddenInPlan";
+  /** The property of a home that keeps the layers of its systems its 3D view doesn't show, separated by spaces. */
+  public static final String HIDDEN_IN_3D_PROPERTY = "systemsHiddenIn3D";
+
+  /** The property of a home that keeps its layer presets: what the plan and the 3D view show, under a name. */
+  public static final String LAYER_PRESETS_PROPERTY = "systemsLayerPresets";
+
+  /** The property of a home that keeps the color and the line type its plan draws the runs of a layer with. */
+  public static final String LAYER_STYLES_PROPERTY = "systemsLayerStyles";
+
+  private static final List<String> LINE_TYPES = Arrays.asList("solid", "dashed", "dotted", "dash_dot");
+
   private static final List<String> PRESETS = Arrays.asList("architectural", "electrical", "plumbing", "hvac", "everything");
 
   private HomeSystems() {
@@ -139,6 +152,430 @@ public final class HomeSystems {
       return AssistantSymbols.HVAC.equals(type.category) || "thermostat".equals(type.name) || "exhaust_fan".equals(type.name);
     }
     return preset.equals(type.category);
+  }
+
+  /**
+   * Returns the layers of the building systems: each trade, as <code>electrical</code>, followed
+   * by its own layers, as <code>electrical.lighting</code>.
+   */
+  public static List<String> getLayers() {
+    List<String> layers = new ArrayList<String>();
+    for (String system : AssistantDevices.SYSTEMS) {
+      String trade = system.substring(0, system.indexOf('.'));
+      if (!layers.contains(trade)) {
+        layers.add(trade);
+      }
+      layers.add(system);
+    }
+    return layers;
+  }
+
+  /**
+   * Returns the layer a text names, as <code>electrical.lighting</code> for "Electrical / Lighting",
+   * or <code>null</code> if it isn't one.
+   */
+  public static String parseLayer(String text) {
+    if (text == null) {
+      return null;
+    }
+    String layer = text.trim().toLowerCase(Locale.ENGLISH).replace(" / ", ".").replace('/', '.').replace(' ', '_');
+    return getLayers().contains(layer) ? layer : null;
+  }
+
+  /**
+   * Returns the layer of a device or of a run, as <code>plumbing.dwv</code>, or <code>null</code>
+   * for an other piece.
+   */
+  public static String getLayer(HomePieceOfFurniture piece) {
+    if (isRun(piece)) {
+      Map<?, ?> run = AssistantDeviceCommands.getRun(piece);
+      return run != null && run.get("system") != null ? run.get("system").toString() : null;
+    }
+    AssistantSymbols.Type type = getType(piece);
+    return type != null ? AssistantDevices.getSystem(type) : null;
+  }
+
+  /**
+   * Returns the devices and the runs of a layer, or of the layers of a trade.
+   */
+  public static List<HomePieceOfFurniture> getLayerPieces(Home home, String layer) {
+    List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
+    collect(home.getFurniture(), pieces);
+    for (int i = pieces.size() - 1; i >= 0; i--) {
+      String pieceLayer = getLayer(pieces.get(i));
+      if (pieceLayer == null || !pieceLayer.equals(layer) && !pieceLayer.startsWith(layer + ".")) {
+        pieces.remove(i);
+      }
+    }
+    return pieces;
+  }
+
+  private static List<String> getHiddenLayers(Home home, boolean plan) {
+    String hidden = home.getProperty(plan ? HIDDEN_IN_PLAN_PROPERTY : HIDDEN_IN_3D_PROPERTY);
+    List<String> layers = new ArrayList<String>();
+    if (hidden != null) {
+      for (String layer : hidden.trim().split("\\s+")) {
+        if (layer.length() > 0) {
+          layers.add(layer);
+        }
+      }
+    }
+    return layers;
+  }
+
+  /**
+   * Returns <code>true</code> if a layer, or the trade it belongs to, isn't shown in the plan
+   * (or in the 3D view) of a home.
+   */
+  public static boolean isLayerHidden(Home home, String layer, boolean plan) {
+    if (layer == null || home.getProperty(plan ? HIDDEN_IN_PLAN_PROPERTY : HIDDEN_IN_3D_PROPERTY) == null) {
+      return false;
+    }
+    for (String hidden : getHiddenLayers(home, plan)) {
+      if (layer.equals(hidden) || layer.startsWith(hidden + ".")) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Returns <code>true</code> if a piece is a device or a run of a layer that the plan (or the
+   * 3D view) of a home doesn't show. The piece itself stays visible: the other view shows it.
+   */
+  public static boolean isLayerHidden(Home home, HomePieceOfFurniture piece, boolean plan) {
+    return home.getProperty(plan ? HIDDEN_IN_PLAN_PROPERTY : HIDDEN_IN_3D_PROPERTY) != null
+        && isLayerHidden(home, getLayer(piece), plan);
+  }
+
+  /**
+   * Returns the value of the property of the hidden layers once a layer, or a trade with all
+   * its layers, is shown or hidden in the plan (or in the 3D view), or <code>null</code> if none
+   * is hidden any more.
+   */
+  public static String getHiddenLayers(Home home, String layer, boolean plan, boolean visible) {
+    List<String> hidden = getHiddenLayers(home, plan);
+    if (visible) {
+      String trade = layer.indexOf('.') > 0 ? layer.substring(0, layer.indexOf('.')) : null;
+      if (trade != null && hidden.remove(trade)) {
+        // The other layers of the trade stay hidden
+        for (String other : getLayers()) {
+          if (other.startsWith(trade + ".") && !other.equals(layer) && !hidden.contains(other)) {
+            hidden.add(other);
+          }
+        }
+      }
+      for (int i = hidden.size() - 1; i >= 0; i--) {
+        if (hidden.get(i).equals(layer) || hidden.get(i).startsWith(layer + ".")) {
+          hidden.remove(i);
+        }
+      }
+    } else if (!isLayerHidden(home, layer, plan)) {
+      for (int i = hidden.size() - 1; i >= 0; i--) {
+        if (hidden.get(i).startsWith(layer + ".")) {
+          hidden.remove(i);
+        }
+      }
+      hidden.add(layer);
+    }
+    StringBuilder text = new StringBuilder();
+    for (String hiddenLayer : hidden) {
+      text.append(text.length() > 0 ? " " : "").append(hiddenLayer);
+    }
+    return text.length() > 0 ? text.toString() : null;
+  }
+
+  /**
+   * Gives a value to properties of a home as one change that Edit &gt; Undo takes back.
+   * @param undoSupport where the change is posted, or <code>null</code> for a change that isn't undone
+   * @param properties  names followed by their values
+   */
+  public static void setProperties(final Home home, javax.swing.undo.UndoableEditSupport undoSupport, final String ... properties) {
+    final String [] oldValues = new String [properties.length / 2];
+    boolean changed = false;
+    for (int i = 0; i < oldValues.length; i++) {
+      oldValues [i] = home.getProperty(properties [2 * i]);
+      String value = properties [2 * i + 1];
+      changed |= value == null ? oldValues [i] != null : !value.equals(oldValues [i]);
+      home.setProperty(properties [2 * i], value);
+    }
+    if (!changed) {
+      return;
+    }
+    home.setModified(true);
+    if (undoSupport != null) {
+      undoSupport.postEdit(new javax.swing.undo.AbstractUndoableEdit() {
+          @Override
+          public void undo() {
+            super.undo();
+            for (int i = 0; i < oldValues.length; i++) {
+              home.setProperty(properties [2 * i], oldValues [i]);
+            }
+          }
+
+          @Override
+          public void redo() {
+            super.redo();
+            for (int i = 0; i < oldValues.length; i++) {
+              home.setProperty(properties [2 * i], properties [2 * i + 1]);
+            }
+          }
+
+          @Override
+          public String getPresentationName() {
+            return "Layers of the building systems";
+          }
+        });
+    }
+  }
+
+  /**
+   * Locks or frees the devices and the runs of a layer as one change that Edit &gt; Undo takes back.
+   */
+  public static void setLayerLocked(Home home, javax.swing.undo.UndoableEditSupport undoSupport, String layer, final boolean locked) {
+    final List<HomePieceOfFurniture> changed = new ArrayList<HomePieceOfFurniture>();
+    for (HomePieceOfFurniture piece : getLayerPieces(home, layer)) {
+      if (piece.isMovable() == locked) {
+        piece.setMovable(!locked);
+        changed.add(piece);
+      }
+    }
+    if (!changed.isEmpty()) {
+      home.setModified(true);
+      if (undoSupport != null) {
+        undoSupport.postEdit(new javax.swing.undo.AbstractUndoableEdit() {
+            @Override
+            public void undo() {
+              super.undo();
+              for (HomePieceOfFurniture piece : changed) {
+                piece.setMovable(locked);
+              }
+            }
+
+            @Override
+            public void redo() {
+              super.redo();
+              for (HomePieceOfFurniture piece : changed) {
+                piece.setMovable(!locked);
+              }
+            }
+
+            @Override
+            public String getPresentationName() {
+              return "Layers of the building systems";
+            }
+          });
+      }
+    }
+  }
+
+  /**
+   * Returns the line types a layer may be drawn with.
+   */
+  public static List<String> getLineTypes() {
+    return LINE_TYPES;
+  }
+
+  /**
+   * Returns the line type a text names, or <code>null</code>.
+   */
+  public static String parseLineType(String text) {
+    if (text == null) {
+      return null;
+    }
+    String line = text.trim().toLowerCase(Locale.ENGLISH).replace('-', '_').replace(' ', '_');
+    line = line.equals("dash") || line.equals("dashes") ? "dashed" : line.equals("dot") || line.equals("dots") ? "dotted"
+        : line.equals("dashdot") || line.equals("dash_dotted") ? "dash_dot" : line.equals("continuous") || line.equals("plain") ? "solid" : line;
+    return LINE_TYPES.contains(line) ? line : null;
+  }
+
+  private static Object getLayerStyle(Home home, String layer, String key) {
+    String text = layer != null ? home.getProperty(LAYER_STYLES_PROPERTY) : null;
+    if (text == null) {
+      return null;
+    }
+    try {
+      Object styles = JSONParser.parse(text);
+      // The style of the layer, otherwise the one of its trade
+      for (String name = layer; name != null && styles instanceof Map;
+           name = name.indexOf('.') > 0 ? name.substring(0, name.lastIndexOf('.')) : null) {
+        Object style = ((Map<?, ?>)styles).get(name);
+        if (style instanceof Map && ((Map<?, ?>)style).get(key) != null) {
+          return ((Map<?, ?>)style).get(key);
+        }
+      }
+    } catch (RuntimeException ex) {
+      // No style to read
+    }
+    return null;
+  }
+
+  /**
+   * Returns the color (RGB) the plan and the elevations draw the runs of a layer with, the one
+   * of its trade if it has none of its own, or <code>null</code> for its usual color.
+   */
+  public static Integer getLayerColor(Home home, String layer) {
+    Object color = getLayerStyle(home, layer, "color");
+    Integer parsed = color != null ? AssistantCommandExecutor.parseColor(color.toString()) : null;
+    return parsed != null ? Integer.valueOf(parsed.intValue() & 0xFFFFFF) : null;
+  }
+
+  /**
+   * Returns the line type the runs of a layer are drawn with: one of {@link #getLineTypes()}, or
+   * <code>null</code> for its usual one.
+   */
+  public static String getLayerLineType(Home home, String layer) {
+    Object line = getLayerStyle(home, layer, "line");
+    return line != null ? parseLineType(line.toString()) : null;
+  }
+
+  /**
+   * Returns the value of the property of the styles once a layer has a color and a line type.
+   * @param color     an RGB color, <code>null</code> to leave the one it has, or a negative value for its usual color
+   * @param lineType  a line type, <code>null</code> to leave the one it has, or an empty text for its usual one
+   */
+  @SuppressWarnings("unchecked")
+  public static String getLayerStyles(Home home, String layer, Integer color, String lineType) {
+    Map<String, Object> styles = new java.util.LinkedHashMap<String, Object>();
+    String text = home.getProperty(LAYER_STYLES_PROPERTY);
+    if (text != null) {
+      try {
+        Object parsed = JSONParser.parse(text);
+        if (parsed instanceof Map) {
+          styles.putAll((Map<String, Object>)parsed);
+        }
+      } catch (RuntimeException ex) {
+        // Styles that can't be read are replaced
+      }
+    }
+    Map<String, Object> style = new java.util.LinkedHashMap<String, Object>();
+    if (styles.get(layer) instanceof Map) {
+      style.putAll((Map<String, Object>)styles.get(layer));
+    }
+    if (color != null) {
+      if (color.intValue() < 0) {
+        style.remove("color");
+      } else {
+        style.put("color", String.format("#%06X", color.intValue() & 0xFFFFFF));
+      }
+    }
+    if (lineType != null) {
+      if (lineType.length() == 0) {
+        style.remove("line");
+      } else {
+        style.put("line", lineType);
+      }
+    }
+    if (style.isEmpty()) {
+      styles.remove(layer);
+    } else {
+      styles.put(layer, style);
+    }
+    return styles.isEmpty() ? null : JSONParser.toJSON(styles);
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> readLayerPresets(Home home) {
+    Map<String, Object> presets = new java.util.LinkedHashMap<String, Object>();
+    String text = home.getProperty(LAYER_PRESETS_PROPERTY);
+    if (text != null) {
+      try {
+        Object parsed = JSONParser.parse(text);
+        if (parsed instanceof Map) {
+          presets.putAll((Map<String, Object>)parsed);
+        }
+      } catch (RuntimeException ex) {
+        // No preset to read
+      }
+    }
+    return presets;
+  }
+
+  /**
+   * Returns the names of the layer presets of a home.
+   */
+  public static List<String> getLayerPresetNames(Home home) {
+    return new ArrayList<String>(readLayerPresets(home).keySet());
+  }
+
+  /**
+   * Keeps under a name what the plan and the 3D view of a home show of its building systems now:
+   * the layers left out of each one, and the preset of the plan.
+   */
+  public static void saveLayerPreset(Home home, String name) {
+    saveLayerPreset(home, null, name);
+  }
+
+  /**
+   * @param undoSupport where the change is posted to be undone, or <code>null</code>
+   */
+  public static void saveLayerPreset(Home home, javax.swing.undo.UndoableEditSupport undoSupport, String name) {
+    Map<String, Object> presets = readLayerPresets(home);
+    Map<String, Object> preset = new java.util.LinkedHashMap<String, Object>();
+    for (String property : new String [] {HIDDEN_IN_PLAN_PROPERTY, HIDDEN_IN_3D_PROPERTY, PRESET_PROPERTY}) {
+      if (home.getProperty(property) != null) {
+        preset.put(property, home.getProperty(property));
+      }
+    }
+    presets.put(name.trim(), preset);
+    setProperties(home, undoSupport, LAYER_PRESETS_PROPERTY, JSONParser.toJSON(presets));
+  }
+
+  /**
+   * Shows in the plan and in the 3D view of a home what a layer preset kept, and returns
+   * <code>false</code> if it has no preset of that name.
+   */
+  public static boolean applyLayerPreset(Home home, String name) {
+    return applyLayerPreset(home, null, name);
+  }
+
+  /**
+   * @param undoSupport where the change is posted to be undone, or <code>null</code>
+   */
+  public static boolean applyLayerPreset(Home home, javax.swing.undo.UndoableEditSupport undoSupport, String name) {
+    Object preset = name != null ? readLayerPresets(home).get(name.trim()) : null;
+    if (!(preset instanceof Map)) {
+      return false;
+    }
+    String [] properties = {HIDDEN_IN_PLAN_PROPERTY, null, HIDDEN_IN_3D_PROPERTY, null, PRESET_PROPERTY, null};
+    for (int i = 0; i < properties.length; i += 2) {
+      Object value = ((Map<?, ?>)preset).get(properties [i]);
+      properties [i + 1] = value != null ? value.toString() : null;
+    }
+    setProperties(home, undoSupport, properties);
+    return true;
+  }
+
+  /**
+   * Removes a layer preset of a home, and returns <code>false</code> if it has none of that name.
+   */
+  public static boolean deleteLayerPreset(Home home, String name) {
+    return deleteLayerPreset(home, null, name);
+  }
+
+  /**
+   * @param undoSupport where the change is posted to be undone, or <code>null</code>
+   */
+  public static boolean deleteLayerPreset(Home home, javax.swing.undo.UndoableEditSupport undoSupport, String name) {
+    Map<String, Object> presets = readLayerPresets(home);
+    if (name == null || presets.remove(name.trim()) == null) {
+      return false;
+    }
+    setProperties(home, undoSupport, LAYER_PRESETS_PROPERTY, presets.isEmpty() ? null : JSONParser.toJSON(presets));
+    return true;
+  }
+
+  /**
+   * Returns <code>true</code> if every device and run of a layer is locked: the pointer doesn't move them.
+   */
+  public static boolean isLayerLocked(Home home, String layer) {
+    List<HomePieceOfFurniture> pieces = getLayerPieces(home, layer);
+    for (HomePieceOfFurniture piece : pieces) {
+      if (piece.isMovable()) {
+        return false;
+      }
+    }
+    return !pieces.isEmpty();
   }
 
   /**
@@ -363,6 +800,35 @@ public final class HomeSystems {
     try {
       return type != null ? AssistantSymbols.createPlanIcon(type, style) : null;
     } catch (IOException ex) {
+      return null;
+    }
+  }
+
+  /**
+   * Returns a piece with the 3D model of a type of device, as add_device builds it with a white
+   * plate, to draw a picture of it. It belongs to no home. <code>null</code> if it can't be built.
+   */
+  public static HomePieceOfFurniture createPreviewPiece(String typeName) {
+    AssistantSymbols.Type type = AssistantSymbols.getType(typeName);
+    if (type == null) {
+      return null;
+    }
+    try {
+      List<Map<String, Object>> parts = AssistantDevices.getParts(type, new AssistantDevices.Options(null, null, 1, false));
+      if (parts == null) {
+        parts = AssistantSymbols.getParts(type);
+      }
+      AssistantGeneratedModel model = AssistantFurnitureBuilder.build(parts, new ArrayList<String>());
+      HomePieceOfFurniture piece = new HomePieceOfFurniture(new com.eteks.sweethome3d.model.CatalogPieceOfFurniture(
+          type.label, model.getIcon(), model.getModel(), model.getWidth(), model.getDepth(), model.getHeight(), 0, true,
+          null, null, null, 0, null, null, (float)Math.PI / 8, -(float)Math.PI / 16, 1, true));
+      piece.setX(0);
+      piece.setY(0);
+      piece.setElevation(0);
+      return piece;
+    } catch (IOException ex) {
+      return null;
+    } catch (RuntimeException ex) {
       return null;
     }
   }

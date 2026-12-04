@@ -188,6 +188,9 @@ public class HomeMCPBridge {
     // The tools the client was given, to tell it when the server has other ones: the ones of a
     // new version of the application, or the ones of this program when it answered while no server ran
     Object knownTools = null;
+    // The tools the client read itself, which stay the ones it sends arguments for until it reads them again
+    Object clientTools = null;
+    boolean staleNoteGiven = false;
     long lastCheckTime = 0;
     // The home the tools of the client last worked on, to tell it when an other one answers
     String [] servedHome = {null};
@@ -210,6 +213,26 @@ public class HomeMCPBridge {
         servedHome [0] = null;
         lastCheckTime = 0;
       }
+      // The tools of the server are compared with the ones the client has: after a tool of the supervisor,
+      // which may have started an other version, and from time to time
+      boolean toolsChanged = false;
+      if (line.indexOf("\"tools/list\"") < 0 && knownTools != null
+          && System.currentTimeMillis() - lastCheckTime >= TOOLS_CHECK_PERIOD) {
+        lastCheckTime = System.currentTimeMillis();
+        Object tools = getTools(supervisor != null
+            ? addSupervisorTools(forward(TOOLS_LIST_REQUEST, folder)) : forward(TOOLS_LIST_REQUEST, folder));
+        if (tools != null && !tools.equals(knownTools)) {
+          knownTools = tools;
+          toolsChanged = true;
+        }
+      }
+      if (response != null && clientTools != null && knownTools != null && !knownTools.equals(clientTools)
+          && line.indexOf("\"tools/call\"") >= 0) {
+        // The client was told that the tools changed and didn't read them again: it may drop the arguments it doesn't know
+        String staleResponse = addStaleToolsNote(response, line, clientTools, knownTools, !staleNoteGiven);
+        staleNoteGiven |= staleResponse != response;
+        response = staleResponse;
+      }
       if (response != null) {
         // One message per line
         out.write(response.replace('\n', ' ').replace('\r', ' ').getBytes("UTF-8"));
@@ -218,15 +241,11 @@ public class HomeMCPBridge {
       }
       if (line.indexOf("\"tools/list\"") >= 0) {
         knownTools = getTools(response);
-      } else if (knownTools != null && System.currentTimeMillis() - lastCheckTime >= TOOLS_CHECK_PERIOD) {
-        lastCheckTime = System.currentTimeMillis();
-        Object tools = getTools(supervisor != null
-            ? addSupervisorTools(forward(TOOLS_LIST_REQUEST, folder)) : forward(TOOLS_LIST_REQUEST, folder));
-        if (tools != null && !tools.equals(knownTools)) {
-          knownTools = tools;
-          out.write("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}\n".getBytes("UTF-8"));
-          out.flush();
-        }
+        clientTools = knownTools;
+        staleNoteGiven = false;
+      } else if (toolsChanged) {
+        out.write("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}\n".getBytes("UTF-8"));
+        out.flush();
       }
     }
     // The client went away: the scratch homes of its session are closed
@@ -287,6 +306,79 @@ public class HomeMCPBridge {
       // Not an answer to read
     }
     return response;
+  }
+
+  /**
+   * Returns the names of the arguments of each tool of a list of tools.
+   */
+  private static Map<String, List<String>> getToolArguments(Object tools) {
+    Map<String, List<String>> arguments = new LinkedHashMap<String, List<String>>();
+    if (tools instanceof List) {
+      for (Object tool : (List<?>)tools) {
+        if (tool instanceof Map && ((Map<?, ?>)tool).get("name") != null) {
+          List<String> names = new java.util.ArrayList<String>();
+          Object schema = ((Map<?, ?>)tool).get("inputSchema");
+          if (schema instanceof Map && ((Map<?, ?>)schema).get("properties") instanceof Map) {
+            for (Object name : ((Map<?, ?>)((Map<?, ?>)schema).get("properties")).keySet()) {
+              names.add(String.valueOf(name));
+            }
+          }
+          arguments.put(String.valueOf(((Map<?, ?>)tool).get("name")), names);
+        }
+      }
+    }
+    return arguments;
+  }
+
+  /**
+   * Returns the answer to a tool call with a note added when the client still uses a list of tools
+   * older than the one of the server: the arguments the tool called got since, which the client may
+   * not send, and the first time the tools it doesn't know.
+   * @param first <code>true</code> to tell it whatever the tool called
+   */
+  @SuppressWarnings("unchecked")
+  public static String addStaleToolsNote(String response, String request, Object clientTools, Object currentTools, boolean first) {
+    try {
+      Object parsedRequest = JSONParser.parse(request);
+      Object parsed = JSONParser.parse(response);
+      if (!(parsedRequest instanceof Map) || !(((Map<?, ?>)parsedRequest).get("params") instanceof Map)
+          || !(parsed instanceof Map) || !(((Map<?, ?>)parsed).get("result") instanceof Map)
+          || !(((Map<?, ?>)((Map<?, ?>)parsed).get("result")).get("content") instanceof List)) {
+        return response;
+      }
+      String toolName = String.valueOf(((Map<?, ?>)((Map<?, ?>)parsedRequest).get("params")).get("name"));
+      Map<String, List<String>> clientArguments = getToolArguments(clientTools);
+      Map<String, List<String>> currentArguments = getToolArguments(currentTools);
+      List<String> newArguments = new java.util.ArrayList<String>();
+      if (currentArguments.get(toolName) != null && clientArguments.get(toolName) != null) {
+        newArguments.addAll(currentArguments.get(toolName));
+        newArguments.removeAll(clientArguments.get(toolName));
+      }
+      List<String> newTools = new java.util.ArrayList<String>(currentArguments.keySet());
+      newTools.removeAll(clientArguments.keySet());
+      if (newArguments.isEmpty() && !first) {
+        return response;
+      }
+      StringBuilder note = new StringBuilder("Note: Sweet Home 3D was updated and its tools changed since this client read their "
+          + "list. The client was told and didn't read it again, so it may not send the arguments it doesn't know: ");
+      if (!newArguments.isEmpty()) {
+        note.append(toolName).append(" now also takes ").append(newArguments).append(", and if you gave one of them it may not have "
+            + "reached Sweet Home 3D. ");
+      }
+      if (first && !newTools.isEmpty()) {
+        note.append("New tools: ").append(newTools).append(". ");
+      }
+      note.append("Quit and start the client again (Claude Desktop, or the terminal of Claude Code) to get them. Until then, "
+          + "apply_commands takes every command with all its keys: {\"action\":\"set_plan_preset\",\"xray_walls\":true} "
+          + "makes the next pictures X-ray ones, and {\"action\":\"help\",\"command\":\"<name>\"} gives the keys of a command.");
+      Map<String, Object> text = new LinkedHashMap<String, Object>();
+      text.put("type", "text");
+      text.put("text", note.toString());
+      ((List<Object>)((Map<?, ?>)((Map<?, ?>)parsed).get("result")).get("content")).add(text);
+      return JSONParser.toJSON(parsed);
+    } catch (RuntimeException ex) {
+      return response;
+    }
   }
 
   /**

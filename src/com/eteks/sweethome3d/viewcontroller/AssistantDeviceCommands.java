@@ -184,7 +184,7 @@ final class AssistantDeviceCommands {
         + "  {\"action\":\"set_plan_preset\",\"preset\":\"architectural|electrical|plumbing|hvac|everything|none\",\"legend\":true}  "
         + "(what the plan shows of the building systems: no device, the devices of one trade over faded furniture, or all of them; "
         + "\"legend\" draws the legend of the devices shown at the right of the plan; \"lock\":true keeps the devices and "
-        + "the runs from being moved with the pointer; \"xray_walls\":true makes the walls of the 3D view three quarters "
+        + "the runs from being moved with the pointer, the ones of one trade or layer with \"system\":\"electrical\"; \"xray_walls\":true makes the walls of the 3D view three quarters "
         + "transparent, in the application and in the pictures, until \"xray_walls\":false. Switch legs - dashed curves from a switch to "
         + "the lights it controls - and the circuit of each device are drawn with the devices)\n"
         + "  {\"action\":\"add_run\",\"from\":\"F12\",\"to\":\"F40\",\"system\":\"electrical.power\",\"size\":\"12/2 NM\","
@@ -308,10 +308,17 @@ final class AssistantDeviceCommands {
       // Locked, the devices and the runs aren't grabbed while furniture is moved
       final boolean lock = command.getBoolean("lock", true);
       int count = 0;
+      // The ones of a trade or of one of its layers only, with "system"
+      String lockedLayer = HomeSystems.parseLayer(command.getString("system"));
+      if (command.getString("system") != null && lockedLayer == null) {
+        throw new IOException("unknown system \"" + command.getString("system") + "\" (" + HomeSystems.getLayers() + ")");
+      }
       List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
       collect(this.home.getFurniture(), pieces);
       for (final HomePieceOfFurniture piece : pieces) {
-        if ((getType(piece) != null || piece.getProperty(RUN_PROPERTY) != null) && piece.isMovable() == lock) {
+        String layer = HomeSystems.getLayer(piece);
+        if ((getType(piece) != null || piece.getProperty(RUN_PROPERTY) != null) && piece.isMovable() == lock
+            && (lockedLayer == null || layer != null && (layer.equals(lockedLayer) || layer.startsWith(lockedLayer + ".")))) {
           change(piece, new Runnable() {
               public void run() {
                 piece.setMovable(!lock);
@@ -320,7 +327,8 @@ final class AssistantDeviceCommands {
           count++;
         }
       }
-      done.add(count + (count == 1 ? " device or run is " : " devices and runs are ") + (lock ? "locked: the pointer doesn't move them"
+      done.add(count + (count == 1 ? " device or run" : " devices and runs") + (lockedLayer != null ? " of the layer " + lockedLayer : "")
+          + (count == 1 ? " is " : " are ") + (lock ? "locked: the pointer doesn't move them"
           : "free to move again"));
     }
     if (command.has("preset")) {
@@ -3710,9 +3718,7 @@ final class AssistantDeviceCommands {
     // Where a run crosses freely: ducts and cables in an attic, drains under the lowest floor
     boolean atticRun = system.startsWith("hvac") || system.startsWith("electrical");
     boolean drain = system.equals("plumbing.dwv");
-    Level topLevel = upperPlan != null ? upperPlan.level : lowerPlan.level;
-    boolean underRoof = getLevelBeside(topLevel, true) == null;
-    boolean overGround = getLevelBelow(lowerPlan.level) == null;
+    Map<Room, Boolean> outdoorRooms = new java.util.IdentityHashMap<Room, Boolean>();
     List<String> openings = new ArrayList<String>();
     Map<Room, Double> shown = new LinkedHashMap<Room, Double>();
     double diagonal = 0;
@@ -3728,9 +3734,12 @@ final class AssistantDeviceCommands {
       double planRise = plan == upperPlan ? rise : 0;
       double middleX = (start [0] + end [0]) / 2;
       double middleY = (start [1] + end [1]) / 2;
-      boolean free = drain && overGround && plan == lowerPlan && Math.max(start [2], end [2]) < 0
-          || atticRun && underRoof && plan.level == topLevel
-              && Math.min(start [2], end [2]) - planRise >= getCeilingHeightAt(plan.level, middleX, middleY, null) - 1;
+      // Under a floor with no room of the house below it at that place: outdoor rooms, the ground and the levels
+      // beside it don't count. Over the ceilings with no room of the house above: an attic
+      boolean free = drain && plan == lowerPlan && Math.max(start [2], end [2]) < 0
+              && !isIndoorRoomBeside(plan.level, middleX, middleY, false, outdoorRooms)
+          || atticRun && !isIndoorRoomBeside(plan.level, middleX, middleY, true, outdoorRooms)
+              && Math.min(start [2], end [2]) - planRise >= getClearHeight(plan.level, start [0], start [1], end [0], end [1]) - 11;
       if (flat > 40 && flat > 3 * Math.abs(end [2] - start [2]) && !free) {
         // Along a wall, or square to one
         boolean aligned = false;
@@ -3905,6 +3914,30 @@ final class AssistantDeviceCommands {
       }
     }
     return found;
+  }
+
+  /**
+   * Returns <code>true</code> if a room of the house of a level above (or below) a level covers a point:
+   * a patio, a planting bed or an other outdoor room doesn't count.
+   */
+  private boolean isIndoorRoomBeside(Level level, double x, double y, boolean above, Map<Room, Boolean> outdoorRooms) {
+    double elevation = HomeDefects.getElevation(level);
+    for (Room room : this.home.getRooms()) {
+      Level other = room.getLevel();
+      if (other != null && other != level && other.isViewable() && room.getPointCount() >= 3 && !HomeCeilingGaps.isCeilingOnly(room)
+          && (above ? HomeDefects.getElevation(other) > elevation + 1 : HomeDefects.getElevation(other) < elevation - 1)
+          && room.containsPoint((float)x, (float)y, 0)) {
+        Boolean outdoor = outdoorRooms.get(room);
+        if (outdoor == null) {
+          outdoor = Boolean.valueOf(HomeDefects.isOutdoorRoom(this.home, room));
+          outdoorRooms.put(room, outdoor);
+        }
+        if (!outdoor.booleanValue()) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /**
@@ -5001,39 +5034,59 @@ final class AssistantDeviceCommands {
 
   /**
    * Returns the distance along the walls from a point of a wall space to an outlet: on the same wall
-   * space, or around the corner where the wall space of the outlet meets it, as wall space continues
-   * around a corner. A door, or two corners, between them make it infinite.
+   * space, or around the corners where wall spaces meet up to the one of the outlet, as wall space
+   * continues around corners. A door between them makes it infinite.
    * @param outletPlace {wall, whether it's on its left side, distance from its start}
    */
   private static double getDistanceAlongWalls(HomeQuantities.Facing facing, double [] space, double at, Object [] outletPlace,
                                               List<HomeQuantities.Facing> facings, double height) {
+    return getDistanceAlongWalls(facing, space, at, outletPlace, facings, height, 900, new ArrayList<String>());
+  }
+
+  /**
+   * @param budget  the distance in cm beyond which an outlet is of no use
+   * @param visited the wall spaces already followed
+   */
+  private static double getDistanceAlongWalls(HomeQuantities.Facing facing, double [] space, double at, Object [] outletPlace,
+                                              List<HomeQuantities.Facing> facings, double height, double budget,
+                                              List<String> visited) {
     Wall outletWall = (Wall)outletPlace [0];
     boolean outletLeft = ((Boolean)outletPlace [1]).booleanValue();
     double outletOffset = ((Double)outletPlace [2]).doubleValue();
-    if (facing.wallQuantity.wall == outletWall && facing.left == outletLeft) {
-      return outletOffset >= space [0] - CASING - 1 && outletOffset <= space [1] + CASING + 1 ? Math.abs(at - outletOffset) : Double.MAX_VALUE;
+    if (facing.wallQuantity.wall == outletWall && facing.left == outletLeft
+        && outletOffset >= space [0] - CASING - 1 && outletOffset <= space [1] + CASING + 1) {
+      return Math.abs(at - outletOffset);
     }
+    if (visited.size() >= 8) {
+      return Double.MAX_VALUE;
+    }
+    visited.add(System.identityHashCode(facing.wallQuantity.wall) + (facing.left ? "L" : "R") + Math.round(space [0]));
     double best = Double.MAX_VALUE;
-    for (HomeQuantities.Facing other : facings) {
-      if (other.wallQuantity.wall != outletWall || other.left != outletLeft || outletOffset < other.start - 2 || outletOffset > other.end + 2) {
+    for (double end : space) {
+      if (Math.abs(end - facing.start) > 2 && Math.abs(end - facing.end) > 2 || Math.abs(at - end) > budget) {
+        // A door ends this wall space, or the corner is too far
         continue;
       }
-      for (double [] otherSpace : getWallSpaces(other, height)) {
-        if (outletOffset < otherSpace [0] - CASING - 1 || outletOffset > otherSpace [1] + CASING + 1) {
+      double [] corner = getPlaceOnWall(facing.wallQuantity.wall, end, facing.left, 0);
+      for (HomeQuantities.Facing other : facings) {
+        if (other == facing || other.wallQuantity.wall == facing.wallQuantity.wall && other.left == facing.left) {
           continue;
         }
-        for (double end : space) {
-          if (Math.abs(end - facing.start) > 2 && Math.abs(end - facing.end) > 2) {
+        for (double [] otherSpace : getWallSpaces(other, height)) {
+          if (visited.contains(System.identityHashCode(other.wallQuantity.wall) + (other.left ? "L" : "R") + Math.round(otherSpace [0]))) {
             continue;
           }
-          double [] corner = getPlaceOnWall(facing.wallQuantity.wall, end, facing.left, 0);
           for (double otherEnd : otherSpace) {
             if (Math.abs(otherEnd - other.start) > 2 && Math.abs(otherEnd - other.end) > 2) {
               continue;
             }
-            double [] otherCorner = getPlaceOnWall(outletWall, otherEnd, outletLeft, 0);
+            double [] otherCorner = getPlaceOnWall(other.wallQuantity.wall, otherEnd, other.left, 0);
             if (Math.hypot(corner [0] - otherCorner [0], corner [1] - otherCorner [1]) < 35) {
-              best = Math.min(best, Math.abs(at - end) + Math.abs(outletOffset - otherEnd));
+              double beyond = getDistanceAlongWalls(other, otherSpace, otherEnd, outletPlace, facings, height,
+                  budget - Math.abs(at - end), new ArrayList<String>(visited));
+              if (beyond < Double.MAX_VALUE) {
+                best = Math.min(best, Math.abs(at - end) + beyond);
+              }
             }
           }
         }
