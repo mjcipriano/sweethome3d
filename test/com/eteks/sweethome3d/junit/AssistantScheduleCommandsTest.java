@@ -376,7 +376,7 @@ public class AssistantScheduleCommandsTest {
     assertTrue(summary, summary.contains("\"offset\" goes from 0 to 510 cm"));
     summary = run("{\"action\":\"list_symbols\"}");
     assertTrue(summary, summary.contains("- water_heater: Water heater, plumbing.supply, on the floor"));
-    assertTrue(summary, summary.contains("- thermostat: Thermostat, electrical.low_voltage, on a wall, center at 150"));
+    assertTrue(summary, summary.contains("- thermostat: Thermostat, lowvoltage.control, on a wall, center at 150"));
     assertEquals(5, this.home.getFurniture().size());
     assertTrue(living.containsPoint(outlet.getX(), outlet.getY(), 0));
   }

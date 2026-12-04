@@ -88,7 +88,7 @@ final class AssistantDeviceCommands {
       AssistantScheduleCommands.SYMBOL_TYPE_PROPERTY,
       AssistantScheduleCommands.SYMBOL_CIRCUIT_PROPERTY, HomeItemTags.TAGS_PROPERTY};
 
-  private static final List<String> STATUSES = Arrays.asList("as_built", "proposed", "assumed");
+  static final List<String> STATUSES = Arrays.asList("as_built", "proposed", "assumed");
   /** The casing of a door, and the distance from it to the center of a switch. */
   private static final double CASING = 9;
   private static final double SWITCH_DISTANCE = 15;
@@ -184,9 +184,12 @@ final class AssistantDeviceCommands {
         + "are an info, circuit_load_nominal, not an overload), and the runs that cross a door or a window (run_through_opening), "
         + "show in a room out of the walls (run_in_room), follow no wall (run_diagonal, not for ducts and cables over the "
         + "ceiling of the top level nor drains under the lowest floor), hang under the ceiling of the level below "
-        + "(run_below_ceiling) or no longer end at their device, which moved (run_detached))\n"
-        + "  {\"action\":\"set_plan_preset\",\"preset\":\"architectural|electrical|plumbing|hvac|everything|none\",\"legend\":true}  "
-        + "(what the plan shows of the building systems: no device, the devices of one trade over faded furniture, or all of them; "
+        + "(run_below_ceiling) or no longer end at their device, which moved (run_detached); a low voltage cable beside a power "
+        + "cable for more than 2 m in the same wall is an info (lowvoltage_beside_power), a data cable longer than 90 m a warning "
+        + "(data_run_too_long))\n"
+        + "  {\"action\":\"set_plan_preset\",\"preset\":\"architectural|electrical|lowvoltage|plumbing|hvac|everything|none\",\"legend\":true}  "
+        + "(what the plan shows of the building systems: no device, the devices of one trade over faded furniture - lowvoltage "
+        + "for the data, phone, coax, fiber, security, audio and control ones - or all of them; "
         + "\"legend\" draws the legend of the devices shown at the right of the plan; \"lock\":true keeps the devices and "
         + "the runs from being moved with the pointer, the ones of one trade or layer with \"system\":\"electrical\"; \"xray_walls\":true makes the walls of the 3D view three quarters "
         + "transparent, in the application and in the pictures, until \"xray_walls\":false. Switch legs - dashed curves from a switch to "
@@ -209,7 +212,13 @@ final class AssistantDeviceCommands {
         + "insulated flex. An end out of the rooms and the walls of its level is told unless \"outside\":true; "
         + "\"via\":\"vent\" goes straight up through the roof. \"points\":[[x,y,height],...] draws a run that was seen, as built. "
         + "Colors follow the trades: 14 AWG cable white, 12 AWG yellow, hot red, cold blue, PVC white, gas yellow, ducts "
-        + "galvanized. route_circuit with \"circuit\" joins the devices of a circuit by assumed cables from its panel, the same "
+        + "galvanized. Low voltage has its own systems, each a layer with its color and its line in the plan: lowvoltage.data "
+        + "(Cat6 by default, Cat6A, Cat5e), lowvoltage.phone (Cat3 2-pair, Cat3 4-pair), lowvoltage.coax (RG6, RG6 quad, RG11), "
+        + "lowvoltage.fiber (single-mode, multimode OM3, multimode OM4, duplex LC), lowvoltage.security (alarm 22/4, alarm 22/2, "
+        + "camera Cat6), lowvoltage.audio (speaker 16/2, speaker 14/2, speaker 16/4) and lowvoltage.control (thermostat 18/5, "
+        + "doorbell 18/2); \"system\":\"data\" is enough. Such a cable without \"to\" goes home to the closest media_panel, "
+        + "the head end where the low voltage cables meet; electrical.low_voltage is kept for the homes that have it. "
+        + "route_circuit with \"circuit\" joins the devices of a circuit by assumed cables from its panel, the same "
         + "way, with \"keepout\" and \"strategy\", and up in a wall to the devices of the level above. "
         + "The plan draws the runs as lines, the get_3d_image tool with \"xray_walls\":true (or set_plan_preset with "
         + "\"xray_walls\":true for every picture) shows them through the walls, and "
@@ -357,7 +366,7 @@ final class AssistantDeviceCommands {
         + "\"legend\" for one picture");
   }
 
-  private static String format(double value) {
+  static String format(double value) {
     String text = String.format(Locale.US, "%.1f", value);
     text = text.replaceAll("0+$", "").replaceAll("\\.$", "");
     return text.equals("-0") ? "0" : text;
@@ -367,7 +376,7 @@ final class AssistantDeviceCommands {
     return this.executor.getId(item);
   }
 
-  private String describe(HomePieceOfFurniture piece) {
+  String describe(HomePieceOfFurniture piece) {
     return getId(piece) + " \"" + piece.getName() + "\"";
   }
 
@@ -380,7 +389,7 @@ final class AssistantDeviceCommands {
     return AssistantSymbols.getType(piece.getProperty(AssistantScheduleCommands.SYMBOL_TYPE_PROPERTY));
   }
 
-  private static void collect(List<HomePieceOfFurniture> furniture, List<HomePieceOfFurniture> pieces) {
+  static void collect(List<HomePieceOfFurniture> furniture, List<HomePieceOfFurniture> pieces) {
     for (HomePieceOfFurniture piece : furniture) {
       if (piece instanceof HomeFurnitureGroup) {
         collect(((HomeFurnitureGroup)piece).getFurniture(), pieces);
@@ -416,12 +425,12 @@ final class AssistantDeviceCommands {
         text.append("on the floor");
       }
     }
-    text.append("\nOutlets, switches, data and tv take \"plate\" (").append(join(AssistantDevices.PLATES, ", "))
+    text.append("\nOutlets, switches, data, phone, fiber, tv and volume_control take \"plate\" (").append(join(AssistantDevices.PLATES, ", "))
         .append(") and \"gang\" (1 to 4); switches take \"style\" (").append(join(AssistantDevices.SWITCH_STYLES, ", ")).append(")");
     notes.add(text.toString());
   }
 
-  private static String join(Iterable<String> values, String separator) {
+  static String join(Iterable<String> values, String separator) {
     StringBuilder text = new StringBuilder();
     for (String value : values) {
       text.append(text.length() > 0 ? separator : "").append(value);
@@ -605,7 +614,7 @@ final class AssistantDeviceCommands {
   /**
    * Returns the room of a level around a point, the smallest one, or <code>null</code>.
    */
-  private Room getRoomAt(Level level, double x, double y) {
+  Room getRoomAt(Level level, double x, double y) {
     Room found = null;
     for (Room room : this.home.getRooms()) {
       if (room.getLevel() == level && room.getPointCount() >= 3 && !HomeCeilingGaps.isCeilingOnly(room)
@@ -729,9 +738,13 @@ final class AssistantDeviceCommands {
    * Returns the wall of the host of a device, or <code>null</code>.
    */
   private Wall getHostWall(String host) {
+    return getHostWall(this.home, host);
+  }
+
+  private static Wall getHostWall(Home home, String host) {
     if (host != null) {
       String id = host.substring(0, Math.max(0, host.indexOf(';')));
-      for (Wall wall : this.home.getWalls()) {
+      for (Wall wall : home.getWalls()) {
         if (wall.getId().equals(id)) {
           return wall;
         }
@@ -860,7 +873,7 @@ final class AssistantDeviceCommands {
     return type;
   }
 
-  private static String getStatus(AssistantCommand command) throws IOException {
+  static String getStatus(AssistantCommand command) throws IOException {
     String status = command.getString("status");
     if (status == null) {
       return null;
@@ -1532,6 +1545,9 @@ final class AssistantDeviceCommands {
                 List<String> tags = HomeItemTags.getTags(piece);
                 tags.remove(AssistantDevices.getSystem(oldType));
                 tags.remove(oldType.category);
+                if (tags.remove(AssistantDevices.OLD_LOW_VOLTAGE)) {
+                  tags.remove(AssistantSymbols.ELECTRICAL);
+                }
                 tags.add(0, AssistantDevices.getSystem(type));
                 tags.add(0, type.category);
                 piece.setProperty(HomeItemTags.TAGS_PROPERTY, HomeItemTags.formatTags(tags));
@@ -1704,12 +1720,12 @@ final class AssistantDeviceCommands {
 
   // ---- Switches and lights ----
 
-  private HomePieceOfFurniture findPiece(String token) {
+  HomePieceOfFurniture findPiece(String token) {
     HomeObject item = HomeItemIds.find(this.home, token.trim());
     return item instanceof HomePieceOfFurniture ? (HomePieceOfFurniture)item : null;
   }
 
-  private HomePieceOfFurniture findPieceById(String id) {
+  HomePieceOfFurniture findPieceById(String id) {
     List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
     collect(this.home.getFurniture(), pieces);
     for (HomePieceOfFurniture piece : pieces) {
@@ -2291,7 +2307,7 @@ final class AssistantDeviceCommands {
   /**
    * Returns the room where a piece is, or <code>null</code>.
    */
-  private Room getRoom(HomePieceOfFurniture piece) {
+  Room getRoom(HomePieceOfFurniture piece) {
     Room found = null;
     for (Room room : this.home.getRooms()) {
       if (room.getLevel() == piece.getLevel() && room.getPointCount() >= 3 && room.containsPoint(piece.getX(), piece.getY(), 0)
@@ -2302,7 +2318,7 @@ final class AssistantDeviceCommands {
     return found;
   }
 
-  private String getRoomName(Room room) {
+  String getRoomName(Room room) {
     return room == null ? "-" : room.getName() != null && room.getName().length() > 0 ? room.getName() : getId(room);
   }
 
@@ -2379,7 +2395,7 @@ final class AssistantDeviceCommands {
     int without = 0;
     for (HomePieceOfFurniture device : devices) {
       String circuit = device.getProperty(AssistantScheduleCommands.SYMBOL_CIRCUIT_PROPERTY);
-      if (!AssistantSymbols.ELECTRICAL.equals(getType(device).category) || "panel".equals(getType(device).name)) {
+      if (!AssistantDevices.isOnCircuit(getType(device)) || "panel".equals(getType(device).name)) {
         continue;
       } else if (circuit == null) {
         without++;
@@ -2788,7 +2804,7 @@ final class AssistantDeviceCommands {
         roomNames.add(getId(room) + " \"" + getRoomName(room) + "\"");
         for (HomePieceOfFurniture device : getDevices(room)) {
           AssistantSymbols.Type type = getType(device);
-          if (AssistantSymbols.ELECTRICAL.equals(type.category) && !"panel".equals(type.name) && !"outlet_240".equals(type.name)
+          if (AssistantDevices.isOnCircuit(type) && !"panel".equals(type.name) && !"outlet_240".equals(type.name)
               && device.getProperty(AssistantScheduleCommands.SYMBOL_CIRCUIT_PROPERTY) == null) {
             devices++;
             if (deviceIds.size() < 20) {
@@ -2955,9 +2971,12 @@ final class AssistantDeviceCommands {
   /**
    * Returns {default size, diameter in cm, color, finish or null} of the runs of a system.
    */
-  private static Object [] getRunStyle(String system, String size, String temperature) {
+  static Object [] getRunStyle(String system, String size, String temperature) {
     if ("electrical.low_voltage".equals(system)) {
       return new Object [] {"Cat6", Double.valueOf(0.6), Integer.valueOf(0x2E6FD0), null};
+    } else if (system.startsWith("lowvoltage.")) {
+      Object [] cable = AssistantDevices.getLowVoltageCable(system, size);
+      return new Object [] {AssistantDevices.getRunSizes(system).get(0), cable [0], cable [1], null};
     } else if (system.startsWith("electrical")) {
       // A cable of 12 AWG is yellow, one of 14 AWG white
       boolean heavy = size != null && size.trim().startsWith("12");
@@ -2992,7 +3011,11 @@ final class AssistantDeviceCommands {
    * Returns the point {x, y, height above the floor} where a run meets a device: in the middle of
    * the wall behind it, at the height of its center.
    */
-  private double [] getAnchor(HomePieceOfFurniture device, String system) {
+  double [] getAnchor(HomePieceOfFurniture device, String system) {
+    return getAnchor(this.home, device, system);
+  }
+
+  static double [] getAnchor(Home home, HomePieceOfFurniture device, String system) {
     AssistantSymbols.Type type = getType(device);
     if (type != null && system != null && system.startsWith("hvac") && type.name.matches("air_handler|furnace")) {
       // The collars of the equipment: the supply at its right end or on its top, the return at its left end or at its foot
@@ -3004,12 +3027,16 @@ final class AssistantDeviceCommands {
       return new double [] {device.getX() + Math.cos(device.getAngle()) * distance, device.getY() + Math.sin(device.getAngle()) * distance,
                             device.getElevation() + device.getHeight() / 2};
     }
-    return getAnchor(device);
+    return getAnchor(home, device);
   }
 
   private double [] getAnchor(HomePieceOfFurniture device) {
+    return getAnchor(this.home, device);
+  }
+
+  private static double [] getAnchor(Home home, HomePieceOfFurniture device) {
     double z = device.getElevation() + device.getHeight() / 2;
-    Wall wall = getHostWall(device.getProperty(HOST_PROPERTY));
+    Wall wall = getHostWall(home, device.getProperty(HOST_PROPERTY));
     if (wall != null && wall.getLength() >= 1) {
       try {
         double offset = Math.min(wall.getLength(), Double.parseDouble(device.getProperty(HOST_PROPERTY).split(";") [2]));
@@ -3049,7 +3076,7 @@ final class AssistantDeviceCommands {
     return null;
   }
 
-  private static List<Object> toList(double [] point) {
+  static List<Object> toList(double [] point) {
     List<Object> list = new ArrayList<Object>();
     for (double value : point) {
       list.add(Double.valueOf(Math.round(value * 10) / 10.));
@@ -3060,7 +3087,7 @@ final class AssistantDeviceCommands {
   /**
    * Creates the piece of a run through points {x, y, height above the floor of the level}.
    */
-  private HomePieceOfFurniture createRun(Level level, List<double []> points, String system, String size, String temperature,
+  HomePieceOfFurniture createRun(Level level, List<double []> points, String system, String size, String temperature,
                                          String circuit, String status, HomePieceOfFurniture from, HomePieceOfFurniture to)
       throws IOException {
     // Without points twice
@@ -3101,7 +3128,8 @@ final class AssistantDeviceCommands {
     String trade = system.substring(0, system.indexOf('.'));
     String name = ("plumbing.supply".equals(system) ? ("hot".equals(temperature) ? "Hot" : "Cold") + " supply "
         : "plumbing.dwv".equals(system) ? "Drain " : "plumbing.gas".equals(system) ? "Gas line "
-        : "hvac".equals(trade) ? (size.toLowerCase(Locale.ENGLISH).contains("flex") ? "Flex duct " : "Duct ") : "Cable ") + size;
+        : "hvac".equals(trade) ? (size.toLowerCase(Locale.ENGLISH).contains("flex") ? "Flex duct " : "Duct ")
+        : "lowvoltage.fiber".equals(system) ? "Fiber cable " : "Cable ") + size;
     HomePieceOfFurniture piece = this.executor.getShapeCommands().createPiece(name, model, level, false, "symbol");
     Map<String, Object> run = new LinkedHashMap<String, Object>();
     run.put("system", system);
@@ -4107,6 +4135,13 @@ final class AssistantDeviceCommands {
     return problems;
   }
 
+  /**
+   * Returns what check_systems would tell about a run.
+   */
+  List<String> getRunCheck(HomePieceOfFurniture piece) {
+    return getRunCheck(piece, new HashMap<Level, RunPlan>());
+  }
+
   static List<double []> getRunPoints(Map<?, ?> run) {
     List<double []> points = new ArrayList<double []>();
     if (run != null && run.get("points") instanceof List) {
@@ -4593,9 +4628,23 @@ final class AssistantDeviceCommands {
       system = "hvac.supply";
     } else if (system.equals("plumbing")) {
       system = "plumbing.supply";
+    } else {
+      system = AssistantRunCommands.getRunSystem(system);
     }
     if (!AssistantDevices.SYSTEMS.contains(system) || system.equals("electrical.panels")) {
       throw new IOException("\"system\" is one of " + join(AssistantDevices.SYSTEMS, ", "));
+    }
+    // A low voltage cable without end goes home to the media panel, as the cable of a circuit goes to its panel
+    String homeRun = "";
+    if (to == null && fromDevice != null && system.startsWith("lowvoltage.") && !(command.getParameters().get("points") instanceof List)) {
+      HomePieceOfFurniture panel = this.executor.getRunCommands().findMediaPanel(fromDevice);
+      if (panel == null) {
+        throw new IOException("give \"to\": the device or the point where the cable ends. Without it a low voltage cable goes "
+            + "home to the structured media panel of the home (add_device with \"type\":\"media_panel\"), and it has none");
+      }
+      toDevice = panel;
+      to = new Object [] {getAnchor(panel), panel};
+      homeRun = "; it goes home to the media panel " + describe(panel) + ", as it has no \"to\"";
     }
     // A duct joins the collar of the equipment it starts from or ends at
     if (fromDevice != null) {
@@ -4704,7 +4753,7 @@ final class AssistantDeviceCommands {
         start [2] = 30;
       }
       String via = command.getString("via") != null ? command.getString("via").trim().toLowerCase(Locale.ENGLISH)
-          : system.startsWith("electrical") || system.startsWith("hvac") ? "ceiling" : "floor";
+          : system.startsWith("electrical") || system.startsWith("hvac") || system.startsWith("lowvoltage") ? "ceiling" : "floor";
       if (!via.matches("ceiling|floor|vent|attic|joists|crawlspace|slab")) {
         throw new IOException("\"via\" is ceiling (up in the wall, then across over the ceiling), floor (down in the wall, then "
             + "across under the floor) or vent (straight up through the roof, from a drain)");
@@ -4832,7 +4881,7 @@ final class AssistantDeviceCommands {
     }
     HomeItemTags.showTagsColumn(this.home);
     notes.add("Added the " + (done.size() == 1 ? "run " : "runs ") + join(done, " and ") + " (" + system + "), " + way + ": "
-        + format(total / 100) + " m" + (circuit != null ? ", circuit \"" + circuit + "\"" : "") + temperatureReason
+        + format(total / 100) + " m" + (circuit != null ? ", circuit \"" + circuit + "\"" : "") + temperatureReason + homeRun
         + ". It is inside the walls, the floor or the ceiling: get_3d_image with \"xray_walls\":true or set_plan_preset with "
         + "\"xray_walls\":true shows it, the plan draws it as a line, and modify_device routes it again when its device moves"
         + (problems.isEmpty() ? "" : ". To look at: " + join(problems, "; ")));
@@ -4855,7 +4904,7 @@ final class AssistantDeviceCommands {
       if (run == null || !device.getId().equals(run.get("from")) && !device.getId().equals(run.get("to"))) {
         continue;
       }
-      if (!"assumed".equals(run.get("status"))) {
+      if (!"assumed".equals(run.get("status")) || Boolean.TRUE.equals(run.get("fixed"))) {
         asBuilt++;
         continue;
       }
@@ -4977,7 +5026,7 @@ final class AssistantDeviceCommands {
     return null;
   }
 
-  private static double getRunLength(HomePieceOfFurniture piece) {
+  static double getRunLength(HomePieceOfFurniture piece) {
     Map<?, ?> run = getRun(piece);
     return run != null && run.get("length") instanceof Number ? ((Number)run.get("length")).doubleValue() : 0;
   }
@@ -5050,7 +5099,8 @@ final class AssistantDeviceCommands {
     collect(this.home.getFurniture(), pieces);
     for (HomePieceOfFurniture piece : pieces) {
       Map<?, ?> run = getRun(piece);
-      if (run != null && name.equalsIgnoreCase(String.valueOf(run.get("circuit"))) && "assumed".equals(run.get("status"))) {
+      if (run != null && name.equalsIgnoreCase(String.valueOf(run.get("circuit"))) && "assumed".equals(run.get("status"))
+          && !Boolean.TRUE.equals(run.get("fixed"))) {
         oldRuns.add(piece);
       }
     }
@@ -5299,7 +5349,8 @@ final class AssistantDeviceCommands {
     for (HomePieceOfFurniture piece : pieces) {
       Map<?, ?> run = getRun(piece);
       if (run != null && (levels == null || levels.contains(piece.getLevel()))) {
-        String key = "2|" + (String.valueOf(run.get("system")).startsWith("electrical") ? "Cable"
+        String key = "2|" + (String.valueOf(run.get("system")).startsWith("electrical")
+                || String.valueOf(run.get("system")).startsWith("lowvoltage") ? "Cable"
             : String.valueOf(run.get("system")).startsWith("hvac") ? "Duct" : "Pipe")
             + ("hot".equals(run.get("temperature")) ? ", hot" : "cold".equals(run.get("temperature")) ? ", cold" : "")
             + "|" + run.get("system") + "|" + run.get("size");
@@ -5323,7 +5374,7 @@ final class AssistantDeviceCommands {
 
   // ---- Rooms ----
 
-  private Room getRoom(String token) throws IOException {
+  Room getRoom(String token) throws IOException {
     HomeObject item = HomeItemIds.find(this.home, token.trim());
     if (item instanceof Room) {
       return (Room)item;
@@ -6170,7 +6221,7 @@ final class AssistantDeviceCommands {
               : new AssistantDevices.Options(options.plate, null, 1, false);
           proposal.piece = createDevice(proposal.type, deviceOptions, room.getLevel(), proposal.x, proposal.y, proposal.angle,
               proposal.height, ceiling, normal != null ? new double [] {normal [3], normal [4]} : null, null,
-              AssistantSymbols.ELECTRICAL.equals(proposal.type.category) ? command.getString("circuit") : null);
+              AssistantDevices.isOnCircuit(proposal.type) ? command.getString("circuit") : null);
           if (proposal.wall != null) {
             proposal.piece.setProperty(HOST_PROPERTY, formatHost(proposal.wall, proposal.left, proposal.offset));
           }
@@ -6472,6 +6523,7 @@ final class AssistantDeviceCommands {
         }
       }
     }
+    this.executor.getRunCommands().checkLowVoltage(pieces, warnings, infos);
     StringBuilder text = new StringBuilder("Systems check: " + allDevices.size() + (allDevices.size() == 1 ? " device, " : " devices, ")
         + circuits.size() + (circuits.size() == 1 ? " circuit, " : " circuits, ") + runCount + (runCount == 1 ? " run; " : " runs; ")
         + (warnings.isEmpty() && infos.isEmpty() ? "nothing to report"

@@ -51,6 +51,7 @@ final class PlanSystemsPainter {
   private static final Color ELECTRICAL_COLOR = new Color(0xA93226);
   private static final Color PLUMBING_COLOR = new Color(0x1F618D);
   private static final Color HVAC_COLOR = new Color(0x1E8449);
+  private static final Color LOW_VOLTAGE_COLOR = new Color(0x6C3483);
 
   /** The sizes of the legend in cm of the plan. */
   private static final float LEGEND_ROW = 30;
@@ -62,7 +63,178 @@ final class PlanSystemsPainter {
 
   private static Color getColor(HomePieceOfFurniture device) {
     String category = HomeSystems.getCategory(device);
-    return "plumbing".equals(category) ? PLUMBING_COLOR : "hvac".equals(category) ? HVAC_COLOR : ELECTRICAL_COLOR;
+    return "plumbing".equals(category) ? PLUMBING_COLOR : "hvac".equals(category) ? HVAC_COLOR
+        : "lowvoltage".equals(category) ? LOW_VOLTAGE_COLOR : ELECTRICAL_COLOR;
+  }
+
+  // ---- The line of each system ----
+
+  /**
+   * Returns the color the runs of a system are drawn with when its layer has none of its own.
+   * @param system a system as <code>lowvoltage.data</code>, with <code>.hot</code> at its end for a hot supply line
+   */
+  static Color getRunColor(String system) {
+    if (system == null) {
+      return ELECTRICAL_COLOR;
+    } else if (system.startsWith("hvac")) {
+      return HVAC_COLOR;
+    } else if (system.equals("plumbing.dwv")) {
+      return new Color(0x1E8449);
+    } else if (system.equals("plumbing.gas")) {
+      return new Color(0xC79A00);
+    } else if (system.startsWith("plumbing.supply")) {
+      return system.endsWith(".hot") ? new Color(0xC0392B) : new Color(0x2E86C1);
+    } else if (system.equals("lowvoltage.phone")) {
+      return new Color(0x8D6E63);
+    } else if (system.equals("lowvoltage.coax")) {
+      return new Color(0x37474F);
+    } else if (system.equals("lowvoltage.fiber")) {
+      return new Color(0xE67E22);
+    } else if (system.equals("lowvoltage.security")) {
+      return new Color(0xC2185B);
+    } else if (system.equals("lowvoltage.audio")) {
+      return new Color(0x00897B);
+    } else if (system.equals("lowvoltage.control")) {
+      return new Color(0x827717);
+    } else if (system.startsWith("lowvoltage") || system.equals("electrical.low_voltage")) {
+      return LOW_VOLTAGE_COLOR;
+    }
+    return ELECTRICAL_COLOR;
+  }
+
+  /**
+   * Returns the stroke the runs of a system are drawn with: power cables solid, each low voltage system
+   * with its own dashes, drains thick, gas in dashes, ducts as wide as a duct.
+   * @param unit the size of a pixel or of a point in the plan
+   */
+  static BasicStroke getRunStroke(String system, float unit) {
+    float [] dashes = null;
+    float width = 1.2f;
+    if (system == null) {
+      // A cable
+    } else if (system.startsWith("hvac")) {
+      return new BasicStroke(Math.max(15, 5 * unit), BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER);
+    } else if (system.equals("plumbing.dwv")) {
+      return new BasicStroke(3 * unit, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+    } else if (system.equals("plumbing.gas")) {
+      width = 1.6f;
+      dashes = new float [] {8, 5};
+    } else if (system.startsWith("plumbing.supply")) {
+      width = 1.6f;
+    } else if (system.equals("lowvoltage.phone")) {
+      dashes = new float [] {6, 4};
+    } else if (system.equals("lowvoltage.coax")) {
+      dashes = new float [] {13, 4};
+    } else if (system.equals("lowvoltage.fiber")) {
+      dashes = new float [] {2, 3.5f};
+    } else if (system.equals("lowvoltage.security")) {
+      dashes = new float [] {9, 3, 2, 3, 2, 3};
+    } else if (system.equals("lowvoltage.audio")) {
+      dashes = new float [] {4, 3};
+    } else if (system.equals("lowvoltage.control")) {
+      dashes = new float [] {6, 3, 2, 3};
+    } else if (system.startsWith("lowvoltage") || system.equals("electrical.low_voltage")) {
+      dashes = new float [] {9, 4, 2, 4};
+    }
+    if (dashes == null) {
+      return new BasicStroke(width * unit, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+    }
+    for (int i = 0; i < dashes.length; i++) {
+      dashes [i] *= unit;
+    }
+    return new BasicStroke(width * unit, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 1, dashes, 0);
+  }
+
+  private static java.awt.geom.Path2D getRunPath(float [][] points) {
+    java.awt.geom.Path2D path = new java.awt.geom.Path2D.Float();
+    path.moveTo(points [0][0], points [0][1]);
+    for (int i = 1; i < points.length; i++) {
+      path.lineTo(points [i][0], points [i][1]);
+    }
+    return path;
+  }
+
+  /**
+   * Paints what shows that a run is selected: a halo along its line, where an other piece gets a frame.
+   */
+  static void paintRunOutline(Graphics2D g2D, Home home, HomePieceOfFurniture run, java.awt.Paint outlinePaint,
+                              java.awt.Stroke outlineStroke, float planScale) {
+    float [][] points = HomeSystems.getRunPoints(run);
+    String system = HomeSystems.getRunSystem(run);
+    if (points != null && points.length >= 2 && system != null) {
+      java.awt.geom.Path2D path = getRunPath(points);
+      g2D.setPaint(outlinePaint);
+      g2D.setStroke(outlineStroke);
+      g2D.draw(path);
+      // Its own line over the halo, to keep telling what it is
+      Graphics2D g = (Graphics2D)g2D.create();
+      paintRun(g, home, run, system, path, 1 / planScale);
+      g.dispose();
+    }
+  }
+
+  /**
+   * Paints the handles of a run: a square at each of its points, the one of <code>activeIndex</code> filled,
+   * and a dot at the middle of each segment long enough, where a point may be pulled out of it.
+   * @param points the points {x, y} of the run, two at the same place being drawn once
+   */
+  static void paintRunHandles(Graphics2D g2D, float [][] points, Color color, int activeIndex, float planScale) {
+    Graphics2D g = (Graphics2D)g2D.create();
+    g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+    float unit = 1 / planScale;
+    g.setStroke(new BasicStroke(1.3f * unit));
+    for (int i = 1; i < points.length; i++) {
+      double length = Math.hypot(points [i][0] - points [i - 1][0], points [i][1] - points [i - 1][1]);
+      if (length > 36 * unit) {
+        float x = (points [i][0] + points [i - 1][0]) / 2;
+        float y = (points [i][1] + points [i - 1][1]) / 2;
+        java.awt.geom.Ellipse2D dot = new java.awt.geom.Ellipse2D.Float(x - 3 * unit, y - 3 * unit, 6 * unit, 6 * unit);
+        g.setColor(new Color(255, 255, 255, 230));
+        g.fill(dot);
+        g.setColor(new Color(color.getRed(), color.getGreen(), color.getBlue(), 150));
+        g.draw(dot);
+      }
+    }
+    for (int i = 0; i < points.length; i++) {
+      if (i > 0 && Math.abs(points [i][0] - points [i - 1][0]) + Math.abs(points [i][1] - points [i - 1][1]) < 0.5f
+          && i != activeIndex) {
+        continue;
+      }
+      float half = (i == activeIndex ? 5 : 4) * unit;
+      Rectangle2D square = new Rectangle2D.Float(points [i][0] - half, points [i][1] - half, 2 * half, 2 * half);
+      g.setColor(i == activeIndex ? color : Color.WHITE);
+      g.fill(square);
+      g.setColor(i == activeIndex ? Color.WHITE : color);
+      g.draw(square);
+      if (i == activeIndex) {
+        g.setColor(color);
+        g.draw(new Rectangle2D.Float(points [i][0] - half - unit, points [i][1] - half - unit, 2 * half + 2 * unit, 2 * half + 2 * unit));
+      }
+    }
+    g.dispose();
+  }
+
+  /**
+   * Writes a text on a white tag whose left bottom corner is at a point of the plan, at the same size
+   * on the screen whatever the scale.
+   */
+  static void paintTag(Graphics2D g2D, String text, double x, double y, Color color, float planScale) {
+    Graphics2D g = (Graphics2D)g2D.create();
+    g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+    g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+    float unit = 1 / planScale;
+    g.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 100).deriveFont(11.5f * unit));
+    Rectangle2D bounds = g.getFontMetrics().getStringBounds(text, g);
+    java.awt.geom.RoundRectangle2D tag = new java.awt.geom.RoundRectangle2D.Double(x, y - bounds.getHeight() - 5 * unit,
+        bounds.getWidth() + 10 * unit, bounds.getHeight() + 5 * unit, 6 * unit, 6 * unit);
+    g.setColor(new Color(255, 255, 255, 235));
+    g.fill(tag);
+    g.setColor(new Color(color.getRed(), color.getGreen(), color.getBlue(), 140));
+    g.setStroke(new BasicStroke(unit));
+    g.draw(tag);
+    g.setColor(new Color(0x202428));
+    g.drawString(text, (float)(x + 5 * unit), (float)(y - 2.5f * unit - g.getFontMetrics().getDescent()));
+    g.dispose();
   }
 
   /**
@@ -119,41 +291,69 @@ final class PlanSystemsPainter {
       if (points == null || points.length < 2) {
         continue;
       }
-      java.awt.geom.Path2D path = new java.awt.geom.Path2D.Float();
-      path.moveTo(points [0][0], points [0][1]);
-      for (int i = 1; i < points.length; i++) {
-        path.lineTo(points [i][0], points [i][1]);
-      }
-      float unit = 1 / planScale;
-      if (system.startsWith("hvac")) {
-        // Two lines, the width of the duct apart
-        g.setColor(HVAC_COLOR);
-        g.setStroke(new BasicStroke(Math.max(15, 5 * unit), BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER));
-        applyLayerStyle(g, home, piece, system, unit);
-        g.draw(path);
-        g.setColor(Color.WHITE);
-        g.setStroke(new BasicStroke(Math.max(15, 5 * unit) - 2.4f * unit, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER));
-        g.draw(path);
-        continue;
-      } else if (system.equals("plumbing.dwv")) {
-        g.setColor(new Color(0x1E8449));
-        g.setStroke(new BasicStroke(3 * unit, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-      } else if (system.equals("plumbing.gas")) {
-        g.setColor(new Color(0xC79A00));
-        g.setStroke(new BasicStroke(1.6f * unit, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 1, new float [] {8 * unit, 5 * unit}, 0));
-      } else if (system.startsWith("plumbing.supply")) {
-        g.setColor(system.endsWith(".hot") ? new Color(0xC0392B) : new Color(0x2E86C1));
-        g.setStroke(new BasicStroke(1.6f * unit, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-      } else if (system.equals("electrical.low_voltage")) {
-        g.setColor(new Color(0x6C3483));
-        g.setStroke(new BasicStroke(1.2f * unit, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 1,
-            new float [] {9 * unit, 4 * unit, 2 * unit, 4 * unit}, 0));
-      } else {
-        g.setColor(ELECTRICAL_COLOR);
-        g.setStroke(new BasicStroke(1.2f * unit, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-      }
-      applyLayerStyle(g, home, piece, system, unit);
+      paintRun(g, home, piece, system, getRunPath(points), 1 / planScale);
+    }
+    g.dispose();
+  }
+
+  private static void paintRun(Graphics2D g, Home home, HomePieceOfFurniture piece, String system, java.awt.geom.Path2D path, float unit) {
+    g.setColor(getRunColor(system));
+    g.setStroke(getRunStroke(system, unit));
+    applyLayerStyle(g, home, piece, system, unit);
+    g.draw(path);
+    if (system.startsWith("hvac")) {
+      // Two lines, the width of the duct apart
+      g.setColor(Color.WHITE);
+      g.setStroke(new BasicStroke(Math.max(15, 5 * unit) - 2.4f * unit, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER));
       g.draw(path);
+    }
+  }
+
+  /**
+   * Returns the systems of the runs of a level that a plan with a preset shows, a hot supply line apart
+   * from a cold one, in the order of the layers.
+   */
+  static List<String> getShownRunSystems(Home home, Level level, String preset) {
+    List<String> systems = new ArrayList<String>();
+    for (HomePieceOfFurniture piece : home.getFurniture()) {
+      if (HomeSystems.isRun(piece) && piece.isVisible() && piece.isAtLevel(level) && HomeSystems.isRunShown(piece, preset)
+          && !HomeSystems.isLayerHidden(home, piece, true)) {
+        String system = HomeSystems.getRunSystem(piece);
+        if (system != null && !systems.contains(system)) {
+          systems.add(system);
+        }
+      }
+    }
+    final List<String> layers = HomeSystems.getLayers();
+    java.util.Collections.sort(systems, new java.util.Comparator<String>() {
+        public int compare(String system1, String system2) {
+          int index1 = layers.indexOf(system1.replace(".hot", ""));
+          int index2 = layers.indexOf(system2.replace(".hot", ""));
+          return index1 != index2 ? index1 - index2 : system1.compareTo(system2);
+        }
+      });
+    return systems;
+  }
+
+  /**
+   * Paints a sample of the line of a system between two points, with the color and the line type of its layer.
+   */
+  static void paintRunSample(Graphics2D g2D, Home home, String system, float x1, float x2, float y, float unit) {
+    Graphics2D g = (Graphics2D)g2D.create();
+    g.setColor(getRunColor(system));
+    g.setStroke(getRunStroke(system, unit));
+    boolean duct = system.startsWith("hvac");
+    if (duct) {
+      g.setStroke(new BasicStroke(7 * unit, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER));
+    }
+    if (home != null && home.getProperty(HomeSystems.LAYER_STYLES_PROPERTY) != null) {
+      applyLayerStyle(g, home, system.replace(".hot", ""), system, unit);
+    }
+    g.draw(new Line2D.Float(x1, y, x2, y));
+    if (duct) {
+      g.setColor(Color.WHITE);
+      g.setStroke(new BasicStroke(4.6f * unit, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER));
+      g.draw(new Line2D.Float(x1, y, x2, y));
     }
     g.dispose();
   }
@@ -166,7 +366,10 @@ final class PlanSystemsPainter {
     if (home.getProperty(HomeSystems.LAYER_STYLES_PROPERTY) == null) {
       return;
     }
-    String layer = HomeSystems.getLayer(run);
+    applyLayerStyle(g, home, HomeSystems.getLayer(run), system, unit);
+  }
+
+  private static void applyLayerStyle(Graphics2D g, Home home, String layer, String system, float unit) {
     Integer color = HomeSystems.getLayerColor(home, layer);
     if (color != null && !system.endsWith(".hot")) {
       g.setColor(new Color(color.intValue()));
@@ -291,7 +494,7 @@ final class PlanSystemsPainter {
    */
   private static Map<String, Object []> getLegendRows(List<HomePieceOfFurniture> devices) {
     Map<String, Object []> rows = new LinkedHashMap<String, Object []>();
-    for (String category : new String [] {"electrical", "plumbing", "hvac"}) {
+    for (String category : new String [] {"electrical", "lowvoltage", "plumbing", "hvac"}) {
       for (HomePieceOfFurniture device : devices) {
         if (category.equals(HomeSystems.getCategory(device))) {
           String key = HomeSystems.getTypeName(device)
@@ -308,6 +511,16 @@ final class PlanSystemsPainter {
     return rows;
   }
 
+  /**
+   * Returns what the runs of a system are called in a legend, as "Low voltage: data cable".
+   */
+  static String getRunLabel(String system) {
+    boolean hot = system.endsWith(".hot");
+    String layer = hot ? system.substring(0, system.length() - 4) : system;
+    return HomeSystems.getLayerLabel(layer) + (system.startsWith("plumbing.supply") ? (hot ? ", hot line" : ", cold line")
+        : system.startsWith("hvac") ? " duct" : system.startsWith("plumbing") ? " pipe" : " cable");
+  }
+
   private static boolean hasSwitchLegs(Home home, List<HomePieceOfFurniture> devices) {
     for (HomePieceOfFurniture device : devices) {
       if (HomeSystems.isSwitch(device) && !HomeSystems.getControlled(home, device).isEmpty()) {
@@ -320,8 +533,8 @@ final class PlanSystemsPainter {
   /**
    * Returns the place of the legend at the right of the items of a plan, or <code>null</code> if it has nothing to list.
    */
-  static Rectangle2D getLegendBounds(Home home, List<HomePieceOfFurniture> devices, Rectangle2D itemsBounds) {
-    int rows = getLegendRows(devices).size();
+  static Rectangle2D getLegendBounds(Home home, List<HomePieceOfFurniture> devices, List<String> runSystems, Rectangle2D itemsBounds) {
+    int rows = getLegendRows(devices).size() + runSystems.size();
     if (rows == 0 || itemsBounds == null) {
       return null;
     }
@@ -346,7 +559,7 @@ final class PlanSystemsPainter {
   /**
    * Paints the legend of the devices: their symbol, what they are and their count.
    */
-  static void paintLegend(Graphics2D g2D, Home home, List<HomePieceOfFurniture> devices, Rectangle2D bounds,
+  static void paintLegend(Graphics2D g2D, Home home, List<HomePieceOfFurniture> devices, List<String> runSystems, Rectangle2D bounds,
                           Color backgroundColor, Color foregroundColor, Component component, float planScale) {
     if (bounds == null) {
       return;
@@ -371,11 +584,18 @@ final class PlanSystemsPainter {
         Icon icon = IconManager.getInstance().getIcon(device.getPlanIcon(), 128, null);
         if (icon.getIconWidth() > 0 && icon.getIconHeight() > 0) {
           AffineTransform transform = g.getTransform();
-          // Drawn in a square of 0.8 row
+          // Drawn in a square of 0.8 row, at the proportions of the device
           float side = LEGEND_ROW * 0.8f;
-          float scale = side / Math.max(icon.getIconWidth(), icon.getIconHeight());
+          float size = Math.max(device.getWidth(), device.getDepth());
+          boolean proportions = size > 0 && device.getWidth() > 0 && device.getDepth() > 0
+              && Math.max(device.getWidth(), device.getDepth()) <= 2.2f * Math.min(device.getWidth(), device.getDepth());
           g.translate(x + side / 2, y - LEGEND_ROW * 0.3f);
-          g.scale(scale, scale);
+          if (proportions) {
+            g.scale(side * device.getWidth() / size / icon.getIconWidth(), side * device.getDepth() / size / icon.getIconHeight());
+          } else {
+            // A long device keeps the look of its symbol, a little flatter than a square
+            g.scale(side / icon.getIconWidth(), side * 0.62f / icon.getIconHeight());
+          }
           icon.paintIcon(component, g, -icon.getIconWidth() / 2, -icon.getIconHeight() / 2);
           g.setTransform(transform);
         }
@@ -394,6 +614,13 @@ final class PlanSystemsPainter {
       g.draw(new Line2D.Float(x, y - LEGEND_ROW * 0.3f, x + LEGEND_ROW * 0.9f, y - LEGEND_ROW * 0.3f));
       g.setColor(foregroundColor);
       g.drawString("Switch leg, from a switch to its lights", x + LEGEND_ROW * 1.3f, y - LEGEND_ROW * 0.15f);
+    }
+    // The line of each system that has runs
+    for (String system : runSystems) {
+      y += LEGEND_ROW;
+      paintRunSample(g, home, system, x, x + LEGEND_ROW * 0.95f, y - LEGEND_ROW * 0.3f, LEGEND_ROW * 0.045f);
+      g.setColor(foregroundColor);
+      g.drawString(getRunLabel(system), x + LEGEND_ROW * 1.3f, y - LEGEND_ROW * 0.15f);
     }
     g.dispose();
   }

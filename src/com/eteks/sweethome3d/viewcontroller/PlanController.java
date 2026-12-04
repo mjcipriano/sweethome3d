@@ -1073,7 +1073,8 @@ public class PlanController extends FurnitureController implements Controller {
    */
   protected boolean isItemResizable(Selectable item) {
     if (item instanceof HomePieceOfFurniture) {
-      return ((HomePieceOfFurniture)item).isResizable();
+      // A cable, a pipe or a duct is changed by its points
+      return ((HomePieceOfFurniture)item).isResizable() && !HomeSystems.isRun((HomePieceOfFurniture)item);
     } else {
       return true;
     }
@@ -4994,11 +4995,23 @@ public class PlanController extends FurnitureController implements Controller {
   private boolean isItemSelectedAt(float x, float y) {
     float margin = getSelectionMargin();
     for (Selectable item : this.home.getSelectedItems()) {
-      if (item.containsPoint(x, y, margin)) {
+      if (item instanceof HomePieceOfFurniture ? isPieceOfFurnitureAt((HomePieceOfFurniture)item, x, y, margin)
+          : item.containsPoint(x, y, margin)) {
         return true;
       }
     }
     return false;
+  }
+
+  /**
+   * Returns <code>true</code> if a piece is at a point: a run - a cable, a pipe or a duct - is picked by
+   * its line, a little wider than the other items, and not by the box around it.
+   */
+  private boolean isPieceOfFurnitureAt(HomePieceOfFurniture piece, float x, float y, float margin) {
+    return HomeSystems.isRun(piece)
+        ? HomeSystems.isRunShown(piece, HomeSystems.getPreset(this.home.getProperty(HomeSystems.PRESET_PROPERTY)))
+            && !HomeSystems.isLayerHidden(this.home, piece, true) && HomeSystems.isRunAt(piece, x, y, margin * 2)
+        : piece.containsPoint(x, y, margin);
   }
 
   /**
@@ -5102,7 +5115,7 @@ public class PlanController extends FurnitureController implements Controller {
       if ((!basePlanLocked
             || !isItemPartOfBasePlan(piece))
           && isPieceOfFurnitureVisibleAtSelectedLevel(piece)) {
-        if (piece.containsPoint(x, y, margin)) {
+        if (isPieceOfFurnitureAt(piece, x, y, margin)) {
           foundFurniture.add(piece);
           if (foundPiece == null
               || piece.getGroundElevation() > foundPiece.getGroundElevation()) {
@@ -5130,7 +5143,7 @@ public class PlanController extends FurnitureController implements Controller {
           HomePieceOfFurniture piece = (HomePieceOfFurniture)item;
           if (!isItemPartOfBasePlan(piece)
               && isPieceOfFurnitureVisibleAtSelectedLevel(piece)
-              && (piece.containsPoint(x, y, margin)
+              && (isPieceOfFurnitureAt(piece, x, y, margin)
                   || piece.getName() != null
                       && piece.isNameVisible()
                       && isItemTextAt(piece, piece.getName(), piece.getNameStyle(),

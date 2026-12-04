@@ -68,7 +68,9 @@ public class HomeToolsMenus {
       "ceiling_light", "wall_light", "fan", "smoke_detector", "thermostat", "data", "tv", "panel",
       "sink", "toilet_rough", "shower_drain", "hose_bib", "water_heater", "floor_drain",
       "ceiling_register", "return_grille", "ceiling_return", "air_handler", "furnace", "condenser", "attic_ladder",
-      "junction_box"};
+      "junction_box", "media_panel", "patch_panel", "network_switch", "router", "access_point", "phone", "demarc", "fiber", "ont",
+      "keypad", "motion_sensor", "contact", "camera", "ceiling_camera", "speaker", "ceiling_speaker", "volume_control",
+      "doorbell", "chime"};
   private static final String [] ROOM_TYPES = {"(guessed from the name of the room)", "bedroom", "living_room",
       "dining_room", "kitchen", "office", "bathroom", "kids_room", "entry"};
 
@@ -385,6 +387,14 @@ public class HomeToolsMenus {
           showPalette();
         }
       }));
+    menu.add(item("Draw a run...", new Runnable() {
+        public void run() {
+          // A cable, a pipe or a duct drawn point by point in the plan
+          showPalette();
+          palette.showRuns();
+        }
+      }));
+    installRunEditor();
     menu.add(item("Add a symbol...", new Runnable() {
         public void run() {
           addSymbol();
@@ -408,9 +418,9 @@ public class HomeToolsMenus {
     menu.addSeparator();
     // What the plan shows of the systems
     final JMenu presetMenu = new JMenu("Plan preset");
-    final String [] presets = {null, "architectural", "electrical", "plumbing", "hvac", "everything"};
-    final String [] presetNames = {"Plan as usual", "Architectural: no device", "Electrical plan", "Plumbing plan", "HVAC plan",
-                                   "Every system"};
+    final String [] presets = {null, "architectural", "electrical", "lowvoltage", "plumbing", "hvac", "everything"};
+    final String [] presetNames = {"Plan as usual", "Architectural: no device", "Electrical plan", "Low voltage plan",
+                                   "Plumbing plan", "HVAC plan", "Every system"};
     final javax.swing.JRadioButtonMenuItem [] presetItems = new javax.swing.JRadioButtonMenuItem [presets.length];
     javax.swing.ButtonGroup group = new javax.swing.ButtonGroup();
     for (int i = 0; i < presets.length; i++) {
@@ -494,7 +504,32 @@ public class HomeToolsMenus {
           showText("Materials of the systems", runCommands(command("system_schedule", "type", "materials")), "materials");
         }
       }));
+    menu.add(item("Low voltage schedule", new Runnable() {
+        public void run() {
+          showText("Low voltage schedule", runCommands(command("system_schedule", "type", "low_voltage")), "low_voltage");
+        }
+      }));
     return menu;
+  }
+
+  private PlanRunEditor runEditor;
+
+  /**
+   * Gives the plan the handles of the selected run, and its menu the items that split it and show its properties.
+   */
+  private void installRunEditor() {
+    if (this.runEditor == null && this.controller.getPlanController() != null) {
+      View planView = this.controller.getPlanController().getView();
+      PlanComponent plan = planView instanceof Component ? SystemsPalette.findPlanComponent((Component)planView) : null;
+      if (plan != null) {
+        this.runEditor = PlanRunEditor.install(this.home, plan, this.controller.getPlanController(),
+            new SystemsPalette.CommandRunner() {
+              public String run(Map<String, Object> command) {
+                return runCommands(command);
+              }
+            });
+      }
+    }
   }
 
   private SystemsPalette palette;

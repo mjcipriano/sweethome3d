@@ -44,10 +44,13 @@ final class AssistantSymbols {
   static final String ELECTRICAL = "electrical";
   static final String PLUMBING = "plumbing";
   static final String HVAC = "hvac";
+  /** The trade of the data, phone, coax, fiber, security, audio and control devices. */
+  static final String LOW_VOLTAGE = "lowvoltage";
 
   private static final int ELECTRICAL_COLOR = 0xA93226;
   private static final int PLUMBING_COLOR = 0x1F618D;
   private static final int HVAC_COLOR = 0x1E8449;
+  private static final int LOW_VOLTAGE_COLOR = 0x6C3483;
   private static final int ICON_SIZE = 96;
 
   /**
@@ -83,10 +86,10 @@ final class AssistantSymbols {
       new Type("ceiling_light", "Ceiling light", ELECTRICAL, CEILING, Float.NaN, 22, 22),
       new Type("wall_light", "Wall light", ELECTRICAL, WALL, 180, 16, 12),
       new Type("fan", "Ceiling fan", ELECTRICAL, CEILING, Float.NaN, 122, 122),
-      new Type("smoke_detector", "Smoke detector", ELECTRICAL, CEILING, Float.NaN, 14, 14),
-      new Type("thermostat", "Thermostat", ELECTRICAL, WALL, 150, 16, 10),
-      new Type("data", "Data outlet", ELECTRICAL, WALL, 30, 16, 12),
-      new Type("tv", "TV outlet", ELECTRICAL, WALL, 30, 16, 12),
+      new Type("smoke_detector", "Smoke detector", LOW_VOLTAGE, CEILING, Float.NaN, 14, 14),
+      new Type("thermostat", "Thermostat", LOW_VOLTAGE, WALL, 150, 16, 10),
+      new Type("data", "Data outlet", LOW_VOLTAGE, WALL, 30, 16, 12),
+      new Type("tv", "TV / coax outlet", LOW_VOLTAGE, WALL, 30, 16, 12),
       new Type("panel", "Electrical panel", ELECTRICAL, WALL, 150, 36, 10),
       new Type("sink", "Sink rough-in", PLUMBING, WALL, 50, 40, 12),
       new Type("toilet_rough", "Toilet rough-in", PLUMBING, FLOOR, 0, 20, 20),
@@ -102,7 +105,7 @@ final class AssistantSymbols {
       new Type("four_way_switch", "Four-way switch", ELECTRICAL, WALL, 110, 16, 12),
       new Type("recessed_light", "Recessed light", ELECTRICAL, CEILING, Float.NaN, 16, 16),
       new Type("exhaust_fan", "Exhaust fan", ELECTRICAL, CEILING, Float.NaN, 28, 28),
-      new Type("doorbell", "Doorbell", ELECTRICAL, WALL, 110, 12, 10),
+      new Type("doorbell", "Doorbell button", LOW_VOLTAGE, WALL, 110, 12, 10),
       new Type("supply_stub", "Hot and cold supply", PLUMBING, WALL, 50, 32, 12),
       new Type("cold_stub", "Cold supply", PLUMBING, WALL, 20, 16, 12),
       new Type("drain_stub", "Drain", PLUMBING, WALL, 45, 16, 12),
@@ -122,7 +125,26 @@ final class AssistantSymbols {
       new Type("furnace", "Furnace", HVAC, FLOOR, 0, 45, 75),
       new Type("condenser", "Condenser", HVAC, FLOOR, 0, 76, 76),
       new Type("attic_ladder", "Attic ladder", HVAC, CEILING, Float.NaN, 64, 137),
-      new Type("junction_box", "Junction box", ELECTRICAL, CEILING, Float.NaN, 10, 10)};
+      new Type("junction_box", "Junction box", ELECTRICAL, CEILING, Float.NaN, 10, 10),
+      // Low voltage: the head end, then what the cables of each system end at
+      new Type("media_panel", "Structured media panel", LOW_VOLTAGE, WALL, 150, 38, 10),
+      new Type("patch_panel", "Patch panel", LOW_VOLTAGE, WALL, 150, 48, 12),
+      new Type("network_switch", "Network switch", LOW_VOLTAGE, WALL, 140, 30, 20),
+      new Type("router", "Router", LOW_VOLTAGE, WALL, 140, 26, 18),
+      new Type("access_point", "Wireless access point", LOW_VOLTAGE, CEILING, Float.NaN, 20, 20),
+      new Type("phone", "Phone jack", LOW_VOLTAGE, WALL, 30, 16, 12),
+      new Type("demarc", "Network interface box", LOW_VOLTAGE, WALL, 120, 24, 12),
+      new Type("fiber", "Fiber outlet", LOW_VOLTAGE, WALL, 30, 16, 12),
+      new Type("ont", "Optical network terminal", LOW_VOLTAGE, WALL, 150, 22, 10),
+      new Type("keypad", "Security keypad", LOW_VOLTAGE, WALL, 140, 14, 10),
+      new Type("motion_sensor", "Motion sensor", LOW_VOLTAGE, WALL, 210, 10, 10),
+      new Type("contact", "Door or window contact", LOW_VOLTAGE, WALL, 200, 10, 8),
+      new Type("camera", "Camera", LOW_VOLTAGE, WALL, 240, 12, 18),
+      new Type("ceiling_camera", "Ceiling camera", LOW_VOLTAGE, CEILING, Float.NaN, 14, 14),
+      new Type("speaker", "Wall speaker", LOW_VOLTAGE, WALL, 150, 24, 10),
+      new Type("ceiling_speaker", "Ceiling speaker", LOW_VOLTAGE, CEILING, Float.NaN, 24, 24),
+      new Type("volume_control", "Volume control", LOW_VOLTAGE, WALL, 122, 16, 12),
+      new Type("chime", "Doorbell chime", LOW_VOLTAGE, WALL, 200, 22, 10)};
 
   private AssistantSymbols() {
   }
@@ -212,6 +234,8 @@ final class AssistantSymbols {
       text = "manifold";
     } else if (text.equals("j_box") || text.equals("jbox") || text.equals("junction")) {
       text = "junction_box";
+    } else {
+      text = getLowVoltageAlias(text);
     }
     for (Type type : TYPES) {
       if (type.name.equals(text)) {
@@ -219,6 +243,47 @@ final class AssistantSymbols {
       }
     }
     return null;
+  }
+
+  private static String getLowVoltageAlias(String text) {
+    if (text.matches("phone_jack|telephone|telephone_jack|rj11")) {
+      return "phone";
+    } else if (text.matches("coax_outlet|tv_outlet|cable_tv|catv")) {
+      return "tv";
+    } else if (text.matches("fiber_outlet|fibre|fibre_outlet|fiber_jack")) {
+      return "fiber";
+    } else if (text.matches("optical_network_terminal|fiber_terminal")) {
+      return "ont";
+    } else if (text.matches("nid|network_interface|network_interface_box|network_interface_device|demarcation|demarc_box")) {
+      return "demarc";
+    } else if (text.matches("structured_media_panel|media_enclosure|media_box|structured_wiring_panel|low_voltage_panel|smp")) {
+      return "media_panel";
+    } else if (text.matches("ethernet_switch|lan_switch")) {
+      return "network_switch";
+    } else if (text.matches("wifi_router|modem|gateway")) {
+      return "router";
+    } else if (text.matches("wap|ap|wireless_access_point|wifi|wifi_access_point")) {
+      return "access_point";
+    } else if (text.matches("security_keypad|alarm_keypad")) {
+      return "keypad";
+    } else if (text.matches("motion|motion_detector|pir")) {
+      return "motion_sensor";
+    } else if (text.matches("door_contact|window_contact|door_sensor|window_sensor|door_window_contact")) {
+      return "contact";
+    } else if (text.matches("security_camera|wall_camera|cctv")) {
+      return "camera";
+    } else if (text.matches("dome_camera|camera_ceiling")) {
+      return "ceiling_camera";
+    } else if (text.matches("wall_speaker|in_wall_speaker")) {
+      return "speaker";
+    } else if (text.matches("in_ceiling_speaker|speaker_ceiling")) {
+      return "ceiling_speaker";
+    } else if (text.matches("volume|volume_knob")) {
+      return "volume_control";
+    } else if (text.matches("doorbell_chime|door_chime")) {
+      return "chime";
+    }
+    return text;
   }
 
   static String describeTypes() {
@@ -261,7 +326,8 @@ final class AssistantSymbols {
     int plate = 0xF2EFE6;
     // The height where the size of the symbol in the plan is marked
     double middle = 0;
-    if ("outlet".equals(name) || "data".equals(name) || "tv".equals(name)) {
+    if ("outlet".equals(name) || "data".equals(name) || "tv".equals(name) || "phone".equals(name) || "fiber".equals(name)
+        || "volume_control".equals(name)) {
       plate = "data".equals(name) ? 0xE8EEF5 : "tv".equals(name) ? 0xEDEDED : 0xF2EFE6;
       parts.add(part("box", 0, back + 0.6, 0, 7, 1.2, 11.5, plate));
       middle = 5.75;
@@ -466,6 +532,13 @@ final class AssistantSymbols {
       parts.add(part("box", 0, 0, 0, type.width, type.depth, 5.4, 0x9AA0A6));
       parts.add(part("box", 0, 0, -0.2, type.width + 1.5, type.depth + 1.5, 0.2, 0xC8CCD0));
       return parts;
+    } else if (LOW_VOLTAGE.equals(type.category) && !"thermostat".equals(name) && !"doorbell".equals(name)) {
+      double [] result = addLowVoltageParts(parts, type);
+      if (result == null) {
+        return parts;
+      }
+      plate = (int)result [0];
+      middle = result [1];
     } else if ("wall_register".equals(name) || "return_grille".equals(name)) {
       plate = 0xF5F4EF;
       double height = "return_grille".equals(name) ? 35 : 15;
@@ -485,6 +558,239 @@ final class AssistantSymbols {
           (i < 2 ? -1 : 1) * (type.depth / 2 - speck / 2), middle, speck, speck, speck, plate));
     }
     return parts;
+  }
+
+  /**
+   * Adds the parts of a low voltage device that has no cover plate.
+   * @return {the color of its body, the height where its size is marked}, or <code>null</code> if its model
+   *         has the size of its drawing
+   */
+  private static double [] addLowVoltageParts(List<Map<String, Object>> parts, Type type) {
+    String name = type.name;
+    double back = -type.depth / 2;
+    int white = 0xF4F4F0;
+    if ("media_panel".equals(name)) {
+      // A steel enclosure between two studs, with its door, its vents and its latch
+      parts.add(part("box", 0, 0, 0, 36, 9, 76, 0xEDEDE8));
+      parts.add(part("box", 0, 4.6, 2, 33, 0.3, 72, 0xFAFAF7));
+      for (int i = 0; i < 5; i++) {
+        parts.add(part("box", 0, 4.8, 6 + i * 1.6, 22, 0.1, 0.6, 0xB9BDC2));
+        parts.add(part("box", 0, 4.8, 63 + i * 1.6, 22, 0.1, 0.6, 0xB9BDC2));
+      }
+      parts.add(part("box", 14, 4.9, 36, 1.2, 0.5, 4, 0x9AA0A6));
+      return null;
+    } else if ("patch_panel".equals(name)) {
+      // A panel of 12 ports on a wall bracket
+      parts.add(part("box", 0, back + 0.5, 0, 48, 1, 9, 0x2A2A2C));
+      parts.add(part("box", 0, back + 5, 2.3, 44, 8, 4.4, 0x1D1D1F));
+      for (int i = 0; i < 12; i++) {
+        parts.add(part("box", (i - 5.5) * 3.3 + (i < 6 ? -0.8 : 0.8), back + 9.05, 3.5, 1.6, 0.1, 1.4, 0xC8CCD0));
+        parts.add(part("box", (i - 5.5) * 3.3 + (i < 6 ? -0.8 : 0.8), back + 9.05, 5.4, 1.6, 0.1, 0.6, 0xF4F4F0));
+      }
+      return new double [] {0x2A2A2C, 4.5};
+    } else if ("network_switch".equals(name) || "router".equals(name)) {
+      // On a small shelf
+      boolean router = "router".equals(name);
+      parts.add(part("box", 0, 0, 0, type.width, type.depth, 1.2, 0xE6E6E2));
+      double width = type.width - 4;
+      double depth = type.depth - 5;
+      parts.add(part("box", 0, 0.5, 1.2, width, depth, router ? 3.4 : 4.4, router ? 0x26282B : 0x2E3A46));
+      double front = 0.5 + depth / 2;
+      if (router) {
+        parts.add(part("box", -width / 2 + 1.5, 0.5 - depth / 2 + 1, 4.6, 1, 1, 13, 0x26282B));
+        parts.add(part("box", width / 2 - 1.5, 0.5 - depth / 2 + 1, 4.6, 1, 1, 13, 0x26282B));
+        for (int i = 0; i < 4; i++) {
+          Map<String, Object> led = part("box", -4.5 + i * 3, front + 0.05, 2.7, 0.8, 0.1, 0.4, 0x4FD06A);
+          led.put("glow", Double.valueOf(0.8));
+          parts.add(led);
+        }
+      } else {
+        for (int i = 0; i < 8; i++) {
+          parts.add(part("box", -width / 2 + 3 + i * 2.6, front + 0.05, 2.2, 1.7, 0.1, 1.5, 0xC8CCD0));
+          Map<String, Object> led = part("box", -width / 2 + 3 + i * 2.6, front + 0.05, 4.2, 0.6, 0.1, 0.4, 0x4FD06A);
+          led.put("glow", Double.valueOf(0.8));
+          parts.add(led);
+        }
+      }
+      return null;
+    } else if ("access_point".equals(name)) {
+      // A disc under the ceiling with its light
+      parts.add(part("cylinder", 0, 0, 0.6, type.width, type.depth, 2.8, 0xFAFAF7));
+      parts.add(part("cylinder", 0, 0, 0.1, 17, 17, 0.5, 0xF1F1EC));
+      Map<String, Object> led = part("cylinder", 0, 5, 0, 1.4, 1.4, 0.1, 0x6FB7F0);
+      led.put("glow", Double.valueOf(0.9));
+      parts.add(led);
+      return null;
+    } else if ("ceiling_camera".equals(name)) {
+      // A dark dome under its base
+      parts.add(part("cylinder", 0, 0, 4.2, 13, 13, 2.6, 0xFAFAF7));
+      Map<String, Object> dome = part("sphere", 0, 0, 0, 9.5, 9.5, 8, 0x23272B);
+      dome.put("finish", "polished_metal");
+      dome.put("tint", "#23272B");
+      parts.add(dome);
+      return null;
+    } else if ("ceiling_speaker".equals(name)) {
+      // A round grille flush under the ceiling
+      parts.add(part("cylinder", 0, 0, 0.15, type.width, type.depth, 0.7, 0xFAFAF7));
+      parts.add(part("cylinder", 0, 0, 0, 20.5, 20.5, 0.2, 0xDCDCD6));
+      parts.add(part("cylinder", 0, 0, -0.05, 6, 6, 0.1, 0xCDCDC7));
+      return null;
+    } else if ("demarc".equals(name)) {
+      // A gray box with its lid, its latch and the conduit that comes from the street
+      parts.add(part("box", 0, back + 4, 4, 22, 8, 28, 0x9AA0A6));
+      parts.add(part("box", 0, back + 8.1, 6, 19.5, 0.3, 24, 0xA8ADB3));
+      parts.add(part("box", 8.4, back + 8.4, 17, 1, 0.5, 3, 0x6F757B));
+      parts.add(part("cylinder", -5, back + 4, 0, 2.6, 2.6, 4, 0x8B9197));
+      return new double [] {0x9AA0A6, 18};
+    } else if ("ont".equals(name)) {
+      // A white box with its lights, the fiber that comes in and the cable that leaves
+      parts.add(part("box", 0, back + 2, 3, 20, 4, 26, white));
+      parts.add(part("box", 0, back + 4.05, 20, 13, 0.1, 4.5, 0xE2E2DC));
+      for (int i = 0; i < 4; i++) {
+        Map<String, Object> led = part("box", -4.5 + i * 3, back + 4.05, 15, 0.9, 0.1, 0.9, 0x4FD06A);
+        led.put("glow", Double.valueOf(0.8));
+        parts.add(led);
+      }
+      parts.add(part("cylinder", -6, back + 2, 0, 0.7, 0.7, 3, 0xF2C200));
+      parts.add(part("cylinder", 5, back + 2, 0, 0.9, 0.9, 3, 0x2E6FD0));
+      return new double [] {white, 16};
+    } else if ("keypad".equals(name)) {
+      parts.add(part("box", 0, back + 1.2, 0, 12, 2.4, 14, white));
+      parts.add(part("box", 0, back + 2.45, 9.2, 9.4, 0.1, 3.4, 0x26323A));
+      for (int row = 0; row < 4; row++) {
+        for (int column = 0; column < 3; column++) {
+          parts.add(part("box", (column - 1) * 3, back + 2.5, 1.2 + row * 1.9, 2.1, 0.2, 1.3, 0xC9CCD0));
+        }
+      }
+      return new double [] {white, 7};
+    } else if ("motion_sensor".equals(name)) {
+      parts.add(part("box", 0, back + 2, 0, 6.5, 4, 9.5, white));
+      parts.add(part("box", 0, back + 4.1, 1.2, 4.6, 0.3, 4.2, 0xD5DDE5));
+      Map<String, Object> led = part("box", 0, back + 4.05, 7.2, 0.7, 0.1, 0.7, 0xD9483B);
+      led.put("glow", Double.valueOf(0.6));
+      parts.add(led);
+      return new double [] {white, 4.75};
+    } else if ("contact".equals(name)) {
+      // The switch on the frame and its magnet on the leaf
+      parts.add(part("box", -2.2, back + 0.65, 0, 5, 1.3, 1.5, white));
+      parts.add(part("box", 2.7, back + 0.65, 0, 3.4, 1.3, 1.5, white));
+      return new double [] {white, 0.75};
+    } else if ("camera".equals(name)) {
+      // A bullet camera on its arm
+      parts.add(pipe(0, back + 0.4, 3, 7, 0.8, white));
+      parts.add(pipe(0, back + 2.8, 5.7, 1.6, 4.4, 0xDADAD4));
+      parts.add(pipe(0, back + 10, 3.5, 6, 11, white));
+      parts.add(pipe(0, back + 15.6, 4.3, 4.4, 0.3, 0x1D1D1F));
+      parts.add(part("box", 0, back + 11.5, 9.3, 6.6, 9, 0.4, 0xE6E6E2));
+      return new double [] {white, 6.5};
+    } else if ("speaker".equals(name)) {
+      // An in-wall speaker: its frame and its grille
+      parts.add(part("box", 0, back + 0.4, 0, 22, 0.8, 32, 0xFAFAF7));
+      parts.add(part("box", 0, back + 0.9, 1.5, 19, 0.3, 29, 0xE2E2DC));
+      parts.add(pipe(0, back + 1.1, 4, 14, 0.15, 0xD3D3CD));
+      parts.add(pipe(0, back + 1.1, 22, 5, 0.15, 0xD3D3CD));
+      return new double [] {0xFAFAF7, 16};
+    } else if ("chime".equals(name)) {
+      parts.add(part("box", 0, back + 2.5, 0, 20, 5, 13, 0xF4F1E8));
+      for (int i = 0; i < 5; i++) {
+        parts.add(part("box", 0, back + 5.05, 3 + i * 1.8, 14, 0.1, 0.7, 0xCFC9B8));
+      }
+      return new double [] {0xF4F1E8, 6.5};
+    }
+    // A smoke detector
+    parts.add(part("cylinder", 0, 0, 0, type.width, type.depth, 4, 0xFAFAFA));
+    return null;
+  }
+
+  /**
+   * Draws a low voltage device in the plan, and returns <code>false</code> if a type isn't one of them.
+   */
+  private static boolean drawLowVoltage(Canvas canvas, Type type) {
+    String name = type.name;
+    float back = -type.depth / 2;
+    if ("phone".equals(name)) {
+      // A filled triangle, where a data outlet is an empty one
+      canvas.triangle(-5.5f, back + 0.4f, 5.5f, back + 0.4f, 0, 4.5f);
+    } else if ("fiber".equals(name)) {
+      canvas.line(-7.4f, back + 0.4f, -0.6f, back + 0.4f);
+      canvas.line(-0.6f, back + 0.4f, -4, 2.6f);
+      canvas.line(-4, 2.6f, -7.4f, back + 0.4f);
+      canvas.text("F", 1.6f, -4.2f, 6);
+    } else if ("volume_control".equals(name)) {
+      canvas.line(0, back, 0, -3.6f);
+      canvas.ring(0, 0.9f, 4.5f);
+      canvas.stroke = 0.75f;
+      canvas.text("V", -1.5f, -1.4f, 4.6f);
+    } else if ("media_panel".equals(name)) {
+      // The box where the cables come home: a panel cut in three bays
+      canvas.stroke = 1.5f;
+      canvas.rectangle(-18, -4, 18, 4);
+      canvas.line(-6, -4, -6, 4);
+      canvas.line(6, -4, 6, 4);
+      canvas.disc(-12, 0, 1.5f);
+      canvas.disc(0, 0, 1.5f);
+      canvas.disc(12, 0, 1.5f);
+    } else if ("patch_panel".equals(name)) {
+      // A row of ports
+      canvas.stroke = 1.5f;
+      canvas.rectangle(-23, back + 0.8f, 23, back + 9.2f);
+      for (int i = 0; i < 6; i++) {
+        canvas.disc(-17.5f + i * 7, back + 5, 1.5f);
+      }
+    } else if ("network_switch".equals(name) || "router".equals(name)) {
+      canvas.rectangle(-type.width / 2 + 1, -type.depth / 2 + 1, type.width / 2 - 1, type.depth / 2 - 1);
+      if ("router".equals(name)) {
+        canvas.text("R", -2.7f, -4, 8);
+      } else {
+        canvas.text("SW", -6.3f, -4, 8);
+      }
+    } else if ("access_point".equals(name)) {
+      canvas.ring(0, 0, 9);
+      canvas.text("AP", -4.7f, -3, 6);
+    } else if ("demarc".equals(name)) {
+      canvas.stroke = 1;
+      canvas.rectangle(-11, back + 0.6f, 11, 4.8f);
+      canvas.text("NID", -6.6f, -3.1f, 5.4f);
+    } else if ("ont".equals(name)) {
+      canvas.stroke = 0.9f;
+      canvas.rectangle(-10, back + 0.5f, 10, 4.2f);
+      canvas.text("ONT", -5.9f, -2.6f, 4.8f);
+    } else if ("keypad".equals(name)) {
+      canvas.rectangle(-6, back + 0.4f, 6, 4.2f);
+      canvas.text("K", -1.7f, -2.8f, 5);
+    } else if ("motion_sensor".equals(name)) {
+      // What it watches: a sector from its lens
+      canvas.disc(0, back + 1.6f, 1.5f);
+      canvas.line(0, back + 1.6f, -4.3f, 4.2f);
+      canvas.line(0, back + 1.6f, 4.3f, 4.2f);
+      canvas.line(-4.3f, 4.2f, 4.3f, 4.2f);
+    } else if ("contact".equals(name)) {
+      canvas.rectangle(-4.5f, back + 0.5f, 0.3f, 0.4f);
+      canvas.rectangle(1.2f, back + 0.5f, 4.5f, 0.4f);
+    } else if ("camera".equals(name)) {
+      canvas.line(0, back, 0, -5);
+      canvas.rectangle(-3.6f, -5, 3.6f, 1.5f);
+      canvas.line(-1.5f, 1.5f, -5, 8);
+      canvas.line(1.5f, 1.5f, 5, 8);
+    } else if ("ceiling_camera".equals(name)) {
+      canvas.ring(0, 0, 6.2f);
+      canvas.rectangle(-3.4f, -1.8f, 0.6f, 1.8f);
+      canvas.triangle(0.6f, 0, 3.6f, -2.2f, 3.6f, 2.2f);
+    } else if ("speaker".equals(name)) {
+      canvas.stroke = 1;
+      canvas.rectangle(-11, back + 0.4f, 11, 4.2f);
+      canvas.text("SP", -3.9f, -2.8f, 5);
+    } else if ("ceiling_speaker".equals(name)) {
+      canvas.ring(0, 0, 11);
+      canvas.text("SP", -6.3f, -4, 8);
+    } else if ("chime".equals(name)) {
+      canvas.stroke = 1;
+      canvas.rectangle(-10, back + 0.4f, 10, 4.2f);
+      canvas.text("CH", -3.9f, -2.8f, 5);
+    } else {
+      return false;
+    }
+    return true;
   }
 
   /**
@@ -510,11 +816,13 @@ final class AssistantSymbols {
    */
   static Content createPlanIcon(Type type, String style, boolean flippedText) throws IOException {
     Canvas canvas = new Canvas(type.width, type.depth, PLUMBING.equals(type.category) ? PLUMBING_COLOR
-        : HVAC.equals(type.category) ? HVAC_COLOR : ELECTRICAL_COLOR);
+        : HVAC.equals(type.category) ? HVAC_COLOR : LOW_VOLTAGE.equals(type.category) ? LOW_VOLTAGE_COLOR : ELECTRICAL_COLOR);
     canvas.flippedText = flippedText;
     String name = type.name;
     float back = -type.depth / 2;
-    if ("outlet".equals(name) || "double_outlet".equals(name)) {
+    if (drawLowVoltage(canvas, type)) {
+      // Drawn
+    } else if ("outlet".equals(name) || "double_outlet".equals(name)) {
       canvas.ring(0, 0, 5);
       canvas.line(-1.8f, back, -1.8f, 5.2f);
       canvas.line(1.8f, back, 1.8f, 5.2f);
@@ -704,7 +1012,7 @@ final class AssistantSymbols {
   private static final class Canvas {
     private final float          width;
     private final float          depth;
-    private final float          stroke;
+    private float                stroke;
     private final int            color;
     private final List<float []> shapes = new ArrayList<float []>();
     private boolean              flippedText;
@@ -783,6 +1091,12 @@ final class AssistantSymbols {
         case 'O' : return "1,0 3,0 4,1 4,5 3,6 1,6 0,5 0,1 1,0";
         case 'C' : return "4,1 3,0 1,0 0,1 0,5 1,6 3,6 4,5";
         case 'H' : return "0,0 0,6|4,0 4,6|0,3 4,3";
+        case 'M' : return "0,6 0,0 2,3.5 4,0 4,6";
+        case 'N' : return "0,6 0,0 4,6 4,0";
+        case 'A' : return "0,6 2,0 4,6|1,3.8 3,3.8";
+        case 'K' : return "0,0 0,6|4,0 0,3.2 4,6";
+        case 'R' : return "0,6 0,0 3,0 4,1 4,2 3,3 0,3|2,3 4,6";
+        case 'V' : return "0,0 2,6 4,0";
         default : return null;
       }
     }

@@ -2682,20 +2682,25 @@ a small plate, box or fixture at its real height.
 {"action":"auto_layout_systems","room":"R10","dry_run":true}
 {"action":"check_systems"}
 {"action":"list_devices"}
+{"action":"modify_run","id":"F60","size":"Cat6A","move_point":{"index":2,"x":420}}
+{"action":"list_runs","system":"lowvoltage"}
 ```
 
 | Command | What it does |
 | --- | --- |
-| `add_device` | Adds an outlet, a switch, a light, a low-voltage plate, a plumbing connection or a register |
+| `add_device` | Adds an outlet, a switch, a light, a low voltage device, a plumbing connection or a register |
 | `modify_device` | Moves a device along its wall or to another one, or changes its look, its type and its circuit |
 | `adopt_device` | Makes a piece that is already in the home a device |
 | `connect`, `set_device_state` | The lights a switch turns on, and turning it on or off |
 | `add_panel`, `add_circuit`, `modify_circuit`, `delete_circuit`, `list_circuits` | Panels and circuits |
-| `system_schedule` | The panel schedule, or the devices by type, room and circuit |
+| `system_schedule` | The panel schedule, the devices by type, room and circuit, the materials, or the low voltage devices with their cables |
 | `auto_layout_systems` | Places the devices of a room by the usual rules |
 | `check_systems` | Advice about what was placed |
 | `set_plan_preset` | What the plan shows of the systems, and its legend |
 | `add_run`, `route_circuit` | Cables, pipes and ducts inside the walls, and the cables of a circuit |
+| `modify_run` | Changes a run: its size, its system, its status, its circuit, its ends and its points |
+| `split_run`, `join_runs` | Cuts a run in two, and makes one run of two that meet |
+| `list_runs` | The runs, by system, circuit, status, room or level |
 | `list_devices` | The types of devices |
 | `import_directory` | Enters the directory of a panel as it reads |
 | `add_bath_accessory` | A towel ring, a towel bar or a robe hook on a wall |
@@ -2737,9 +2742,10 @@ homes are devices.
   the floor. `"height_from":"grade"` measures `height` from the ground at
   that point (the terrain, or 0 without one).
 
-**How they look.** Outlets, switches, data and TV plates are drawn as the real
-thing: a cover plate with its screws, receptacles with their slots, a GFCI
-with its two buttons, a toggle, a rocker or a dimmer.
+**How they look.** Outlets, switches, data, phone, fiber, TV and volume
+control plates are drawn as the real thing: a cover plate with its screws,
+receptacles with their slots, a GFCI with its two buttons, a toggle, a rocker
+or a dimmer, a jack, a coaxial connector or a knob.
 
 | Key | Values |
 | --- | --- |
@@ -2754,6 +2760,31 @@ More types than the table above: `gfci_outlet`, `usb_outlet`, `outlet_240`,
 `gas_stub`, `main_shutoff`, `cleanout`, `register`, `wall_register`,
 `ceiling_register`, `return_grille` and `manifold`. `list_devices` gives them
 all with their system and their default height.
+
+**Low voltage devices.** They belong to the trade `lowvoltage`, apart from the
+electrical one, and each to one of its systems:
+
+| System | Types |
+| --- | --- |
+| `lowvoltage.data` | `data` (a jack), `media_panel` (the structured media panel, the head end where the low voltage cables come home, as the electrical panel is for the circuits), `patch_panel`, `network_switch`, `router` (both on a small shelf), `access_point` (under a ceiling) |
+| `lowvoltage.phone` | `phone` (a jack), `demarc` (the network interface box of the telephone company) |
+| `lowvoltage.coax` | `tv` (a coaxial outlet; `coax` is the same) |
+| `lowvoltage.fiber` | `fiber` (a duplex LC outlet), `ont` (the optical network terminal) |
+| `lowvoltage.security` | `keypad`, `motion_sensor`, `contact` (on a door or a window), `camera` (on a wall), `ceiling_camera` (a dome), `smoke_detector` |
+| `lowvoltage.audio` | `speaker` (in a wall), `ceiling_speaker`, `volume_control` |
+| `lowvoltage.control` | `thermostat`, `doorbell` (the button), `chime` |
+
+- Each has its symbol in the plan, drawn in purple: an empty triangle for a
+  data outlet and a filled one for a phone jack, as on a drawing, and letters
+  for the others (AP, SP, NID, ONT, K, CH...).
+- `list_devices` gives their default height: 30 cm for the jacks, 150 cm for a
+  thermostat and a media panel, 210 cm for a motion sensor, 240 cm for a camera.
+- The homes made before low voltage had its own systems keep their devices
+  and their runs in the layer `electrical.low_voltage`: it stays valid for
+  `hide_layer`, `list_runs` and the presets, and `add_run` still takes it.
+  New devices and new runs go to the systems above.
+- `smoke_detector`, `thermostat`, `doorbell`, `data` and `tv` still take a
+  `circuit`, and count on it as before.
 
 **Heating and cooling equipment.**
 
@@ -2783,9 +2814,11 @@ supply collar, or from its return with `"system":"hvac.return"`.
 - `add_symbols` with a switch type puts one at the latch side of each door of
   the room, not in the middle of each wall. `spacing` gives the old behavior.
 
-**Layers.** A device has two tags: its trade (`electrical`, `plumbing`,
-`hvac`) and its system (`electrical.power`, `electrical.lighting`,
-`electrical.low_voltage`, `electrical.panels`, `plumbing.supply`,
+**Layers.** A device has two tags: its trade (`electrical`, `lowvoltage`,
+`plumbing`, `hvac`) and its system (`electrical.power`, `electrical.lighting`,
+`electrical.panels`, `lowvoltage.data`, `lowvoltage.phone`, `lowvoltage.coax`,
+`lowvoltage.fiber`, `lowvoltage.security`, `lowvoltage.audio`,
+`lowvoltage.control`, `plumbing.supply`,
 `plumbing.dwv`, `plumbing.gas`, `hvac.supply`, `hvac.return`). `hide_layer`,
 `show_layer` and `select_layer` take either one. In the plan, the symbols are
 drawn over the furniture, with the letters of a drawing: S, S3, S4, SD, GFI,
@@ -2931,7 +2964,10 @@ known loads are over 80 % of its breaker, and the runs that cross a door or a
 window (`run_through_opening`), show in a room out of the walls and under the
 ceiling (`run_in_room`), follow no wall (`run_diagonal`), hang under the
 ceiling of the level below (`run_below_ceiling`), or no longer end at their
-device because it moved (`run_detached`).
+device because it moved (`run_detached`). For low voltage: a cable that runs
+beside a power cable inside the same wall for more than 2 m is an information
+(`lowvoltage_beside_power`), as it picks up its noise, and a data cable longer
+than 90 m is a warning (`data_run_too_long`).
 
 `run_diagonal` isn't reported where a run crosses freely: ducts and cables
 over the ceiling of the top level, and drains under the floor of the lowest
@@ -2942,13 +2978,14 @@ one.
   the circuit of a device is written beside it. They are drawn with the
   devices, on the screen, in `get_plan_image` and in prints.
 - `set_plan_preset` chooses what the plan shows: `architectural` (no device;
-  they stay in the 3D view), `electrical`, `plumbing` or `hvac` (the devices
-  of that trade over furniture faded to 20 %), `everything`, or `none` for
-  the plan as usual. `"legend":true` draws the legend of the devices shown at
-  the right of the plan: their symbol, what they are and their count. Both
-  are kept with the home and can be undone.
-- In the plan of a trade (`electrical`, `plumbing` or `hvac`) the walls are
-  drawn gray, under the devices and the runs.
+  they stay in the 3D view), `electrical`, `lowvoltage`, `plumbing` or `hvac`
+  (the devices and the runs of that trade over furniture faded to 20 %),
+  `everything`, or `none` for the plan as usual. `"legend":true` draws the
+  legend at the right of the plan: the symbol of the devices shown, what they
+  are and their count, then the line of each system that has runs. Both are
+  kept with the home and can be undone.
+- In the plan of a trade (`electrical`, `lowvoltage`, `plumbing` or `hvac`)
+  the walls are drawn gray, under the devices and the runs.
 - A symbol keeps a size that is read: one drawn smaller than 14 pixels on the
   screen, or 5 mm on paper, is drawn at that size, up to three times its
   real size, growing from the face of its wall. The devices themselves don't
@@ -2965,10 +3002,42 @@ one.
   plan shows the device and its distances to the two ends of the wall, and
   the palette tells the distance to the closest door; a switch near a door
   jumps to its latch side. Each device placed is one step of Undo.
+- *Draw a run*: the tab *Runs* of the palette. Choose the system, its size
+  among the usual ones (or type an other one), where it runs - over the
+  ceiling, in the floor or at a height - its circuit and its status, then
+  *Draw in the plan* and click its points.
+  - A click on a device attaches the run to it: it goes up or down in the wall
+    behind the device to the height it runs at. A run that reaches a device
+    ends there.
+  - A click near a wall goes to the middle of the wall, so that a cable
+    follows it.
+  - Each point is brought at a right angle from the one before; Shift frees
+    the angle.
+  - The length of the segment and of the whole run is written beside the
+    pointer and in the palette. A double-click or Enter ends the run,
+    Backspace removes its last point, Escape gives it up, and Escape again
+    puts the tool away.
+  - The run is created by `add_run` with its `points`, as one step of Undo.
+- A run is selected by a click on its line in the plan, not in the box around
+  it. Selected alone, it shows a square handle at each of its points:
+  - dragging a handle moves the point, in line with its neighbors when it
+    comes close (Shift frees it), into the wall under the pointer, and an end
+    on a device is attached to it;
+  - dragging a segment pulls a new point out of it;
+  - Delete removes the point whose handle was clicked last;
+  - a double-click on its line, or *Run properties* in the menu of the plan,
+    shows its system, its size, its status, its circuit, the devices of its
+    ends, its length and the table of its points, all of which can be changed;
+  - *Split the run here* in the menu of the plan cuts it at the pointer.
+  Each of these runs `modify_run` or `split_run`, as one step of Undo.
+- In the 3D view, a click on a run selects it. A cable is picked 8 pixels
+  around it, and through the walls while they are seen through (*X-ray walls
+  in the 3D view*).
 - *Rough-in of the selected rooms*: shows what `auto_layout_systems` would
   place, then places it if you accept.
 - *Connect the selected switches and lights*, *Plan preset*, *Legend of the
-  devices in the plan*, *Check the systems* and *Panel schedule*.
+  devices in the plan*, *Check the systems*, *Panel schedule*, *Materials of
+  the systems* and *Low voltage schedule*.
 - During a virtual visit in the 3D view, a click on a switch turns the lights
   it controls on or off.
 
@@ -3050,9 +3119,11 @@ one.
   A cable never crosses the open air of a room with a higher ceiling, as a
   vaulted room: it goes up in a wall that stands on the two levels and along
   the walls of the upper one, or over the ceiling.
-- The plan draws the runs as lines: cables solid, low voltage in dashes and
-  dots, cold blue and hot red, drains thick and green, gas in yellow dashes,
-  ducts as a double line. A plan preset shows the ones of its trade.
+- The plan draws the runs as lines: power cables solid and red, cold blue and
+  hot red, drains thick and green, gas in yellow dashes, ducts as a double
+  line, and each low voltage system with its own color and dashes (see below).
+  A plan preset shows the ones of its trade, and the legend lists the line of
+  each system that has runs.
 - In 3D, `get_3d_image` with `"xray_walls":true` draws an X-ray for one
   picture: the walls three quarters transparent, no floor, ceiling or roof,
   and the runs 3.5 cm thick in the color of their trade (`run_width` changes
@@ -3073,6 +3144,80 @@ one.
     where they are.
 - `system_schedule` with `"type":"materials"` lists the devices by type and
   plate and the runs by system and size, with their lengths.
+
+**Low voltage runs.** `"system"` takes one of the low voltage systems, or its
+short name (`data`, `phone`, `coax`, `fiber`, `security`, `audio`, `control`):
+
+| System | Sizes, the default one first | In the plan |
+| --- | --- | --- |
+| `lowvoltage.data` | `Cat6`, `Cat6A`, `Cat5e` | purple, dash and dot |
+| `lowvoltage.phone` | `Cat3 2-pair`, `Cat3 4-pair` | brown, dashes |
+| `lowvoltage.coax` | `RG6`, `RG6 quad`, `RG11` | slate, long dashes |
+| `lowvoltage.fiber` | `single-mode`, `multimode OM3`, `multimode OM4`, `duplex LC` | orange, dots |
+| `lowvoltage.security` | `alarm 22/4`, `alarm 22/2`, `camera Cat6` | crimson, dash and two dots |
+| `lowvoltage.audio` | `speaker 16/2`, `speaker 14/2`, `speaker 16/4` | teal, short dashes |
+| `lowvoltage.control` | `thermostat 18/5`, `doorbell 18/2` | olive, dash and dot |
+
+- A run that starts at a low voltage device takes the system of the device,
+  and an other `size` is any text.
+- They are routed as the power cables are: up in the wall, along the walls
+  over the ceiling, and down to their end.
+- Without `to`, a low voltage cable goes home to the closest `media_panel`,
+  the one of its level first. A home without media panel needs `to`.
+- `set_layer_style` gives a layer an other color or line type.
+- `system_schedule` with `"type":"low_voltage"` lists the low voltage devices
+  by room, each with the cable that ends at it, its size, its length and
+  where it goes, then the count and the length of the cables that come home
+  to each media panel. `export_schedule` writes it as CSV.
+
+**Changing a run.**
+
+```json
+{"action":"list_runs","system":"lowvoltage","where":"R10"}
+{"action":"describe_item","id":"F60"}
+{"action":"modify_run","id":"F60","size":"Cat6A","status":"as_built","circuit":"B-12"}
+{"action":"modify_run","id":"F60","move_point":{"index":2,"x":420,"y":-5}}
+{"action":"modify_run","id":"F60","insert_point":{"after":2,"x":300,"y":120},"remove_point":4}
+{"action":"modify_run","id":"F60","to":"F40"}
+{"action":"modify_run","ids":["F60","F61"],"height":270}
+{"action":"split_run","id":"F60","at":250}
+{"action":"join_runs","ids":["F60","F72"]}
+```
+
+- `list_runs` gives each run with its id, its system, its size, its length,
+  its two ends (a device or a point), its status, its circuit and the count of
+  its points. Its filters are `system` (a trade or one of its systems),
+  `circuit`, `status` and `where`: a room the run goes through, its walls
+  included, or a level.
+- `describe_item` on a run lists its points, numbered from 1, with their x,
+  their y and their height above the floor of their level.
+- `modify_run` changes a run and keeps its id:
+  - `size`, `system` (the run gets the usual size of its new system unless
+    `size` is given too), `status`, `circuit` (`false` removes it), and
+    `"temp":"hot"` or `"cold"` for a supply line;
+  - `from` and `to` attach an end to a device: the end goes to the device.
+    `false` detaches it;
+  - `move_point` moves the point `index` to the `x`, the `y` and the `height`
+    given, the others kept; `insert_point` adds a point after the point
+    `after`, at the height of that point unless `height` is given;
+    `remove_point` removes a point, or several with a list; `height` puts
+    every point at one height; `points` replaces them all. `move_point` and
+    `insert_point` may be lists, applied in their order;
+  - with `ids`, `size`, `system`, `status`, `circuit` and `height` change
+    several runs at once.
+- A run whose points were edited becomes `as_built`, unless `status` tells
+  otherwise, and the answer says so. Whatever its status, it is no longer
+  routed again when its device moves.
+- Its model, its length, its name, its description and its tags follow.
+- `split_run` cuts a run `at` cm from its start, measured along its way, or
+  at one of its points with `"point":3`. The first part keeps the id and the
+  start; the second one is a new run with the end. Both keep the system, the
+  size, the circuit and the status.
+- `join_runs` makes one run of two runs of the same system and size whose
+  ends meet within `tolerance` cm (5 by default), whatever the end of each
+  one. The first one keeps its id and gets the points of both; the second one
+  is removed.
+- Each of them is undone in one step.
 - When `modify_device` moves a device, the assumed runs that end at it are
   routed again with the options they were routed with, and the circuits of a
   panel with their `keepout`. `"reroute":false` leaves them; `check_systems`

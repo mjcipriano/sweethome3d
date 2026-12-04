@@ -848,6 +848,7 @@ public class HomeAssistantContext {
         + AssistantPhotoCommands.getReference()
         + AssistantScheduleCommands.getReference()
         + AssistantDeviceCommands.getReference()
+        + AssistantRunCommands.getReference()
         + AssistantSceneCommands.getReference()
         + AssistantHelp.getReference()
         + "To MODIFY items that already exist, reference them by the id shown in the project "
@@ -1022,7 +1023,8 @@ public class HomeAssistantContext {
         + "show_layer shows them again, select_layer selects them, \"tag\":\"untagged\" = the pieces without tag)\n"
         + "  {\"action\":\"hide_layer\",\"system\":\"electrical.lighting\",\"in\":\"3d\"}  (the devices and the runs of a layer of the "
         + "building systems, left out of the plan (\"in\":\"plan\"), of the 3D view (\"3d\") or of both (the default) without hiding "
-        + "the pieces: a trade (electrical, plumbing, hvac) or one of its layers (electrical.power, .lighting, .low_voltage, .panels, "
+        + "the pieces: a trade (electrical, lowvoltage, plumbing, hvac) or one of its layers (electrical.power, .lighting, .panels, "
+        + "lowvoltage.data, .phone, .coax, .fiber, .security, .audio, .control, "
         + "plumbing.supply, .dwv, .gas, hvac.supply, .return, .equipment). show_layer with \"in\":\"plan_only\" or \"3d_only\" shows it "
         + "in one view and hides it in the other one; list_layers tells where each layer shows)\n"
         + "  {\"action\":\"layer_preset\",\"save\":\"Rough-in\"}  (keeps with the home, under a name, the layers of the building systems "

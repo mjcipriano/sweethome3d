@@ -259,7 +259,7 @@ class AssistantScheduleCommands {
   private static String getScheduleType(AssistantCommand command) throws IOException {
     String type = command.getString("type");
     if (type == null) {
-      throw new IOException("\"type\" is doors, windows, doors_and_windows, furniture, symbols (or devices), panel, materials or rooms");
+      throw new IOException("\"type\" is doors, windows, doors_and_windows, furniture, symbols (or devices), panel, materials, low_voltage or rooms");
     }
     String text = type.trim().toLowerCase(Locale.ENGLISH).replace('-', '_').replace(' ', '_');
     if (text.equals("doors") || text.equals("door")) {
@@ -281,8 +281,10 @@ class AssistantScheduleCommands {
       return "materials";
     } else if (text.equals("rooms") || text.equals("room")) {
       return "rooms";
+    } else if (text.equals("low_voltage") || text.equals("lowvoltage") || text.equals("data") || text.equals("jacks")) {
+      return "low_voltage";
     }
-    throw new IOException("\"type\" is doors, windows, doors_and_windows, furniture, symbols (or devices), panel, materials or rooms");
+    throw new IOException("\"type\" is doors, windows, doors_and_windows, furniture, symbols (or devices), panel, materials, low_voltage or rooms");
   }
 
   /**
@@ -332,6 +334,8 @@ class AssistantScheduleCommands {
       return this.executor.getDeviceCommands().createDirectory(levels);
     } else if ("materials".equals(type)) {
       return this.executor.getDeviceCommands().createMaterialsSchedule(levels);
+    } else if ("low_voltage".equals(type)) {
+      return this.executor.getRunCommands().createLowVoltageSchedule(levels);
     } else {
       return createOpeningSchedule(!"windows".equals(type), !"doors".equals(type), levels,
           new LinkedHashMap<HomePieceOfFurniture, String>());

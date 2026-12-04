@@ -274,7 +274,7 @@ public class SystemsPaletteTest {
     summary = run("{\"action\":\"set_plan_preset\",\"preset\":\"none\"}");
     assertNull(this.home.getProperty(HomeSystems.PRESET_PROPERTY));
     summary = run("{\"action\":\"set_plan_preset\",\"preset\":\"sideways\"}");
-    assertTrue(summary, summary.contains("\"preset\" is one of architectural, electrical, plumbing, hvac, everything"));
+    assertTrue(summary, summary.contains("\"preset\" is one of architectural, electrical, lowvoltage, plumbing, hvac, everything"));
     Level level = this.home.getSelectedLevel();
     assertTrue(HomeSystems.isShown(light, "electrical") && !HomeSystems.isShown(light, "plumbing") && level == null);
   }

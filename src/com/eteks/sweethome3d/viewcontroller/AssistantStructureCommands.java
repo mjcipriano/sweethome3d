@@ -1125,6 +1125,10 @@ class AssistantStructureCommands {
     if (visit != null) {
       text.append(", ").append(visit);
     }
+    String run = this.executor.getRunCommands().describeRun(piece);
+    if (run != null) {
+      text.append(", ").append(run);
+    }
     String cutOut = this.executor.getCutOutCommands().describeCutOut(piece);
     if (cutOut != null) {
       text.append(", ").append(cutOut);

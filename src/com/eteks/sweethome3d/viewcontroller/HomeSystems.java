@@ -58,14 +58,14 @@ public final class HomeSystems {
 
   private static final List<String> LINE_TYPES = Arrays.asList("solid", "dashed", "dotted", "dash_dot");
 
-  private static final List<String> PRESETS = Arrays.asList("architectural", "electrical", "plumbing", "hvac", "everything");
+  private static final List<String> PRESETS = Arrays.asList("architectural", "electrical", "lowvoltage", "plumbing", "hvac", "everything");
 
   private HomeSystems() {
   }
 
   /**
    * Returns the presets of a plan: <code>architectural</code> hides the devices, <code>electrical</code>,
-   * <code>plumbing</code> and <code>hvac</code> show the ones of a trade over faded furniture, and
+   * <code>lowvoltage</code>, <code>plumbing</code> and <code>hvac</code> show the ones of a trade over faded furniture, and
    * <code>everything</code> shows them all.
    */
   public static List<String> getPresets() {
@@ -87,6 +87,8 @@ public final class HomeSystems {
       text = "everything";
     } else if (text.equals("architecture") || text.equals("none_of_the_systems")) {
       text = "architectural";
+    } else if (text.equals("low_voltage") || text.equals("data")) {
+      text = "lowvoltage";
     }
     return PRESETS.contains(text) ? text : null;
   }
@@ -150,6 +152,9 @@ public final class HomeSystems {
       return false;
     } else if ("hvac".equals(preset)) {
       return AssistantSymbols.HVAC.equals(type.category) || "thermostat".equals(type.name) || "exhaust_fan".equals(type.name);
+    } else if ("electrical".equals(preset) && AssistantDevices.OLD_LOW_VOLTAGE.equals(AssistantDevices.getSystem(piece, type))) {
+      // A device of the low voltage layer of the electrical trade, as the homes made before had them
+      return true;
     }
     return preset.equals(type.category);
   }
@@ -192,7 +197,7 @@ public final class HomeSystems {
       return run != null && run.get("system") != null ? run.get("system").toString() : null;
     }
     AssistantSymbols.Type type = getType(piece);
-    return type != null ? AssistantDevices.getSystem(type) : null;
+    return type != null ? AssistantDevices.getSystem(piece, type) : null;
   }
 
   /**
@@ -621,7 +626,8 @@ public final class HomeSystems {
     if (system == null || "architectural".equals(preset)) {
       return false;
     }
-    return preset == null || "everything".equals(preset) || system.startsWith(preset);
+    return preset == null || "everything".equals(preset) || system.startsWith(preset)
+        || "lowvoltage".equals(preset) && system.startsWith(AssistantDevices.OLD_LOW_VOLTAGE);
   }
 
   /**
@@ -659,7 +665,7 @@ public final class HomeSystems {
    * Returns <code>true</code> if a preset fades the furniture, to let the devices of a trade be read.
    */
   public static boolean isFurnitureFaded(String preset) {
-    return "electrical".equals(preset) || "plumbing".equals(preset) || "hvac".equals(preset);
+    return "electrical".equals(preset) || "plumbing".equals(preset) || "hvac".equals(preset) || "lowvoltage".equals(preset);
   }
 
   private static void collect(List<HomePieceOfFurniture> furniture, List<HomePieceOfFurniture> pieces) {
@@ -839,6 +845,285 @@ public final class HomeSystems {
   public static float [] getPlanSize(String typeName) {
     AssistantSymbols.Type type = AssistantSymbols.getType(typeName);
     return type != null ? new float [] {type.width, type.depth} : new float [] {16, 12};
+  }
+
+  // ---- Runs: what the views that draw and edit them need ----
+
+  /**
+   * Returns the systems a run may belong to, as <code>lowvoltage.data</code>.
+   */
+  public static List<String> getRunSystems() {
+    List<String> systems = new ArrayList<String>();
+    for (String system : AssistantDevices.SYSTEMS) {
+      if (!system.equals("electrical.panels") && !system.equals("hvac.equipment") && !system.equals(AssistantDevices.OLD_LOW_VOLTAGE)) {
+        systems.add(system);
+      }
+    }
+    return systems;
+  }
+
+  /**
+   * Returns the usual sizes of the runs of a system, the one a run gets by default first.
+   */
+  public static List<String> getRunSizes(String system) {
+    return AssistantDevices.getRunSizes(system);
+  }
+
+  /**
+   * Returns what a trade or a layer is called, as "Low voltage: data" for <code>lowvoltage.data</code>.
+   */
+  public static String getLayerLabel(String layer) {
+    if (layer == null) {
+      return "";
+    }
+    int dot = layer.indexOf('.');
+    String trade = dot > 0 ? layer.substring(0, dot) : layer;
+    String label = "hvac".equals(trade) ? "HVAC" : "lowvoltage".equals(trade) ? "Low voltage"
+        : Character.toUpperCase(trade.charAt(0)) + trade.substring(1);
+    if (dot > 0) {
+      String name = layer.substring(dot + 1);
+      label += ": " + ("dwv".equals(name) ? "drain, waste and vent" : "low_voltage".equals(name) ? "low voltage (older homes)"
+          : "coax".equals(name) ? "coax and TV" : name.replace('_', ' '));
+    }
+    return label;
+  }
+
+  /**
+   * Returns where the runs of a system usually go: <code>ceiling</code> or <code>floor</code>.
+   */
+  public static String getRunPlace(String system) {
+    return system != null && system.startsWith("plumbing") ? "floor" : "ceiling";
+  }
+
+  /**
+   * Returns the height above the floor of a level of a run drawn over its ceiling or in its floor.
+   * @param place <code>ceiling</code> or <code>floor</code>
+   */
+  public static double getRunHeight(Home home, Level level, String place) {
+    if ("floor".equals(place)) {
+      return -10;
+    }
+    return (level != null && level.getHeight() > 0 ? level.getHeight() : home.getWallHeight()) + 10;
+  }
+
+  /**
+   * What a run is: its system, its size, its ends and its points.
+   */
+  public static final class Run {
+    public String  system;
+    public String  size;
+    /** hot or cold for a supply line, otherwise <code>null</code>. */
+    public String  temperature;
+    /** as_built, proposed or assumed. */
+    public String  status;
+    public String  circuit;
+    /** The devices its ends are attached to, or <code>null</code>. */
+    public HomePieceOfFurniture from;
+    public HomePieceOfFurniture to;
+    /** Its length in cm, along its way. */
+    public double  length;
+    /** Its points {x, y, height above the floor of its level}. */
+    public double [][] points;
+    /** <code>true</code> if it stays where it is when a device moves. */
+    public boolean fixed;
+  }
+
+  /**
+   * Returns what a piece that is a run tells about it, or <code>null</code> if it isn't one.
+   */
+  public static Run getRun(Home home, HomePieceOfFurniture piece) {
+    Map<?, ?> map = AssistantDeviceCommands.getRun(piece);
+    if (map == null) {
+      return null;
+    }
+    Run run = new Run();
+    run.system = map.get("system") != null ? map.get("system").toString() : null;
+    run.size = map.get("size") != null ? map.get("size").toString() : null;
+    run.temperature = map.get("temperature") != null ? map.get("temperature").toString() : null;
+    run.status = map.get("status") != null ? map.get("status").toString() : "assumed";
+    run.circuit = map.get("circuit") != null ? map.get("circuit").toString() : null;
+    run.length = map.get("length") instanceof Number ? ((Number)map.get("length")).doubleValue() : 0;
+    run.fixed = Boolean.TRUE.equals(map.get(AssistantRunCommands.FIXED_KEY)) || !"assumed".equals(run.status);
+    List<double []> points = AssistantDeviceCommands.getRunPoints(map);
+    run.points = points.toArray(new double [points.size()][]);
+    if (home != null && (map.get("from") != null || map.get("to") != null)) {
+      List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
+      collect(home.getFurniture(), pieces);
+      for (HomePieceOfFurniture other : pieces) {
+        if (other.getId().equals(map.get("from"))) {
+          run.from = other;
+        }
+        if (other.getId().equals(map.get("to"))) {
+          run.to = other;
+        }
+      }
+    }
+    return run;
+  }
+
+  /**
+   * Returns the segment of a run the closest to a point of the plan as {index of the point it starts
+   * from, distance to the point, x and y of the closest point of the segment}, or <code>null</code>.
+   */
+  public static double [] getClosestRunSegment(HomePieceOfFurniture piece, double x, double y) {
+    float [][] points = getRunPoints(piece);
+    if (points == null || points.length < 2) {
+      return null;
+    }
+    double [] closest = null;
+    for (int i = 1; i < points.length; i++) {
+      double dx = points [i][0] - points [i - 1][0];
+      double dy = points [i][1] - points [i - 1][1];
+      double lengthSquare = dx * dx + dy * dy;
+      double t = lengthSquare > 0 ? Math.max(0, Math.min(1, ((x - points [i - 1][0]) * dx + (y - points [i - 1][1]) * dy) / lengthSquare)) : 0;
+      double closestX = points [i - 1][0] + t * dx;
+      double closestY = points [i - 1][1] + t * dy;
+      double distance = Math.hypot(closestX - x, closestY - y);
+      if (closest == null || distance < closest [1]) {
+        closest = new double [] {i - 1, distance, closestX, closestY};
+      }
+    }
+    return closest;
+  }
+
+  /**
+   * Returns <code>true</code> if a point of the plan is on the line of a run, at <code>margin</code> cm at most:
+   * a run is picked by its line, not by the box around it.
+   */
+  public static boolean isRunAt(HomePieceOfFurniture piece, double x, double y, double margin) {
+    double [] segment = getClosestRunSegment(piece, x, y);
+    return segment != null && segment [1] <= margin;
+  }
+
+  /**
+   * Returns the run of a level whose line is the closest to a point of the plan, at <code>margin</code> cm
+   * at most, among the ones the plan shows, or <code>null</code>.
+   */
+  public static HomePieceOfFurniture getRunAt(Home home, Level level, double x, double y, double margin) {
+    String preset = getPreset(home.getProperty(PRESET_PROPERTY));
+    List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
+    collect(home.getFurniture(), pieces);
+    HomePieceOfFurniture closest = null;
+    double closestDistance = margin;
+    for (HomePieceOfFurniture piece : pieces) {
+      if (isRun(piece) && piece.isVisible() && piece.isAtLevel(level) && isRunShown(piece, preset)
+          && !isLayerHidden(home, piece, true)) {
+        double [] segment = getClosestRunSegment(piece, x, y);
+        if (segment != null && segment [1] <= closestDistance) {
+          closestDistance = segment [1];
+          closest = piece;
+        }
+      }
+    }
+    return closest;
+  }
+
+  /**
+   * Returns the run the closest to a ray of a 3D view among the ones it shows, or <code>null</code>: a
+   * cable is too thin to be clicked, so it is picked a few pixels around it.
+   * @param origin      where the ray starts: {x, y} as in the plan and its height above the ground
+   * @param direction   the direction of the ray, along the same axes
+   * @param tolerance   the tangent of the largest angle between the ray and a point of a run that is picked
+   * @param maxDistance how far along the ray a run is still picked, where something hides what is behind
+   */
+  public static HomePieceOfFurniture getRunOnRay(Home home, double [] origin, double [] direction, double tolerance,
+                                                 double maxDistance) {
+    double length = Math.sqrt(direction [0] * direction [0] + direction [1] * direction [1] + direction [2] * direction [2]);
+    if (!(length > 0)) {
+      return null;
+    }
+    double [] u = {direction [0] / length, direction [1] / length, direction [2] / length};
+    List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
+    collect(home.getFurniture(), pieces);
+    HomePieceOfFurniture closest = null;
+    double closestAngle = Double.MAX_VALUE;
+    for (HomePieceOfFurniture piece : pieces) {
+      Map<?, ?> run = isRun(piece) && piece.isVisible() ? AssistantDeviceCommands.getRun(piece) : null;
+      Level level = piece.getLevel();
+      if (run == null || level != null && !level.isViewableAndVisible() || isLayerHidden(home, piece, false)) {
+        continue;
+      }
+      List<double []> points = AssistantDeviceCommands.getRunPoints(run);
+      double elevation = level != null ? level.getElevation() : 0;
+      for (int i = 1; i < points.size(); i++) {
+        double [] a = {points.get(i - 1) [0], points.get(i - 1) [1], points.get(i - 1) [2] + elevation};
+        double [] v = {points.get(i) [0] - a [0], points.get(i) [1] - a [1], points.get(i) [2] + elevation - a [2]};
+        double [] w = {origin [0] - a [0], origin [1] - a [1], origin [2] - a [2]};
+        // The points of the ray and of the segment the closest to each other
+        double b = u [0] * v [0] + u [1] * v [1] + u [2] * v [2];
+        double c = v [0] * v [0] + v [1] * v [1] + v [2] * v [2];
+        double d = u [0] * w [0] + u [1] * w [1] + u [2] * w [2];
+        double e = v [0] * w [0] + v [1] * w [1] + v [2] * w [2];
+        double denominator = c - b * b;
+        double s = denominator > 1E-9 ? (e - b * d) / denominator : 0;
+        s = Math.max(0, Math.min(1, s));
+        double t = b * s - d;
+        if (t < 0) {
+          t = 0;
+          s = c > 0 ? Math.max(0, Math.min(1, e / c)) : 0;
+        }
+        double distance = Math.sqrt(Math.pow(w [0] + t * u [0] - s * v [0], 2) + Math.pow(w [1] + t * u [1] - s * v [1], 2)
+            + Math.pow(w [2] + t * u [2] - s * v [2], 2));
+        if (t > 1 && t <= maxDistance && distance <= tolerance * t + 1 && distance / t < closestAngle) {
+          closestAngle = distance / t;
+          closest = piece;
+        }
+      }
+    }
+    return closest;
+  }
+
+  /**
+   * Returns the point {x, y, height above the floor} where a run of a system meets a device: in the
+   * wall behind it, at the height of its center.
+   */
+  public static double [] getRunAnchor(Home home, HomePieceOfFurniture device, String system) {
+    return AssistantDeviceCommands.getAnchor(home, device, system);
+  }
+
+  /**
+   * Returns the device of a level under a point of the plan, or the closest one at <code>margin</code> cm
+   * at most from it, among the ones the plan shows, or <code>null</code>.
+   */
+  public static HomePieceOfFurniture getDeviceAt(Home home, Level level, double x, double y, double margin) {
+    String preset = getPreset(home.getProperty(PRESET_PROPERTY));
+    HomePieceOfFurniture closest = null;
+    double closestDistance = Double.MAX_VALUE;
+    for (HomePieceOfFurniture device : getDevices(home)) {
+      if (device.isVisible() && device.isAtLevel(level) && isShown(device, preset) && !isLayerHidden(home, device, true)) {
+        double distance = Math.hypot(device.getX() - x, device.getY() - y);
+        if ((distance <= margin || device.containsPoint((float)x, (float)y, (float)Math.min(margin, 4))) && distance < closestDistance) {
+          closestDistance = distance;
+          closest = device;
+        }
+      }
+    }
+    return closest;
+  }
+
+  /**
+   * Returns the point {x, y} of the center line of the straight wall of a level the closest to a point of
+   * the plan, at <code>margin</code> cm at most from its faces, or <code>null</code>: a cable follows its wall.
+   */
+  public static double [] getPointInWall(Home home, Level level, double x, double y, double margin) {
+    double [] closest = null;
+    double closestDistance = Double.MAX_VALUE;
+    for (Wall wall : home.getWalls()) {
+      if (wall.isAtLevel(level) && HomeQuantities.isStraight(wall) && wall.getLength() >= 1) {
+        double length = wall.getLength();
+        double dx = (wall.getXEnd() - wall.getXStart()) / length;
+        double dy = (wall.getYEnd() - wall.getYStart()) / length;
+        double along = Math.max(0, Math.min(length, (x - wall.getXStart()) * dx + (y - wall.getYStart()) * dy));
+        double pointX = wall.getXStart() + dx * along;
+        double pointY = wall.getYStart() + dy * along;
+        double distance = Math.hypot(pointX - x, pointY - y);
+        if (distance <= wall.getThickness() / 2 + margin && distance < closestDistance) {
+          closestDistance = distance;
+          closest = new double [] {pointX, pointY};
+        }
+      }
+    }
+    return closest;
   }
 
   /**

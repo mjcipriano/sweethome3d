@@ -188,6 +188,7 @@ import com.eteks.sweethome3d.tools.GraphicsEnvironmentConfiguration;
 import com.eteks.sweethome3d.tools.OperatingSystem;
 import com.eteks.sweethome3d.viewcontroller.HomeController3D;
 import com.eteks.sweethome3d.viewcontroller.HomeItemIds;
+import com.eteks.sweethome3d.viewcontroller.HomeSystems;
 import com.eteks.sweethome3d.viewcontroller.Object3DFactory;
 import com.eteks.sweethome3d.viewcontroller.View3D;
 import com.sun.j3d.exp.swing.JCanvas3D;
@@ -3932,6 +3933,58 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
    * or <code>null</code> if not found.
    */
   public Selectable getClosestSelectableItemAt(int x, int y) {
+    Selectable item = getClosestPickedItemAt(x, y);
+    if (item instanceof HomePieceOfFurniture && HomeSystems.isRun((HomePieceOfFurniture)item)) {
+      return item;
+    }
+    // A cable is a thread on the screen: it is picked a few pixels around it too
+    for (int i = 0; i < 4; i++) {
+      Selectable neighbor = getClosestPickedItemAt(x + (i == 0 ? -RUN_PICK_PIXELS / 2 : i == 1 ? RUN_PICK_PIXELS / 2 : 0),
+          y + (i == 2 ? -RUN_PICK_PIXELS / 2 : i == 3 ? RUN_PICK_PIXELS / 2 : 0));
+      if (neighbor instanceof HomePieceOfFurniture && HomeSystems.isRun((HomePieceOfFurniture)neighbor)) {
+        return neighbor;
+      }
+    }
+    if (item == null || item instanceof Wall && this.home.getEnvironment().getWallsAlpha() > 0) {
+      // Where nothing hides it, or behind a wall seen through: the run the closest to the pointer
+      double [] ray = getPickRay(x, y);
+      if (ray != null) {
+        double tolerance = RUN_PICK_PIXELS * 2 * Math.tan(this.home.getCamera().getFieldOfView() / 2) / Math.max(1, getWidth());
+        HomePieceOfFurniture run = HomeSystems.getRunOnRay(this.home, new double [] {ray [0], ray [1], ray [2]},
+            new double [] {ray [3], ray [4], ray [5]}, tolerance, Double.POSITIVE_INFINITY);
+        if (run != null) {
+          return run;
+        }
+      }
+    }
+    return item;
+  }
+
+  /** How far in pixels from a run a click still picks it. */
+  private static final int RUN_PICK_PIXELS = 8;
+
+  /**
+   * Returns the ray that goes from the eye through a point of this component as {x, y, height} of its
+   * origin and of its direction, x and y as in the plan, or <code>null</code>.
+   */
+  private double [] getPickRay(int x, int y) {
+    if (this.openGLView != null) {
+      Point canvasPoint = SwingUtilities.convertPoint(this, x, y, this.component3D);
+      double [] ray = this.openGLView.getPixelRay(canvasPoint.x, canvasPoint.y);
+      return ray != null ? new double [] {ray [0], ray [2], ray [1], ray [3], ray [5], ray [4]} : null;
+    } else if (this.component3D == null) {
+      return null;
+    }
+    Point3d point = convertPixelLocationToVirtualWorldPoint(x, y);
+    Camera camera = this.home.getCamera();
+    double [] direction = {point.getX() - camera.getX(), point.getZ() - camera.getY(), point.getY() - camera.getZ()};
+    if (Math.abs(direction [0]) + Math.abs(direction [1]) + Math.abs(direction [2]) < 1E-9) {
+      return null;
+    }
+    return new double [] {camera.getX(), camera.getY(), camera.getZ(), direction [0], direction [1], direction [2]};
+  }
+
+  private Selectable getClosestPickedItemAt(int x, int y) {
     if (this.openGLView != null) {
       Point canvasPoint = SwingUtilities.convertPoint(this, x, y, this.component3D);
       Node pickedNode = this.openGLView.pickObject(canvasPoint.x, canvasPoint.y);
