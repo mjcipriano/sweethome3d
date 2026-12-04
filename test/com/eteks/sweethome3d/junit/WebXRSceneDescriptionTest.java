@@ -236,6 +236,29 @@ public class WebXRSceneDescriptionTest {
   }
 
   @Test
+  @SuppressWarnings("unchecked")
+  public void testDoorwaysLightsAndRoomNamesAreDescribed() throws Exception {
+    Home home = new Home(250);
+    home.addWall(new Wall(0, 200, 400, 200, 10, 250));
+    com.eteks.sweethome3d.model.HomePieceOfFurniture door = createDoor(200, 200);
+    home.addPieceOfFurniture(door);
+    com.eteks.sweethome3d.model.Room room = new com.eteks.sweethome3d.model.Room(new float [][] {{0, 0}, {400, 0}, {400, 200}, {0, 200}});
+    room.setName("Hall");
+    home.addRoom(room);
+    Map<String, Object> scene = (Map<String, Object>)JSONParser.parse(WebXRSceneDescription.toJSON(home));
+    Map<String, Object> opening = (Map<String, Object>)((List<Object>)scene.get("openings")).get(0);
+    // A door without sash is a doorway that is walked through, closed in the home
+    assertEquals(Boolean.valueOf(((com.eteks.sweethome3d.model.HomeDoorOrWindow)door).getSashes().length == 0), opening.get("passage"));
+    assertEquals(Boolean.FALSE, opening.get("open"));
+    assertEquals("Hall", ((Map<String, Object>)((List<Object>)scene.get("rooms")).get(0)).get("name"));
+    assertTrue(((List<Object>)scene.get("lights")).isEmpty());
+    // Opened in the home, it is open in the game
+    door.setProperty("assistantOpeningAngle", "90");
+    scene = (Map<String, Object>)JSONParser.parse(WebXRSceneDescription.toJSON(home));
+    assertEquals(Boolean.TRUE, ((Map<String, Object>)((List<Object>)scene.get("openings")).get(0)).get("open"));
+  }
+
+  @Test
   public void testViewerFilesAreWritten() throws Exception {
     File folder = Files.createTempDirectory("sh3d-webxr-test").toFile();
     try {
@@ -255,6 +278,8 @@ public class WebXRSceneDescriptionTest {
       assertTrue(new File(folder, "webxr-notes.js").isFile());
       // What the key of the visit changes
       assertTrue(gameScript.contains("./webxr-use.js"));
+      assertTrue(gameScript.contains("./webxr-game-play.js"));
+      assertTrue(new File(folder, "webxr-game-play.js").isFile());
       assertTrue(new File(folder, "webxr-use.js").isFile());
       String viewer = new String(Files.readAllBytes(new File(folder, "webxr-viewer.js").toPath()), "UTF-8");
       assertTrue(viewer.contains("./webxr-walk.js"));

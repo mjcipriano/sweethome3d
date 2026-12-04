@@ -25,6 +25,7 @@ import com.eteks.sweethome3d.viewcontroller.AssistantCommandExecutor;
 import com.eteks.sweethome3d.viewcontroller.AssistantGeneratedModel;
 import com.eteks.sweethome3d.viewcontroller.GeneratedModelFaces;
 import com.eteks.sweethome3d.viewcontroller.HomeTerrain;
+import com.eteks.sweethome3d.viewcontroller.JSONParser;
 
 /**
  * Describes what the WebXR viewer needs to let a visitor walk in a home as in
@@ -67,6 +68,52 @@ public class WebXRSceneDescription {
     place.put("elevation", Double.valueOf(piece.getElevation() / 100.));
     place.put("height", Double.valueOf(piece.getHeight() / 100.));
     return place;
+  }
+
+  /**
+   * Returns a light as the description tells it: its key, its level, where it shines from in meters
+   * above the floor of its level, and whether it is lit.
+   */
+  public static java.util.Map<String, Object> getLight(HomePieceOfFurniture piece, int levelIndex) {
+    java.util.Map<String, Object> light = new java.util.LinkedHashMap<String, Object>();
+    light.put("key", getKey(piece));
+    light.put("level", Integer.valueOf(levelIndex));
+    light.put("x", Double.valueOf(piece.getX() / 100.));
+    light.put("z", Double.valueOf(piece.getY() / 100.));
+    light.put("y", Double.valueOf((piece.getElevation() + piece.getHeight() * 0.8) / 100.));
+    float power = ((com.eteks.sweethome3d.model.HomeLight)piece).getPower();
+    light.put("on", Boolean.valueOf(power > 0));
+    light.put("power", Double.valueOf(power));
+    return light;
+  }
+
+  /**
+   * Returns <code>true</code> if a door has no leaf at all: a doorway, an arch.
+   */
+  private static boolean isPassage(HomePieceOfFurniture piece) {
+    return piece instanceof com.eteks.sweethome3d.model.HomeDoorOrWindow
+        && ((com.eteks.sweethome3d.model.HomeDoorOrWindow)piece).getSashes().length == 0
+        && piece.getProperty("assistantDoorStyle") == null;
+  }
+
+  /**
+   * Returns <code>true</code> if the leaves of a door are open in the home.
+   */
+  private static boolean isOpen(HomePieceOfFurniture piece) {
+    if (piece.getProperty("assistantOpeningAngle") != null) {
+      return true;
+    }
+    String style = piece.getProperty("assistantDoorStyle");
+    if (style != null) {
+      try {
+        Object parsed = JSONParser.parse(style);
+        Object open = parsed instanceof java.util.Map ? ((java.util.Map<?, ?>)parsed).get("open") : null;
+        return open instanceof Number && ((Number)open).doubleValue() >= 0.5;
+      } catch (RuntimeException ex) {
+        return false;
+      }
+    }
+    return false;
   }
 
   private static String getUse(java.util.Map<String, String> useLabels, HomePieceOfFurniture piece) {
@@ -178,6 +225,9 @@ public class WebXRSceneDescription {
           .append(",\"door\":").append(piece.getElevation() < 10 && piece.getHeight() > 150)
           .append(",\"key\":").append(quote(getKey(piece)))
           .append(",\"name\":").append(quote(piece.getName() != null ? piece.getName() : ""))
+          // A doorway without any leaf is walked through; a door left open in the home too
+          .append(",\"passage\":").append(isPassage(piece))
+          .append(",\"open\":").append(isOpen(piece))
           .append(getUse(useLabels, piece))
           .append(",\"level\":").append(levelIndex).append('}');
     }
@@ -212,6 +262,17 @@ public class WebXRSceneDescription {
           .append(",\"level\":").append(levelIndex).append('}');
     }
 
+    // Lights: what shines at night in the game mode
+    json.append("],\"lights\":[");
+    first = true;
+    for (HomePieceOfFurniture piece : allFurniture) {
+      int levelIndex = getLevelIndex(piece.getLevel(), levels, implicitLevel);
+      if (levelIndex >= 0 && piece.isVisible() && piece instanceof com.eteks.sweethome3d.model.HomeLight) {
+        json.append(first ? "" : ",").append(JSONParser.toJSON(getLight(piece, levelIndex)));
+        first = false;
+      }
+    }
+
     // Rooms: where each level has a floor
     json.append("],\"rooms\":[");
     first = true;
@@ -225,6 +286,7 @@ public class WebXRSceneDescription {
       }
       first = false;
       json.append("{\"level\":").append(levelIndex).append(",\"key\":").append(quote(getKey(room)))
+          .append(",\"name\":").append(quote(room.getName() != null ? room.getName() : ""))
           .append(",\"points\":[");
       float [][] points = room.getPoints();
       for (int i = 0; i < points.length; i++) {

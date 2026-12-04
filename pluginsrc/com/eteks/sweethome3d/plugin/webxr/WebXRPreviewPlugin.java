@@ -70,7 +70,7 @@ public class WebXRPreviewPlugin extends Plugin {
 
   /** The files of the viewer copied from the plugin resources to each export. */
   private static final String [] VIEWER_RESOURCES = {"webxr-viewer.js", "webxr-walk.js", "webxr-merge.js",
-                                                     "webxr-game.js", "webxr-game-physics.js",
+                                                     "webxr-game.js", "webxr-game-physics.js", "webxr-game-play.js",
                                                      "webxr-notes.js", "webxr-notes-ui.js", "webxr-use.js",
                                                      // three.js 0.155.0 (MIT license), kept with the pages
                                                      // so that they need no Internet access
@@ -483,6 +483,17 @@ public class WebXRPreviewPlugin extends Plugin {
                         }
                       }
                       answer.put("entries", entries);
+                      // Which lights are lit now: a switch changes the ones it controls
+                      List<Object> lights = new ArrayList<Object>();
+                      for (HomePieceOfFurniture lightPiece : pieces) {
+                        if (lightPiece instanceof com.eteks.sweethome3d.model.HomeLight) {
+                          Map<String, Object> light = new java.util.LinkedHashMap<String, Object>();
+                          light.put("key", WebXRSceneDescription.getKey(lightPiece));
+                          light.put("on", Boolean.valueOf(((com.eteks.sweethome3d.model.HomeLight)lightPiece).getPower() > 0));
+                          lights.add(light);
+                        }
+                      }
+                      answer.put("lights", lights);
                     }
                     return;
                   }

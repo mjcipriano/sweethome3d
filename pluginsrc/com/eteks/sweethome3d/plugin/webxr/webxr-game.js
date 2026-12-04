@@ -8,6 +8,7 @@ import {mergeParts} from './webxr-merge.js';
 import * as physics from './webxr-game-physics.js';
 import {createNotesUI} from './webxr-notes-ui.js';
 import * as visitUse from './webxr-use.js';
+import * as play from './webxr-game-play.js';
 
 // The model is exported in centimeters
 const MODEL_SCALE = 0.01;
@@ -42,7 +43,10 @@ document.body.insertBefore(renderer.domElement, document.body.firstChild);
 const modelGroup = new THREE.Group();
 modelGroup.scale.setScalar(MODEL_SCALE);
 scene.add(modelGroup);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8478, 1.5));
+const skyLight = new THREE.HemisphereLight(0xffffff, 0x8a8478, 1.5);
+scene.add(skyLight);
+// The camera carries the flashlight
+scene.add(camera);
 const sun = new THREE.DirectionalLight(0xffffff, 1.6);
 sun.position.set(30, 100, 50);
 scene.add(sun);
@@ -290,6 +294,9 @@ window.addEventListener('keydown', event => {
         setFlying(!game.player.flying);
       } else {
         jumpPressed = true;
+        if (game.player.grounded && !game.player.flying) {
+          beep(260, 0.08, 'sine', 420);
+        }
       }
       lastSpace = now;
     }
@@ -307,6 +314,22 @@ window.addEventListener('keydown', event => {
       rebuild();
     } else if (event.code === 'KeyR') {
       respawn();
+    } else if (event.code === 'KeyX') {
+      setXRay(!game.xray);
+    } else if (event.code === 'KeyM') {
+      game.map = !game.map;
+      mapElement.style.display = game.map ? 'block' : 'none';
+    } else if (event.code === 'KeyL') {
+      setNight(!game.night);
+    } else if (event.code === 'KeyG') {
+      setFlashlight(!flashlight.visible);
+    } else if (event.code === 'KeyO') {
+      game.automaticDoors = !game.automaticDoors;
+      showUseMessage(game.automaticDoors ? 'Doors open by themselves' : 'Doors open with E', 2);
+    } else if (event.code === 'KeyK') {
+      startCoinHunt();
+    } else if (event.code === 'KeyP') {
+      takePhoto();
     } else if (event.code === 'KeyH') {
       helpElement.style.display = helpElement.style.display === 'none' ? '' : 'none';
     }
@@ -353,21 +376,27 @@ renderer.domElement.addEventListener('mousedown', event => {
 
 function useDoor() {
   const panel = physics.findDoor(game.world, game.player);
-  const door = panel && game.doors.get(panel.key);
   if (!panel) {
     return false;
   }
-  const open = physics.toggleDoor(game.world, panel, game.player);
+  panel.automatic = false;
+  swingDoor(panel, physics.toggleDoor(game.world, panel, game.player));
+  return true;
+}
+
+// Turns the leaves of a door that was opened or closed
+function swingDoor(panel, open) {
+  const door = game.doors.get(panel.key);
   if (door) {
     if (open) {
       // Away from who opens it
-      const [, side] = [0, (game.player.z - panel.cz) * panel.cos - (game.player.x - panel.cx) * panel.sin];
+      const side = (game.player.z - panel.cz) * panel.cos - (game.player.x - panel.cx) * panel.sin;
       door.target = (side > 0 ? 1 : -1) * DOOR_OPEN_ANGLE;
     } else {
       door.target = 0;
     }
   }
-  return true;
+  beep(open ? 190 : 140, 0.09, 'triangle');
 }
 game.useDoor = useDoor;
 
@@ -426,6 +455,8 @@ async function usePiece(back) {
       return false;
     }
     await showChange(answer);
+    placeLamps();
+    beep(520, 0.05, 'square');
     showUseMessage('Done: ' + answer.done, 2);
     return true;
   } finally {
@@ -628,6 +659,280 @@ const notes = createNotesUI({scene, getPlan: () => game.world && game.world.scen
     }});
 game.notes = notes;
 
+// ---- Sounds ----
+
+let audio = null;
+// A short sound, once the player clicked in the page
+function beep(frequency, seconds, type = 'sine', toFrequency = frequency) {
+  try {
+    if (!game.locked && !game.soundAlways) {
+      return;
+    }
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const oscillator = audio.createOscillator();
+    const gain = audio.createGain();
+    oscillator.type = type;
+    oscillator.frequency.setValueAtTime(frequency, audio.currentTime);
+    oscillator.frequency.linearRampToValueAtTime(toFrequency, audio.currentTime + seconds);
+    gain.gain.setValueAtTime(0.08, audio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + seconds);
+    oscillator.connect(gain).connect(audio.destination);
+    oscillator.start();
+    oscillator.stop(audio.currentTime + seconds);
+  } catch (ex) {
+    // A game without sound
+  }
+}
+
+// ---- X-ray: walls and roofs seen through ----
+
+const xrayMaterials = new Map();
+function setXRay(xray) {
+  game.xray = xray;
+  const keys = new Set((game.world.scene.walls || []).map(wall => wall.key));
+  for (const piece of game.world.scene.furniture || []) {
+    if (piece.shell) {
+      keys.add(piece.key);
+    }
+  }
+  for (const key of keys) {
+    const object = game.objects.get(key);
+    if (object) {
+      object.traverse(node => {
+        if (node.isMesh) {
+          node.userData.plain = node.userData.plain || node.material;
+          let seenThrough = xrayMaterials.get(node.userData.plain.uuid);
+          if (!seenThrough) {
+            seenThrough = node.userData.plain.clone();
+            seenThrough.transparent = true;
+            seenThrough.opacity = 0.16;
+            seenThrough.depthWrite = false;
+            xrayMaterials.set(node.userData.plain.uuid, seenThrough);
+          }
+          node.material = xray ? seenThrough : node.userData.plain;
+        }
+      });
+    }
+  }
+  showUseMessage(xray ? 'X-ray: walls and roofs are seen through' : 'X-ray off', 2);
+}
+game.setXRay = setXRay;
+
+// ---- Night, the lights of the home and the flashlight ----
+
+const DAY_SKY = new THREE.Color(0x9fc4e8);
+const NIGHT_SKY = new THREE.Color(0x0b1020);
+const lamps = [];
+for (let i = 0; i < 6; i++) {
+  const lamp = new THREE.PointLight(0xffdfae, 0, 9, 1.4);
+  lamps.push(lamp);
+  scene.add(lamp);
+}
+const flashlight = new THREE.SpotLight(0xffffff, 6, 22, 0.42, 0.45, 1.2);
+flashlight.position.set(0.15, -0.1, 0);
+flashlight.target.position.set(0, 0, -1);
+flashlight.visible = false;
+camera.add(flashlight);
+camera.add(flashlight.target);
+
+function setNight(night) {
+  game.night = night;
+  scene.background = night ? NIGHT_SKY : DAY_SKY;
+  skyLight.intensity = night ? 0.16 : 1.5;
+  sun.intensity = night ? 0.05 : 1.6;
+  placeLamps();
+  const lit = (game.world.scene.lights || []).filter(light => light.on).length;
+  showUseMessage(night ? 'Night: ' + lit + (lit === 1 ? ' light of the home is lit' : ' lights of the home are lit')
+      + ' - G for the flashlight' : 'Day', 3);
+}
+game.setNight = setNight;
+
+function setFlashlight(on) {
+  flashlight.visible = on;
+  beep(600, 0.04, 'square');
+}
+game.setFlashlight = setFlashlight;
+
+// Puts the lamps of the page at the lit lights of the home nearest to the player
+function placeLamps() {
+  const player = game.player;
+  const near = game.night && player
+      ? play.nearestLights(game.world.scene, player.x, player.z, play.levelAt(game.world.scene, player.y), lamps.length) : [];
+  lamps.forEach((lamp, index) => {
+    const light = near[index];
+    lamp.intensity = light ? 2.2 * Math.max(0.4, Math.min(1, (light.power || 0.5) * 2)) : 0;
+    if (light) {
+      lamp.position.set(light.x, game.world.levels[light.level].elevation + light.y, light.z);
+    }
+  });
+  game.lamps = near.length;
+}
+
+// ---- Doors that open by themselves ----
+
+function moveAutomaticDoors() {
+  if (!game.automaticDoors) {
+    return;
+  }
+  const doors = play.automaticDoors(game.world.panels, game.player);
+  for (const panel of doors.open) {
+    panel.automatic = true;
+    swingDoor(panel, physics.toggleDoor(game.world, panel, game.player));
+  }
+  for (const panel of doors.close) {
+    const open = physics.toggleDoor(game.world, panel, game.player);
+    if (!open) {
+      swingDoor(panel, false);
+    }
+  }
+}
+
+// ---- The coin hunt ----
+
+const coinGeometry = new THREE.CylinderGeometry(0.16, 0.16, 0.035, 20).rotateX(Math.PI / 2);
+const coinMaterial = new THREE.MeshStandardMaterial({color: 0xffc928, emissive: 0x7a5200, metalness: 0.7, roughness: 0.3});
+const coinsElement = document.getElementById('coins');
+game.coins = [];
+
+function startCoinHunt() {
+  for (const coin of game.coins) {
+    scene.remove(coin.mesh);
+  }
+  game.coins = play.placeCoins(game.world.scene, 0, 1 + Math.floor(Math.random() * 100000));
+  for (const coin of game.coins) {
+    coin.mesh = new THREE.Mesh(coinGeometry, coinMaterial);
+    coin.mesh.position.set(coin.x, coin.y, coin.z);
+    scene.add(coin.mesh);
+  }
+  game.coinStart = performance.now();
+  game.coinEnd = 0;
+  coinsElement.style.display = game.coins.length > 0 ? 'block' : 'none';
+  showUseMessage(game.coins.length > 0 ? 'Coin hunt: find the ' + game.coins.length + ' coins hidden in the rooms (M shows them on the map)'
+      : 'No room to hide coins in', 4);
+}
+game.startCoinHunt = startCoinHunt;
+
+function formatTime(milliseconds) {
+  const seconds = Math.floor(milliseconds / 1000);
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+}
+
+function animateCoins(delta) {
+  if (game.coins.length === 0) {
+    return;
+  }
+  if (play.collectCoins(game.coins, game.player) > 0) {
+    beep(880, 0.16, 'sine', 1500);
+  }
+  let left = 0;
+  for (const coin of game.coins) {
+    coin.mesh.visible = !coin.taken;
+    coin.mesh.rotation.y += delta * 2.5;
+    left += coin.taken ? 0 : 1;
+  }
+  if (left === 0 && !game.coinEnd) {
+    game.coinEnd = performance.now();
+    beep(660, 0.5, 'triangle', 1320);
+    showUseMessage('All ' + game.coins.length + ' coins found in ' + formatTime(game.coinEnd - game.coinStart) + ' - K for another hunt', 6);
+  }
+  const text = 'Coins ' + (game.coins.length - left) + ' / ' + game.coins.length + '  -  '
+      + formatTime((game.coinEnd || performance.now()) - game.coinStart);
+  if (coinsElement.textContent !== text) {
+    coinsElement.textContent = text;
+  }
+}
+
+// ---- The map ----
+
+const mapElement = document.getElementById('map');
+let lastMap = 0;
+
+function drawMap() {
+  if (!game.map || performance.now() - lastMap < 90) {
+    return;
+  }
+  lastMap = performance.now();
+  const size = mapElement.width;
+  const context = mapElement.getContext('2d');
+  const player = game.player;
+  const level = play.levelAt(game.world.scene, player.y);
+  const project = play.mapProjection(player, size, play.mapSpan(game.world.scene));
+  context.clearRect(0, 0, size, size);
+  context.fillStyle = 'rgba(12, 18, 28, 0.78)';
+  context.fillRect(0, 0, size, size);
+  // The rooms, their walls, their doors
+  context.fillStyle = 'rgba(255, 255, 255, 0.10)';
+  for (const room of game.world.scene.rooms || []) {
+    if (room.level === level && room.points) {
+      context.beginPath();
+      room.points.forEach(([x, z], index) => {
+        const [px, py] = project(x, z);
+        index === 0 ? context.moveTo(px, py) : context.lineTo(px, py);
+      });
+      context.fill();
+    }
+  }
+  context.strokeStyle = '#e8f0ff';
+  context.lineWidth = 2;
+  for (const wall of game.world.scene.walls || []) {
+    if (wall.level === level && !game.world.broken.has(wall.key)) {
+      context.beginPath();
+      context.moveTo(...project(wall.x1, wall.z1));
+      context.lineTo(...project(wall.x2, wall.z2));
+      context.stroke();
+    }
+  }
+  for (const panel of game.world.panels) {
+    if (panel.kind === 'door' && panel.active && Math.abs(panel.y0 - game.world.levels[level].elevation) < 0.5) {
+      context.strokeStyle = panel.open ? '#5fd37a' : '#ffb347';
+      context.lineWidth = 4;
+      context.beginPath();
+      context.moveTo(...project(panel.cx - panel.hx * panel.cos, panel.cz - panel.hx * panel.sin));
+      context.lineTo(...project(panel.cx + panel.hx * panel.cos, panel.cz + panel.hx * panel.sin));
+      context.stroke();
+    }
+  }
+  context.fillStyle = '#ffc928';
+  for (const coin of game.coins) {
+    if (!coin.taken && coin.level === level) {
+      const [px, py] = project(coin.x, coin.z);
+      context.beginPath();
+      context.arc(px, py, 3.5, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+  // The player, a triangle that points where he looks
+  const sin = Math.sin(player.yaw);
+  const cos = Math.cos(player.yaw);
+  context.fillStyle = '#4fb3ff';
+  context.beginPath();
+  context.moveTo(size / 2 + sin * 9, size / 2 - cos * 9);
+  context.lineTo(size / 2 - sin * 5 + cos * 5, size / 2 + cos * 5 + sin * 5);
+  context.lineTo(size / 2 - sin * 5 - cos * 5, size / 2 + cos * 5 - sin * 5);
+  context.fill();
+  context.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+  context.lineWidth = 1;
+  context.strokeRect(0.5, 0.5, size - 1, size - 1);
+}
+
+// ---- A photo ----
+
+function takePhoto() {
+  renderer.render(scene, camera);
+  renderer.domElement.toBlob(blob => {
+    if (blob) {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'home-' + new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19) + '.png';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+      game.photos = (game.photos || 0) + 1;
+      showUseMessage('Photo saved in the downloads of the browser', 2);
+    }
+  }, 'image/png');
+}
+game.takePhoto = takePhoto;
+
 // ---- Each picture ----
 
 function readInput() {
@@ -689,9 +994,12 @@ function updateHud() {
   const player = game.player;
   const level = game.world.levels.reduce((best, candidate, index) =>
       candidate.elevation <= player.y + 0.5 && candidate.elevation >= game.world.levels[best].elevation ? index : best, 0);
+  const room = play.roomAt(game.world.scene, player.x, player.z, level);
   const status = (player.flying ? 'Flying' : player.climbing ? 'Climbing' : player.grounded ? 'Walking' : 'In the air')
       + ' - ' + (game.thirdPerson ? 'third person' : 'first person')
       + (game.world.levels.length > 1 ? ' - level ' + (game.world.levels[level].name || level + 1) : '')
+      + (room && room.name ? ' - ' + room.name : '')
+      + (game.xray ? ' - x-ray' : '') + (game.night ? ' - night' : '') + (game.automaticDoors ? ' - automatic doors' : '')
       + (game.broken > 0 ? ' - ' + game.broken + ' broken (B rebuilds)' : '');
   if (status !== lastStatus) {
     statusElement.textContent = lastStatus = status;
@@ -740,7 +1048,8 @@ async function load() {
     respawn();
     game.ready = true;
     setStart('Click to play\n\nMouse to look, W A S D to move, Space to jump,\nF to fly, E for doors, switches, lights and\n'
-        + 'the states of furniture, click to break, B to rebuild', 1);
+        + 'the states of furniture, click to break, B to rebuild\n\n'
+        + 'X x-ray, M map, L night, G flashlight, O automatic doors,\nK coin hunt, V third person, P photo', 1);
     document.getElementById('startTrack').style.display = 'none';
   } catch (ex) {
     game.failed = true;
@@ -751,6 +1060,7 @@ async function load() {
 }
 
 const clock = new THREE.Clock();
+let lampTime = 0;
 renderer.setAnimationLoop(() => {
   const delta = Math.min(clock.getDelta(), 0.1);
   if (game.ready) {
@@ -760,9 +1070,22 @@ renderer.setAnimationLoop(() => {
       physics.step(game.world, game.player, input, Math.min(remaining, 0.02));
       input.jump = false;
     }
+    moveAutomaticDoors();
     animateDoors(delta);
     animateDebris(delta);
+    animateCoins(delta);
+    if (game.night && (lampTime += delta) > 0.3) {
+      lampTime = 0;
+      placeLamps();
+    }
+    // A wider view while running
+    const fov = input.run && game.player.moving ? 82 : 75;
+    if (Math.abs(camera.fov - fov) > 0.05) {
+      camera.fov += (fov - camera.fov) * Math.min(1, delta * 6);
+      camera.updateProjectionMatrix();
+    }
     placeCamera();
+    drawMap();
     animateAvatar(delta);
     updateHud();
   }

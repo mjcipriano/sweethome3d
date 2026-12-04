@@ -25,7 +25,14 @@ made for a keyboard and a mouse; in a headset, use the walk-through.
 | Left click | Break what the cross aims at |
 | B | Rebuild everything, and close the doors |
 | N | Write a note on what the cross aims at, for Claude (`docs/REVIEW_NOTES.md`); T lists the notes |
-| V | First / third person view |
+| V | First / third person view: in the third person an avatar walks, runs, climbs and flies in front of the camera |
+| X | X-ray: walls and roofs are seen through |
+| M | Map of the level in a corner: rooms, walls, doors (green when open), coins, and the player |
+| L | Night: the home is lit by its lights that are on. E on a switch or a light turns them on and off |
+| G | Flashlight |
+| O | Doors open by themselves when the player comes near, and close behind |
+| K | Coin hunt: coins are hidden in the rooms, a counter and a clock run until all are found |
+| P | Photo of the view, saved in the downloads of the browser |
 | R | Back to the start (where the virtual visitor stands in the home) |
 | H | Hide / show the help |
 
@@ -64,6 +71,31 @@ since the home was exported, and shows them as they are.
 Only the page open on the computer that runs Sweet Home 3D changes the home;
 from another device the line says so and nothing changes. The lights of the
 home don't light the page, so a switch shows only by its lever.
+
+## Playing in the home
+
+- **Doorways.** A door opens with E, or by itself with O. An open door stops
+  no one, and a door 62 cm wide is wide enough for the player (44 cm). A
+  doorway without any leaf (an arch, a door frame) is walked through without
+  opening anything, and a door left open in the home is open in the game.
+- **Stairs and levels.** Stairs are climbed step by step; the status line
+  names the level and the room the player is in.
+- **X-ray** makes the walls and the roofs nearly transparent, to see the
+  rooms behind them and to find the way; floors and ceilings stay.
+- **Night** dims the sky. Up to six lit lights of the home, the nearest ones
+  on the level of the player, light the rooms around them, and the flashlight
+  lights what the player looks at. Turning off a light of the home with E
+  makes its room dark.
+- **Coin hunt.** One coin for 6 square meters of floor, from 3 to 15, on
+  every level, away from walls and furniture. The map shows the ones left on
+  the level. K starts another hunt with other places.
+- **Sounds** for doors, jumps, coins and switches, once the page was clicked.
+
+Tried in headless Chrome on a two-room home with a door and a lamp: the
+closed door stops the player, E opens it and the player walks through, O
+opens it and closes it behind, a coin is taken by walking on it, the lamp
+lights its room at night and E turns it off. Not tried with a real mouse, on
+Windows, or on a large home.
 
 ## What the world is made of
 
@@ -121,10 +153,14 @@ home don't light the page, so a switch shows only by its lever.
 - `webxr-game.js` / `webxr-game.html` - the page: one group of meshes per item
   of the home (its parts merged by material), door hinges, the avatar, the
   camera of both views, aiming and debris.
+- `webxr-game-play.js` - the room at a point, the coins, the lights of the
+  night, the doors that open by themselves and the map
+  (`test/webxr/play.test.mjs`, which also checks the doorways).
 - `webxr-use.js` - what the player looks at among the pieces that the
   description marks with a `use`, and the request that changes it
   (`test/webxr/use.test.mjs`); `WebXRPreviewServer.UseHandler` receives it.
-- `WebXRSceneDescription` - `furniture`, `rooms`, wall `height`, the `door`
+- `WebXRSceneDescription` - `lights`, the `name` of rooms, `passage` and
+  `open` of doors, `furniture`, `rooms`, wall `height`, the `door`
   flag of openings, and a `key` per item; `WebXRPreviewPlugin` names the
   shapes of the exported model `piece_<key>_...` and `wall_<key>_...`, which
   is how the page knows what a shape belongs to.

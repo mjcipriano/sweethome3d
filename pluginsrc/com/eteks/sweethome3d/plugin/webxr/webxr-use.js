@@ -167,6 +167,13 @@ export function applyAnswer(scene, answer) {
       }
     }
   }
+  for (const state of answer.lights || []) {
+    for (const light of scene.lights || []) {
+      if (light.key === state.key) {
+        light.on = !!state.on;
+      }
+    }
+  }
   for (const entry of [...(scene.furniture || []), ...(scene.openings || [])]) {
     if (entry.key === answer.key) {
       if (answer.next) {
