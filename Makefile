@@ -73,6 +73,7 @@ GL_TEST_EXCLUDES := \
   com/eteks/sweethome3d/junit/RoomTest \
   com/eteks/sweethome3d/junit/HomeControllerTest \
   com/eteks/sweethome3d/junit/FurnitureVisibility3DTest \
+  com/eteks/sweethome3d/junit/VisitKey3DTest \
   com/eteks/sweethome3d/j3d/OpenGLSceneRendererTest
 ALL_TEST_SOURCES := $(shell find test -name "*Test.java")
 CORE_TEST_SOURCES := \
@@ -311,6 +312,7 @@ webxr-plugin: $(INSTALL_JAR)
 	  pluginsrc/com/eteks/sweethome3d/plugin/webxr/webxr-game-physics.js \
 	  pluginsrc/com/eteks/sweethome3d/plugin/webxr/webxr-notes.js \
 	  pluginsrc/com/eteks/sweethome3d/plugin/webxr/webxr-notes-ui.js \
+	  pluginsrc/com/eteks/sweethome3d/plugin/webxr/webxr-use.js \
 	  pluginsrc/com/eteks/sweethome3d/plugin/webxr/three.module.min.js \
 	  pluginsrc/com/eteks/sweethome3d/plugin/webxr/three-MTLLoader.js \
 	  pluginsrc/com/eteks/sweethome3d/plugin/webxr/three-OBJLoader.js \
@@ -326,6 +328,7 @@ test-webxr-walk:
 	node test/webxr/merge.test.mjs
 	node test/webxr/game.test.mjs
 	node test/webxr/notes.test.mjs
+	node test/webxr/use.test.mjs
 
 # Build WebXR plugin and launch app with plugins folder set
 run-webxr-preview: webxr-plugin

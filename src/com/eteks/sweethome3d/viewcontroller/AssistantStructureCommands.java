@@ -1121,6 +1121,10 @@ class AssistantStructureCommands {
     if (states != null) {
       text.append(", ").append(states);
     }
+    String visit = this.executor.getVisitCommands().describeVisitAction(piece);
+    if (visit != null) {
+      text.append(", ").append(visit);
+    }
     String cutOut = this.executor.getCutOutCommands().describeCutOut(piece);
     if (cutOut != null) {
       text.append(", ").append(cutOut);

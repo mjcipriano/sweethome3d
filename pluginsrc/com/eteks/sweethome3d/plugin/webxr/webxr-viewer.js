@@ -6,6 +6,7 @@ import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
 import * as walk from './webxr-walk.js';
 import {mergeParts} from './webxr-merge.js';
 import {createNotesUI} from './webxr-notes-ui.js';
+import * as visitUse from './webxr-use.js';
 
 // The model is exported in centimeters
 const MODEL_SCALE = 0.01;
@@ -706,7 +707,10 @@ window.addEventListener('keydown', event => {
     return;
   }
   keys[event.code] = true;
-  if (event.code === 'KeyR') {
+  if ((event.code === 'Enter' || event.code === 'NumpadEnter') && !event.repeat && state.ready) {
+    event.preventDefault();
+    usePiece(event.shiftKey);
+  } else if (event.code === 'KeyR') {
     reset();
   } else if (event.code === 'KeyC') {
     collisions = !collisions;
@@ -741,6 +745,59 @@ renderer.domElement.addEventListener('pointermove', event => {
     camera.rotation.set(desktopPitch, 0, 0);
   }
 });
+
+// ---- Doors, switches, lights and pieces with states: changed in the home itself ----
+
+const useDirection = new THREE.Vector3();
+let shownUse = null;
+
+// What the center of the view shows that the home lets a visitor change, or null
+function findUse() {
+  if (!plan || !plan.useReach) {
+    return null;
+  }
+  headPosition();
+  camera.getWorldDirection(useDirection);
+  return visitUse.findUse(plan, head, useDirection);
+}
+state.findUse = findUse;
+
+// Tells what Enter would do, when it changes
+function announceUse() {
+  if (!state.ready || state.using) {
+    return;
+  }
+  const use = findUse();
+  const label = use ? use.label : null;
+  if (label !== shownUse) {
+    shownUse = label;
+    if (label) {
+      showMessage((renderer.xr.isPresenting ? '' : 'Enter - ') + label, 3);
+    }
+  }
+}
+
+async function usePiece(back) {
+  const use = findUse();
+  if (!use || state.using) {
+    return false;
+  }
+  state.using = true;
+  showMessage('Changing the home...', 60);
+  const answer = await visitUse.postUse(use.key, back);
+  state.using = false;
+  if (!answer) {
+    showMessage('Only the page of the computer that runs\nSweet Home 3D changes the home', 4);
+    return false;
+  }
+  // The home was exported again: the page loads it where the visitor stands
+  headPosition();
+  visitUse.savePose({page: 'walk', x: head.x, z: head.z, level: levelIndex, stairHeight, yaw: rig.rotation.y, pitch: desktopPitch,
+      done: answer.done});
+  location.reload();
+  return true;
+}
+state.usePiece = usePiece;
 
 function handleKeyboard(delta) {
   if (renderer.xr.isPresenting) {
@@ -915,6 +972,17 @@ async function load() {
     logError('No plan description: ' + ex);
   }
   reset();
+  // Back where the visitor stood when the home was changed from this page
+  const pose = visitUse.takePose();
+  if (pose && pose.page === 'walk' && plan) {
+    setLevel(Math.max(0, Math.min(plan.levels.length - 1, pose.level || 0)), false);
+    stairHeight = pose.stairHeight || 0;
+    rig.rotation.set(0, pose.yaw || 0, 0);
+    desktopPitch = pose.pitch || 0;
+    camera.rotation.set(desktopPitch, 0, 0);
+    rig.updateMatrixWorld(true);
+    placeHead(pose.x, pose.z);
+  }
   try {
     setLoading('Loading the home...', 0);
     let model = await loadModel();
@@ -983,6 +1051,7 @@ renderer.setAnimationLoop(() => {
     }
     handleControllers(delta);
     handleKeyboard(delta);
+    announceUse();
     if (messagePanel.visible && performance.now() > messageTimeout) {
       messagePanel.visible = false;
     }

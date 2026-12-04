@@ -7,6 +7,7 @@ import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
 import {mergeParts} from './webxr-merge.js';
 import * as physics from './webxr-game-physics.js';
 import {createNotesUI} from './webxr-notes-ui.js';
+import * as visitUse from './webxr-use.js';
 
 // The model is exported in centimeters
 const MODEL_SCALE = 0.01;
@@ -298,7 +299,10 @@ window.addEventListener('keydown', event => {
     } else if (event.code === 'KeyV') {
       game.thirdPerson = !game.thirdPerson;
     } else if (event.code === 'KeyE') {
-      useDoor();
+      // The door of the game first, then what the home itself lets a visitor change
+      if (!useDoor()) {
+        usePiece(event.shiftKey);
+      }
     } else if (event.code === 'KeyB') {
       rebuild();
     } else if (event.code === 'KeyR') {
@@ -366,6 +370,51 @@ function useDoor() {
   return true;
 }
 game.useDoor = useDoor;
+
+// ---- Switches, lights and pieces with states: changed in the home itself ----
+
+const aimDirection = new THREE.Vector3();
+let useMessage = '';
+let useMessageEnd = 0;
+
+// What the cross aims at that the home lets a visitor change, or null
+function findUse() {
+  if (!game.world || !game.world.scene.useReach) {
+    return null;
+  }
+  camera.getWorldDirection(aimDirection);
+  const use = visitUse.findUse(game.world.scene, camera.position, aimDirection);
+  // The doors are the ones of the game, opened in this page only
+  return use && use.door ? null : use;
+}
+game.findUse = findUse;
+
+function showUseMessage(message, seconds) {
+  useMessage = message;
+  useMessageEnd = performance.now() + seconds * 1000;
+}
+
+async function usePiece(back) {
+  const use = findUse();
+  if (!use || game.using) {
+    return false;
+  }
+  game.using = true;
+  showUseMessage('Changing the home...', 60);
+  const answer = await visitUse.postUse(use.key, back);
+  game.using = false;
+  if (!answer) {
+    showUseMessage('Only the page of the computer that runs Sweet Home 3D changes the home', 4);
+    return false;
+  }
+  // The home was exported again: the page loads it where the player stands
+  const player = game.player;
+  visitUse.savePose({page: 'game', x: player.x, y: player.y, z: player.z, yaw: player.yaw, pitch: game.pitch, flying: player.flying,
+      thirdPerson: game.thirdPerson, done: answer.done});
+  location.reload();
+  return true;
+}
+game.usePiece = usePiece;
 
 function animateDoors(delta) {
   for (const door of game.doors.values()) {
@@ -630,9 +679,15 @@ function updateHud() {
     statusElement.textContent = lastStatus = status;
   }
   const panel = physics.findDoor(game.world, player);
-  hintElement.style.display = panel && game.locked ? 'block' : 'none';
-  if (panel) {
-    hintElement.textContent = 'E - ' + (panel.open ? 'close' : 'open') + ' the door';
+  const use = panel ? null : findUse();
+  const message = performance.now() < useMessageEnd ? useMessage : '';
+  hintElement.style.display = message || (panel || use) && game.locked ? 'block' : 'none';
+  if (message) {
+    hintElement.textContent = message;
+  } else if (panel) {
+    hintElement.textContent = 'E - ' + (panel.open ? 'close' : 'open') + ' the door (in this page only)';
+  } else if (use) {
+    hintElement.textContent = 'E - ' + use.label + ' (changes the home)';
   }
 }
 
@@ -659,8 +714,17 @@ async function load() {
     land.position.y = game.world.lowest - 0.03;
     scene.add(land);
     respawn();
+    // Back where the player stood when the home was changed from this page
+    const pose = visitUse.takePose();
+    if (pose && pose.page === 'game') {
+      Object.assign(game.player, {x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw, flying: !!pose.flying});
+      game.pitch = pose.pitch || 0;
+      game.thirdPerson = !!pose.thirdPerson;
+    }
     game.ready = true;
-    setStart('Click to play\n\nMouse to look, W A S D to move, Space to jump,\nF to fly, E for doors, click to break, B to rebuild', 1);
+    setStart(pose && pose.page === 'game' ? 'Done: ' + pose.done + '\n\nClick to go on'
+        : 'Click to play\n\nMouse to look, W A S D to move, Space to jump,\nF to fly, E for doors, switches, lights and\n'
+        + 'the states of furniture, click to break, B to rebuild', 1);
     document.getElementById('startTrack').style.display = 'none';
   } catch (ex) {
     game.failed = true;

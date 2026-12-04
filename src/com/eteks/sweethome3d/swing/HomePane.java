@@ -1653,6 +1653,9 @@ public class HomePane extends JRootPane implements HomeView {
     preview3DMenu.add(createVisitMenuItem("visitMinimapOpacity", 6));
     preview3DMenu.add(createVisitMenuItem("visitInformation", 7));
     preview3DMenu.add(createVisitMenuItem("visitKeys", 8));
+    // What the visitor changes with the key E
+    preview3DMenu.add(createVisitInteractionMenuItem("visitReset", true));
+    preview3DMenu.add(createVisitInteractionMenuItem("visitDoorsBlock", false));
     preview3DMenu.addSeparator();
     // A picture of the 3D view kept with the place it was taken from
     JMenuItem locatedScreenshotMenuItem = createLocatedScreenshotMenuItem(
@@ -3083,6 +3086,37 @@ public class HomePane extends JRootPane implements HomeView {
 
   /** The map shown in a corner of the 3D view during a virtual visit. */
   private VisitMinimap visitMinimap;
+  /** The cross, the label and the key that change what the visitor looks at. */
+  private VisitInteraction visitInteraction;
+
+  /**
+   * Returns a check box menu item that chooses if what a visit changed is put back when it ends, or if
+   * the closed doors stop the visitor.
+   */
+  private JMenuItem createVisitInteractionMenuItem(String key, final boolean reset) {
+    final javax.swing.JCheckBoxMenuItem menuItem = new javax.swing.JCheckBoxMenuItem(
+        this.preferences.getLocalizedString(HomePane.class, key));
+    menuItem.addActionListener(new ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          if (visitInteraction != null) {
+            if (reset) {
+              visitInteraction.setReset(menuItem.isSelected());
+            } else {
+              visitInteraction.setDoorsBlock(menuItem.isSelected());
+            }
+          }
+        }
+      });
+    // Checked as the option is when the menu shows
+    menuItem.addPropertyChangeListener("ancestor", new PropertyChangeListener() {
+        public void propertyChange(PropertyChangeEvent ev) {
+          if (visitInteraction != null) {
+            menuItem.setSelected(reset ? visitInteraction.isReset() : visitInteraction.isDoorsBlock());
+          }
+        }
+      });
+    return menuItem;
+  }
   /** Whether the 3D view fills the screen, whether it was in a window of its own before, and the bounds of that window. */
   private boolean      fullScreenView3D;
   private boolean      fullScreenViewWasDetached;
@@ -4879,6 +4913,7 @@ public class HomePane extends JRootPane implements HomeView {
       view3DPopup.add(createVisitMenuItem("visitMinimap", 1));
       // The map of the level where the visitor stands, as the user left it
       this.visitMinimap = new VisitMinimap(home, view3D);
+      this.visitInteraction = new VisitInteraction(home, this.preferences, controller, view3D);
       updateScreenshotGlyphs();
       view3D.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(KeyEvent.VK_P, 0), "visitMinimap");
       view3D.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(

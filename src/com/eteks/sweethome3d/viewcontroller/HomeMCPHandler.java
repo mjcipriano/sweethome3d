@@ -2012,7 +2012,9 @@ public class HomeMCPHandler {
         "game", "walk"));
     tools.add(tool("start_visit", "Start a visit",
         "Opens the visit of the home in the web browser of the user, from the place of the virtual visitor "
-        + "(set_camera with mode visitor moves it). Only when the user asks to see or visit the home.",
+        + "(set_camera with mode visitor moves it). Only when the user asks to see or visit the home. "
+        + "In the visit a key uses what the visitor looks at - a door, a switch, a light, a piece with states: E in the game "
+        + "mode (its doors in the page only) and Enter in the walk-through, which change the home as use_piece does.",
         schema(visitProperties), false));
     // Any tool but the ones that choose a home may be run in a scratch home
     for (Object tool : tools) {

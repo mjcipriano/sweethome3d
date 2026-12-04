@@ -53,6 +53,11 @@ public class WebXRSceneDescription {
     return com.eteks.sweethome3d.viewcontroller.HomeReviewNotes.getKey(item);
   }
 
+  private static String getUse(java.util.Map<String, String> useLabels, HomePieceOfFurniture piece) {
+    String label = useLabels != null ? useLabels.get(getKey(piece)) : null;
+    return label != null ? ",\"use\":" + quote(label) : "";
+  }
+
   private static void collectFurniture(List<HomePieceOfFurniture> furniture, List<HomePieceOfFurniture> pieces) {
     for (HomePieceOfFurniture piece : furniture) {
       if (piece instanceof com.eteks.sweethome3d.model.HomeFurnitureGroup) {
@@ -67,6 +72,17 @@ public class WebXRSceneDescription {
    * Returns the JSON description of the given <code>home</code>.
    */
   public static String toJSON(Home home) {
+    return toJSON(home, null, 0);
+  }
+
+  /**
+   * Returns the JSON description of the given <code>home</code>, with what the key of the visit does on
+   * its pieces.
+   * @param useLabels what the key does on the pieces that a visitor may change, by their key,
+   *          or <code>null</code> if the page can't change the home
+   * @param useReach how far the visitor reaches in centimeters
+   */
+  public static String toJSON(Home home, java.util.Map<String, String> useLabels, float useReach) {
     // Levels displayed in the 3D view, or one implicit level for a home without levels
     List<Level> levels = new ArrayList<Level>();
     for (Level level : home.getLevels()) {
@@ -76,7 +92,12 @@ public class WebXRSceneDescription {
     }
     boolean implicitLevel = home.getLevels().isEmpty();
 
-    StringBuilder json = new StringBuilder("{\"version\":1,\"levels\":[");
+    StringBuilder json = new StringBuilder("{\"version\":1,");
+    if (useLabels != null) {
+      // The page may ask the program to change the pieces that have a "use"
+      json.append("\"useReach\":").append(meters(useReach)).append(',');
+    }
+    json.append("\"levels\":[");
     if (implicitLevel) {
       json.append("{\"name\":\"\",\"elevation\":0,\"height\":")
           .append(meters(home.getWallHeight())).append(",\"floor\":true}");
@@ -140,6 +161,8 @@ public class WebXRSceneDescription {
           // Someone walks through a door, not through a window
           .append(",\"door\":").append(piece.getElevation() < 10 && piece.getHeight() > 150)
           .append(",\"key\":").append(quote(getKey(piece)))
+          .append(",\"name\":").append(quote(piece.getName() != null ? piece.getName() : ""))
+          .append(getUse(useLabels, piece))
           .append(",\"level\":").append(levelIndex).append('}');
     }
 
@@ -168,6 +191,7 @@ public class WebXRSceneDescription {
               || piece.getProperty(AssistantGeneratedModel.STAIRS_FLIGHTS_PROPERTY) != null)
           .append(",\"name\":").append(quote(piece.getName() != null ? piece.getName() : ""))
           .append(",\"key\":").append(quote(getKey(piece)))
+          .append(getUse(useLabels, piece))
           .append(",\"shell\":").append(isShell(piece))
           .append(",\"level\":").append(levelIndex).append('}');
     }

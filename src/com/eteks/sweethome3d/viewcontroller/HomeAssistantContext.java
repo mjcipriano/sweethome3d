@@ -367,6 +367,10 @@ public class HomeAssistantContext {
         if (state != null) {
           brief.append(", state ").append(state).append(" of ").append(HomeFurnitureStates.getStateNames(piece));
         }
+        String visit = AssistantVisitCommands.getBrief(piece);
+        if (visit != null) {
+          brief.append(", visit:").append(visit);
+        }
         appendLevel(brief, piece.getLevel(), levels);
         if (!piece.isVisible()) {
           brief.append(" (hidden)");
@@ -919,6 +923,7 @@ public class HomeAssistantContext {
         + AssistantWallFinishCommands.getReference()
         + AssistantRailingCommands.getReference()
         + AssistantStateCommands.getReference()
+        + AssistantVisitCommands.getReference()
         + AssistantWallSplitCommands.getReference()
         + AssistantCutOutCommands.getReference()
         + "  {\"action\":\"duplicate\",\"id\":\"F1\",\"dx\":N,\"dy\":N,\"count\":N}  (copies of furniture, each shifted by dx,dy)\n"

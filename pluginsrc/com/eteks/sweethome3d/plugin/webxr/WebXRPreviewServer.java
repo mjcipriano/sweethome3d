@@ -228,6 +228,8 @@ public class WebXRPreviewServer {
           appendToLog(exchange);
         } else if (NOTES_PATH.equals(path) && notesStore != null) {
           storeNotes(exchange);
+        } else if (USE_PATH.equals(path) && useHandler != null) {
+          usePiece(exchange);
         } else {
           sendNotFound(exchange);
         }
@@ -329,6 +331,83 @@ public class WebXRPreviewServer {
    */
   public void setNotesStore(NotesStore notesStore) {
     this.notesStore = notesStore;
+  }
+
+  /** The path where a page asks to change the piece its visitor looks at. */
+  public static final String USE_PATH = "use";
+
+  /**
+   * What changes a piece of the home for the visitor of a page.
+   */
+  public interface UseHandler {
+    /**
+     * Puts the piece designated by a request in its next state, and returns the JSON answer for the page.
+     * @param json a JSON object with the <code>key</code> of the piece, and <code>back</code> for its previous state
+     * @throws IllegalArgumentException if nothing can be changed
+     */
+    String use(String json);
+  }
+
+  private volatile UseHandler useHandler;
+
+  /**
+   * Sets what changes the home when the visitor of a page uses a piece. Without it, pages change nothing.
+   */
+  public void setUseHandler(UseHandler useHandler) {
+    this.useHandler = useHandler;
+  }
+
+  /**
+   * Returns <code>true</code> if a request comes from a page of this server open on this computer, with
+   * the header that the pages of other sites can't send.
+   */
+  private static boolean isLocalPage(HttpExchange exchange) {
+    String origin = exchange.getRequestHeaders().getFirst("Origin");
+    String host = exchange.getRequestHeaders().getFirst("Host");
+    return exchange.getRemoteAddress().getAddress().isLoopbackAddress()
+        && exchange.getRequestHeaders().getFirst(NOTES_HEADER) != null
+        && (origin == null || host != null && (origin.equals("http://" + host) || origin.equals("https://" + host)));
+  }
+
+  /**
+   * Changes the piece that the visitor of the page of this computer uses. As for the notes, other
+   * computers and the pages of other sites change nothing.
+   */
+  private void usePiece(HttpExchange exchange) throws IOException {
+    int status = 403;
+    byte [] answer = null;
+    if (isLocalPage(exchange)) {
+      java.io.ByteArrayOutputStream body = new java.io.ByteArrayOutputStream();
+      InputStream in = exchange.getRequestBody();
+      try {
+        byte [] buffer = new byte [1024];
+        for (int read; body.size() <= 4096 && (read = in.read(buffer)) != -1; ) {
+          body.write(buffer, 0, read);
+        }
+      } finally {
+        in.close();
+      }
+      status = 413;
+      if (body.size() <= 4096) {
+        try {
+          answer = this.useHandler.use(new String(body.toByteArray(), "UTF-8")).getBytes("UTF-8");
+          status = 200;
+        } catch (RuntimeException ex) {
+          status = 400;
+        }
+      }
+    }
+    if (answer != null) {
+      exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+      exchange.getResponseHeaders().set("Cache-Control", "no-store");
+      exchange.sendResponseHeaders(status, answer.length);
+      OutputStream out = exchange.getResponseBody();
+      out.write(answer);
+      out.close();
+    } else {
+      exchange.sendResponseHeaders(status, -1);
+    }
+    exchange.close();
   }
 
   /**

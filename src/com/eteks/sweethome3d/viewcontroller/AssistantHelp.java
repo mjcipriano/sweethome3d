@@ -60,6 +60,7 @@ public final class AssistantHelp {
       {"Labels, dimensions and plan", "add_label add_dimension auto_dimensions set_background_image"},
       {"States of furniture and joints of models", "add_state modify_state set_state rename_state remove_state set_joints"},
       {"Lights, sun, doors and camera", "set_light set_sun set_environment open_door set_camera store_point_of_view"},
+      {"Virtual visit: what the visitor changes with the key E", "use_piece set_visit_action"},
       {"Checks, reports and schedules", "check_home fix_home home_report set_unit_prices export_elevation measure door_schedule "
           + "window_schedule room_schedule schedule export_schedule add_symbol add_symbols symbol_schedule list_symbols "
           + "framing_estimate find_duplicates find_floating optimize_models"},

@@ -21,7 +21,7 @@ made for a keyboard and a mouse; in a headset, use the walk-through.
 | Space | Jump (about 1.1 m) |
 | Space kept pressed while pushing against a wall or a piece of furniture | Climb it, up to its top |
 | F, or Space twice | Fly on / off; then Space goes up and C down |
-| E | Open / close the door in front of you |
+| E | Open / close the door in front of you - in the page only. On a switch, a light or a piece with states the cross aims at: flip it, light it or put it in its next state (Shift+E: the previous one) - in the home itself |
 | Left click | Break what the cross aims at |
 | B | Rebuild everything, and close the doors |
 | N | Write a note on what the cross aims at, for Claude (`docs/REVIEW_NOTES.md`); T lists the notes |
@@ -44,6 +44,22 @@ made for a keyboard and a mouse; in a headset, use the walk-through.
 The game starts where the virtual visitor stands in the home: place him in
 the plan first (**3D view > Virtual visit**, then drag him), or ask Claude to
 "put the visitor in the hall".
+
+## What E changes
+
+The doors of the game open and close in the page: the home doesn't change,
+and **B** closes them again. The other things the home lets a visitor change
+(`docs/VIEW_3D_NAVIGATION.md`, "Using what the visitor looks at") are changed
+in the home itself: a switch and its lights, a light, a piece with states, a
+window with leaves on hinges. A line under the cross tells which: "E - open
+the door (in this page only)" or "E - TV down (changes the home)". Sweet
+Home 3D makes the change in one undo step, exports the home again, and the
+page loads again where the player stood, which takes the time the home took
+to load.
+
+Only the page open on the computer that runs Sweet Home 3D changes the home;
+from another device the line says so and nothing changes. The lights of the
+home don't light the page, so a switch shows only by its lever.
 
 ## What the world is made of
 
@@ -101,6 +117,9 @@ the plan first (**3D view > Virtual visit**, then drag him), or ask Claude to
 - `webxr-game.js` / `webxr-game.html` - the page: one group of meshes per item
   of the home (its parts merged by material), door hinges, the avatar, the
   camera of both views, aiming and debris.
+- `webxr-use.js` - what the player looks at among the pieces that the
+  description marks with a `use`, and the request that changes it
+  (`test/webxr/use.test.mjs`); `WebXRPreviewServer.UseHandler` receives it.
 - `WebXRSceneDescription` - `furniture`, `rooms`, wall `height`, the `door`
   flag of openings, and a `key` per item; `WebXRPreviewPlugin` names the
   shapes of the exported model `piece_<key>_...` and `wall_<key>_...`, which
