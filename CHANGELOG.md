@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.49.1](https://github.com/mjcipriano/sweethome3d/compare/v7.49.0...v7.49.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* the acceptance run of 7.49.0 - a cable that goes around a vaulted room, a circuit that keeps its runs rather than a worse way, and a directory that changes the circuits of its spaces ([49a403f](https://github.com/mjcipriano/sweethome3d/commit/49a403f9a7f62f5399d0fce935abd0e05bfe335d)), closes [#322](https://github.com/mjcipriano/sweethome3d/issues/322)
+* the acceptance run of 7.49.0 - cables around a vaulted room, and a directory that changes the circuits of its spaces ([ce14d70](https://github.com/mjcipriano/sweethome3d/commit/ce14d70f2d98133070317879fb9a00e96e20f524))
+
 ## [7.49.0](https://github.com/mjcipriano/sweethome3d/compare/v7.48.0...v7.49.0) (2026-12-04)
 
 
