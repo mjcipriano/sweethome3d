@@ -1,5 +1,22 @@
 # Changelog
 
+## [7.49.0](https://github.com/mjcipriano/sweethome3d/compare/v7.48.0...v7.49.0) (2026-12-04)
+
+
+### Features
+
+* a color and a line type for the runs of a layer of the building systems, layer changes that are undone, and no selection mark for what a layer hides in the plan ([c7ccf0d](https://github.com/mjcipriano/sweethome3d/commit/c7ccf0d2e4ab7770f90c20e677f213a260b63031))
+* eave spans, layers of the building systems per view, wall elevations, device pictures, and the fixes of the 7.48.0 acceptance run ([dacba5a](https://github.com/mjcipriano/sweethome3d/commit/dacba5a36a8f87d408e951bd82e5f47d20ba1b3d))
+* eave_spans - the eave of a roof that comes down along a part of an edge only ([7d9bcb9](https://github.com/mjcipriano/sweethome3d/commit/7d9bcb94402288028933044e1f6b7d2fc4257149))
+* layers of the building systems shown in the plan or in the 3D view only, with their group in the Layers window, and outlet spacing around several corners ([ad54a0f](https://github.com/mjcipriano/sweethome3d/commit/ad54a0f49331efd17e2997f9d29e8773221ac56b))
+* pictures of the 3D models of the devices in their palette ([ff8e718](https://github.com/mjcipriano/sweethome3d/commit/ff8e718eaa6b32d739df4d1937ad1562ba140c8f))
+* the elevation of a side of a wall with its devices, the runs in it and its studs ([7b98b39](https://github.com/mjcipriano/sweethome3d/commit/7b98b39970d69cce0e725e44869722cd68c35e38))
+
+
+### Bug Fixes
+
+* the acceptance run of 7.48.0 - diagonal runs over a crawlspace and in an attic of a house with outdoor and empty levels, colors in modify_room, every shape in the help of create_furniture, and a note when the client keeps an old list of tools ([02f8c94](https://github.com/mjcipriano/sweethome3d/commit/02f8c9438c5d5c5e1cd507f2587f38e77cdf7ce1))
+
 ## [7.48.0](https://github.com/mjcipriano/sweethome3d/compare/v7.47.1...v7.48.0) (2026-12-03)
 
 
