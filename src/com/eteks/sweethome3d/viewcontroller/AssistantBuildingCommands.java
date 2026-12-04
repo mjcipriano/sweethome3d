@@ -661,6 +661,14 @@ class AssistantBuildingCommands {
           .append(", floor ").append(room.isFloorVisible() ? "visible" : "hidden")
           .append(", area ").append(room.isAreaVisible() ? "displayed" : "not displayed")
           .append(", ").append(Math.round(room.getArea() / 100) / 100f).append(" m2");
+      if (floorColor != null) {
+        note.append(", floor color ").append(String.format("#%06X", floorColor.intValue() & 0xFFFFFF))
+            .append(room.isFloorVisible() ? "" : " (the floor is hidden: \"floor_visible\":true shows it)");
+      }
+      if (ceilingColor != null) {
+        note.append(", ceiling color ").append(String.format("#%06X", ceilingColor.intValue() & 0xFFFFFF))
+            .append(room.isCeilingVisible() ? "" : " (the ceiling is hidden, so the color won't show: \"ceiling_visible\":true shows it)");
+      }
       if (i < slabs.size()) {
         note.append(", ").append(slabs.get(i));
       }

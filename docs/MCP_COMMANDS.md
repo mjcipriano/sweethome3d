@@ -2789,6 +2789,9 @@ home, which keeps its model and its place.
   `poles`, `afci`, `gfci` and a `description`. Several circuits may name the
   same space. `modify_circuit` changes one by its name (`rename` for a new
   name), `delete_circuit` removes it, `list_circuits` lists them.
+  `modify_circuit` with `"keepout":["Family Room"]` or `"strategy"` gives a
+  circuit what `route_circuit` routes it with, without routing it; `false`
+  removes it.
 - `system_schedule` with `"type":"panel"` is the panel schedule: breaker,
   circuit, amperes, poles, protection, rooms, count of devices, load in VA and
   the part of the breaker it uses. A circuit over 80 % is told.
@@ -2797,13 +2800,23 @@ home, which keeps its model and its place.
   does: odd spaces at the left, even ones at the right, free spaces as `-`,
   and a 2-pole breaker on its two spaces. Circuits that share a space are
   joined with `&`.
-- `import_directory` enters a directory as it reads, a circuit for each
-  line, named by its space unless `name` is given:
+- `import_directory` enters a directory as it reads, a line for each
+  breaker:
   `{"action":"import_directory","panel":"Main panel","entries":[{"breaker":25,"label":"up bath & hall & foyer","amps":15},{"breaker":"2/4","label":"Heat upstairs","amps":40}]}`.
-  The label is matched to the rooms by their names, with `up` and `down` for
-  the levels and the usual short words (bath, br, kit). `"assign":true` puts
-  the electrical devices of those rooms that have no circuit on it;
-  `"dry_run":true` lists the result and changes nothing.
+  - A line changes the circuit that is in its space: its label becomes the
+    description, and its amps stay unless the line gives some. If the space
+    is free, it adds a circuit named by the space. A `name` in the line
+    chooses the circuit, or adds a second one in the same space.
+  - The label is matched to the rooms by their names, with the usual short
+    words (bath, br, kit). `up` and `down` choose the rooms whose name tells
+    the floor ("Upstairs Bathroom"), else the rooms of the upper level or of
+    the other ones. A foyer is an entry, a hall a hallway, and `bedroom 2`
+    may be a room named "Room 2".
+  - When a word names several rooms, the answer says so.
+    `"rooms":["R18"]` in a line gives its rooms directly.
+  - `"assign":true` puts the electrical devices of those rooms that have no
+    circuit on it; `"dry_run":true` lists each line as `added` or `changed`
+    and changes nothing.
 - The load of a device is the one given with `load`, else 180 VA for each
   receptacle and the usual power of the others. It is an estimate, not a load
   calculation.
@@ -2971,6 +2984,9 @@ one.
   made. Its `keepout` and its `strategy` are kept with the circuit and used
   the next time it is routed. A cable joined straight to a light stays over
   the ceilings it passes, the one of a vaulted room of the level below too.
+  A cable never crosses the open air of a room with a higher ceiling, as a
+  vaulted room: it goes up in a wall that stands on the two levels and along
+  the walls of the upper one, or over the ceiling.
 - The plan draws the runs as lines: cables solid, low voltage in dashes and
   dots, cold blue and hot red, drains thick and green, gas in yellow dashes,
   ducts as a double line. A plan preset shows the ones of its trade.
@@ -2999,6 +3015,10 @@ one.
   panel with their `keepout`. `"reroute":false` leaves them; `check_systems`
   then reports them as `run_detached`. Runs given by their `points` are as
   built and are never moved.
+  - A circuit whose new cables would show in a room or cross a door or a
+    window, where the ones it has don't, keeps the ones it has. The answer
+    names the circuit and the problem. Give it a `keepout` with
+    `modify_circuit`, then run `route_circuit`.
 - When a wall moves, its devices follow it, and their assumed runs are
   routed again at the next command.
 - `check_home` tests a run against the ceilings of the level below segment

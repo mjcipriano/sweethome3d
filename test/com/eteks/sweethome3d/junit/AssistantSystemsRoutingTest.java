@@ -447,7 +447,7 @@ public class AssistantSystemsRoutingTest {
     // Routed again
     summary = run("{\"action\":\"modify_device\",\"ids\":[\"" + id(panel) + "\"],\"wall\":\"" + id(wall(0)) + "\",\"offset\":400}");
     assertTrue(summary, summary.contains("were routed again with the options they had"));
-    assertTrue(summary, summary.contains("the circuit A"));
+    assertTrue(summary, summary.contains("2 runs of 1 circuit (A)"));
     assertEquals(summary, 3, getRuns().size());
     summary = run("{\"action\":\"check_systems\"}");
     assertTrue(summary, !summary.contains("[run_detached]"));
@@ -765,5 +765,154 @@ public class AssistantSystemsRoutingTest {
     assertTrue(summary, summary.contains("Main panel | 25 | master bed & hall [25] & foyer [25b] | 15 | 26 | - | -"));
     assertTrue(summary, summary.contains("Main panel | 39 | - | - | 40 | - | -"));
     assertEquals(summary, 20, summary.split("\nMain panel \\| ").length - 1);
+  }
+
+  /**
+   * A cable that goes up to a device over the open air of a vaulted room goes around it in the walls,
+   * and a circuit whose new way would be worse keeps its cables when its panel moves (#322, 1).
+   */
+  @Test
+  public void testCircuitAroundAVaultedRoom() {
+    run("{\"action\":\"add_rectangular_room\",\"name\":\"Laundry\",\"x\":0,\"y\":0,\"width\":300,\"depth\":400,\"thickness\":10,\"height\":250},"
+        + "{\"action\":\"add_rectangular_room\",\"name\":\"Family Room\",\"x\":310,\"y\":0,\"width\":590,\"depth\":400,\"thickness\":10,\"height\":250},"
+        + "{\"action\":\"add_level\",\"name\":\"Up\",\"elevation\":262,\"height\":250},"
+        + "{\"action\":\"add_rectangular_room\",\"name\":\"Bedroom 3\",\"level\":\"Up\",\"x\":600,\"y\":0,\"width\":300,\"depth\":400,"
+        + "\"thickness\":10,\"height\":250}");
+    Room family = this.home.getRooms().get(1);
+    String summary = run("{\"action\":\"modify_room\",\"ids\":[\"" + id(family) + "\"],\"ceiling_height\":530}");
+    assertTrue(summary, summary.contains("Modified"));
+    summary = run("{\"action\":\"add_panel\",\"x\":8,\"y\":200,\"label\":\"Main panel\"},"
+        + "{\"action\":\"add_circuit\",\"name\":\"Bedroom 3\",\"panel\":\"Main panel\",\"amps\":15},"
+        + "{\"action\":\"add_device\",\"type\":\"outlet\",\"level\":\"Up\",\"x\":608,\"y\":200,\"circuit\":\"Bedroom 3\"}");
+    assertEquals(summary, 1, getDevices("panel").size());
+    assertEquals(summary, 1, getDevices("outlet").size());
+    summary = run("{\"action\":\"route_circuit\",\"circuit\":\"Bedroom 3\"}");
+    assertTrue(summary, summary.contains("Routed the circuit \"Bedroom 3\": 1 cable"));
+    assertTrue(summary, !summary.contains("[run_in_room]"));
+    String routed = summary + " " + getRuns().get(0).getProperty("systemsRun");
+    summary = run("{\"action\":\"check_systems\"}");
+    assertTrue(routed + summary, !summary.contains("[run_in_room]"));
+    // No part of the cable crosses the open air of the family room under the upper floor
+    for (double [] point : getPoints(getRuns().get(0))) {
+      assertFalse(summary + " " + point [0] + "," + point [1] + "," + point [2],
+          point [0] > 320 && point [0] < 590 && point [1] > 10 && point [1] < 390 && point [2] < 530);
+    }
+    // Moved, the panel takes the cable along
+    HomePieceOfFurniture panel = getDevices("panel").get(0);
+    summary = run("{\"action\":\"modify_device\",\"ids\":[\"" + id(panel) + "\"],\"offset\":120}");
+    assertTrue(summary, summary.contains("1 run of 1 circuit (Bedroom 3)"));
+    assertTrue(summary, !summary.contains("[run_in_room]"));
+  }
+
+  /**
+   * A circuit whose new way would cross a window keeps the cables it has when its panel moves, and
+   * modify_circuit gives a circuit its keepout and its strategy (#322, 1).
+   */
+  @Test
+  public void testCircuitKeepsItsRunsRatherThanAWorseWay() {
+    addBedroom();
+    String summary = run("{\"action\":\"add_door_or_window\",\"name\":\"Zz window\",\"x\":300,\"y\":405},"
+        + "{\"action\":\"add_panel\",\"wall\":\"" + id(wall(3)) + "\",\"offset\":100,\"label\":\"Main panel\"},"
+        + "{\"action\":\"add_circuit\",\"name\":\"A\",\"panel\":\"Main panel\",\"amps\":15},"
+        + "{\"action\":\"add_device\",\"type\":\"outlet\",\"x\":300,\"y\":392,\"circuit\":\"A\"}");
+    summary = run("{\"action\":\"route_circuit\",\"circuit\":\"A\"}");
+    assertTrue(summary, !summary.contains("[run_through_opening]"));
+    List<double []> points = getPoints(getRuns().get(0));
+    // Straight up in the wall under the window from now on
+    summary = run("{\"action\":\"modify_circuit\",\"name\":\"A\",\"strategy\":\"direct\",\"keepout\":[\"Master Bedroom\"]}");
+    assertTrue(summary, summary.contains("strategy direct"));
+    assertTrue(summary, summary.contains("routed out of"));
+    summary = run("{\"action\":\"modify_circuit\",\"name\":\"A\",\"keepout\":false}");
+    assertTrue(summary, !summary.contains("routed out of"));
+    summary = run("{\"action\":\"modify_circuit\",\"name\":\"A\",\"keepout\":[\"Nowhere\"]}");
+    assertTrue(summary, summary.contains("no room has the id or the name \"Nowhere\""));
+    HomePieceOfFurniture panel = getDevices("panel").get(0);
+    summary = run("{\"action\":\"modify_device\",\"ids\":[\"" + id(panel) + "\"],\"offset\":200}");
+    assertTrue(summary, summary.contains("the circuit \"A\" keeps the runs it had"));
+    assertTrue(summary, summary.contains("[run_through_opening]"));
+    assertTrue(summary, summary.contains("modify_circuit"));
+    assertEquals(summary, 1, getRuns().size());
+    List<double []> kept = getPoints(getRuns().get(0));
+    assertEquals(summary, points.size(), kept.size());
+    for (int i = 0; i < points.size(); i++) {
+      assertEquals(summary, points.get(i) [0], kept.get(i) [0], 0.01);
+      assertEquals(summary, points.get(i) [1], kept.get(i) [1], 0.01);
+    }
+    // Along the walls again, it follows its panel
+    summary = run("{\"action\":\"modify_circuit\",\"name\":\"A\",\"strategy\":false},"
+        + "{\"action\":\"modify_device\",\"ids\":[\"" + id(panel) + "\"],\"offset\":250}");
+    assertTrue(summary, summary.contains("1 run of 1 circuit (A)"));
+    assertTrue(summary, !summary.contains("keeps the runs it had"));
+  }
+
+  /**
+   * A line of a directory changes the circuit that is in its space, keeps its amps, and its label names
+   * the rooms of the floor it tells, an entry for a foyer and a room for a bedroom (#322, 2).
+   */
+  @Test
+  public void testDirectoryChangesTheCircuitsOfItsSpaces() {
+    run("{\"action\":\"add_rectangular_room\",\"name\":\"Bathroom\",\"x\":0,\"y\":0,\"width\":300,\"depth\":300,\"thickness\":10,\"height\":250},"
+        + "{\"action\":\"add_rectangular_room\",\"name\":\"Master Bathroom\",\"x\":310,\"y\":0,\"width\":300,\"depth\":300,\"thickness\":10,\"height\":250},"
+        + "{\"action\":\"add_rectangular_room\",\"name\":\"Hallway Front\",\"x\":620,\"y\":0,\"width\":300,\"depth\":300,\"thickness\":10,\"height\":250},"
+        + "{\"action\":\"add_rectangular_room\",\"name\":\"Entryway\",\"x\":930,\"y\":0,\"width\":300,\"depth\":300,\"thickness\":10,\"height\":250},"
+        + "{\"action\":\"add_level\",\"name\":\"Up\",\"elevation\":262,\"height\":250},"
+        + "{\"action\":\"add_rectangular_room\",\"name\":\"Upstairs Bathroom 1\",\"level\":\"Up\",\"x\":0,\"y\":0,\"width\":300,\"depth\":300,\"thickness\":10,\"height\":250},"
+        + "{\"action\":\"add_rectangular_room\",\"name\":\"Upstairs Hallway\",\"level\":\"Up\",\"x\":310,\"y\":0,\"width\":300,\"depth\":300,\"thickness\":10,\"height\":250},"
+        + "{\"action\":\"add_rectangular_room\",\"name\":\"Upstairs Room 2\",\"level\":\"Up\",\"x\":620,\"y\":0,\"width\":300,\"depth\":300,\"thickness\":10,\"height\":250},"
+        + "{\"action\":\"add_rectangular_room\",\"name\":\"Bedroom Hallway\",\"level\":\"Up\",\"x\":930,\"y\":0,\"width\":300,\"depth\":300,\"thickness\":10,\"height\":250}");
+    assertEquals(8, this.home.getRooms().size());
+    String summary = run("{\"action\":\"select_level\",\"level\":\"" + this.home.getLevels().get(0).getName() + "\"},"
+        + "{\"action\":\"add_panel\",\"x\":8,\"y\":150,\"label\":\"Main panel\",\"amps\":200,\"spaces\":40},"
+        + "{\"action\":\"add_circuit\",\"name\":\"Up bath, hall & foyer\",\"panel\":\"Main panel\",\"breaker\":25,\"amps\":20},"
+        + "{\"action\":\"add_circuit\",\"name\":\"Bedroom 2\",\"panel\":\"Main panel\",\"breaker\":33,\"amps\":20,"
+        + "\"description\":\"Bedroom 2 = Upstairs Room 2\"},"
+        + "{\"action\":\"add_circuit\",\"name\":\"Range\",\"panel\":\"Main panel\",\"breaker\":\"1/3\",\"amps\":40}");
+    assertEquals(summary, 1, getDevices("panel").size());
+    String entries = "\"entries\":[{\"breaker\":25,\"label\":\"up bath & hall & foyer\"},{\"breaker\":33,\"label\":\"bedroom 2\"}]";
+    summary = run("{\"action\":\"import_directory\",\"panel\":\"Main panel\"," + entries + ",\"dry_run\":true}");
+    assertTrue(summary, summary.contains("0 circuits would be added and 2 changed"));
+    assertTrue(summary, summary.contains("changed: 25 \"Up bath, hall & foyer\" 20 A"));
+    assertTrue(summary, summary.contains("\"Upstairs Bathroom 1\""));
+    assertTrue(summary, summary.contains("\"Upstairs Hallway\""));
+    assertTrue(summary, summary.contains("\"Entryway\""));
+    assertTrue(summary, !summary.contains("\"Master Bathroom\""));
+    assertTrue(summary, !summary.contains("\"Bathroom\""));
+    assertTrue(summary, !summary.contains("\"Hallway Front\""));
+    assertTrue(summary, !summary.contains("\"Bedroom Hallway\""));
+    assertTrue(summary, summary.contains("changed: 33 \"Bedroom 2\" 20 A \"bedroom 2\": " + id(this.home.getRooms().get(6)) + " \"Upstairs Room 2\""));
+    assertTrue(this.home.getProperty("assistantCircuits"), !this.home.getProperty("assistantCircuits").contains("bedroom 2"));
+    // Entered, it adds no circuit
+    summary = run("{\"action\":\"import_directory\",\"panel\":\"Main panel\"," + entries + "}");
+    assertTrue(summary, summary.contains("0 circuits added, 2 changed"));
+    String circuits = this.home.getProperty("assistantCircuits");
+    assertEquals(circuits, 3, circuits.split("\"name\"").length - 1);
+    assertTrue(circuits, circuits.contains("up bath & hall & foyer"));
+    assertTrue(circuits, !circuits.contains("\"amps\":15"));
+    // The rooms given in an entry, a word that names several rooms, and one space of a breaker with two poles
+    summary = run("{\"action\":\"import_directory\",\"panel\":\"Main panel\",\"dry_run\":true,\"entries\":["
+        + "{\"breaker\":33,\"label\":\"bedroom 2\",\"rooms\":[\"" + id(this.home.getRooms().get(7)) + "\"]},"
+        + "{\"breaker\":7,\"label\":\"hall\"},{\"breaker\":3,\"label\":\"range\"}]}");
+    assertTrue(summary, summary.contains("1 circuit would be added and 2 changed"));
+    assertTrue(summary, summary.contains("\"Bedroom Hallway\" (given with \"rooms\")"));
+    assertTrue(summary, summary.contains("added: 7 \"7\" 15 A \"hall\""));
+    assertTrue(summary, summary.contains("\"hall\" names 3 rooms"));
+    assertTrue(summary, summary.contains("changed: 1/3 \"Range\" 40 A"));
+    summary = run("{\"action\":\"import_directory\",\"panel\":\"Main panel\",\"dry_run\":true,\"entries\":["
+        + "{\"breaker\":33,\"label\":\"bedroom 2\",\"rooms\":[\"Nowhere\"]}]}");
+    assertTrue(summary, summary.contains("no room has the id or the name \"Nowhere\""));
+  }
+
+  /**
+   * modify_room names the colors it sets, and tells when the ceiling they color is hidden (#322, 3).
+   */
+  @Test
+  public void testModifyRoomNamesItsColors() {
+    Room room = addBedroom();
+    String summary = run("{\"action\":\"modify_room\",\"ids\":[\"" + id(room) + "\"],\"ceiling_color\":\"#FFFFFF\",\"floor_color\":\"#806040\"}");
+    assertTrue(summary, summary.contains("floor color #806040"));
+    assertTrue(summary, summary.contains("ceiling color #FFFFFF"));
+    assertTrue(summary, !summary.contains("the ceiling is hidden"));
+    summary = run("{\"action\":\"modify_room\",\"ids\":[\"" + id(room) + "\"],\"ceiling_visible\":false,\"ceiling_color\":\"#EEEEEE\"}");
+    assertTrue(summary, summary.contains("ceiling color #EEEEEE (the ceiling is hidden, so the color won't show"));
   }
 }
