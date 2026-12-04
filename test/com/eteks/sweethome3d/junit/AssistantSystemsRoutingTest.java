@@ -829,7 +829,8 @@ public class AssistantSystemsRoutingTest {
     HomePieceOfFurniture panel = getDevices("panel").get(0);
     summary = run("{\"action\":\"modify_device\",\"ids\":[\"" + id(panel) + "\"],\"offset\":200}");
     assertTrue(summary, summary.contains("the circuit \"A\" keeps the runs it had"));
-    assertTrue(summary, summary.contains("[run_through_opening]"));
+    assertTrue(summary, summary.contains("its new way [run_through_opening] crosses the opening of "));
+    assertTrue(summary, !summary.contains("null \""));
     assertTrue(summary, summary.contains("modify_circuit"));
     assertEquals(summary, 1, getRuns().size());
     List<double []> kept = getPoints(getRuns().get(0));
@@ -846,6 +847,126 @@ public class AssistantSystemsRoutingTest {
   }
 
   /**
+   * A cable that goes up to a light of the upper level doesn't rise in the opening of a door of that level,
+   * when the circuit is routed and when its panel moves, and the answer names its runs by their id (#328, 1 and 2).
+   */
+  @Test
+  public void testCircuitUpBesideADoorOfTheUpperLevel() {
+    addBedroom();
+    addUpperLevel();
+    // A door of the upper level in the wall the closest to the light: the foot of the cable would be in its opening
+    String summary = run("{\"action\":\"select_level\",\"level\":\"Up\"},"
+        + "{\"action\":\"add_door_or_window\",\"name\":\"Zz door\",\"x\":250,\"y\":-5},"
+        + "{\"action\":\"add_device\",\"type\":\"ceiling_light\",\"x\":250,\"y\":60,\"label\":\"Bath light\"}");
+    HomePieceOfFurniture door = null;
+    for (HomePieceOfFurniture piece : this.home.getFurniture()) {
+      if (piece.isDoorOrWindow() && piece.getLevel() == this.home.getLevels().get(1)) {
+        door = piece;
+      }
+    }
+    assertNotNull(summary, door);
+    assertEquals(summary, 1, getDevices("ceiling_light").size());
+    assertSame(summary, this.home.getLevels().get(1), getDevices("ceiling_light").get(0).getLevel());
+    summary = run("{\"action\":\"select_level\",\"level\":\"" + this.home.getLevels().get(0).getName() + "\"},"
+        + "{\"action\":\"add_panel\",\"wall\":\"" + id(wall(3)) + "\",\"offset\":100,\"label\":\"Main panel\"},"
+        + "{\"action\":\"add_circuit\",\"name\":\"Bonus bath\",\"panel\":\"Main panel\",\"amps\":20},"
+        + "{\"action\":\"modify_device\",\"ids\":[\"" + id(getDevices("ceiling_light").get(0)) + "\"],\"circuit\":\"Bonus bath\"}");
+    assertEquals(summary, 1, getDevices("panel").size());
+    summary = run("{\"action\":\"route_circuit\",\"circuit\":\"Bonus bath\"}");
+    assertTrue(summary, summary.contains("Routed the circuit \"Bonus bath\": 1 cable"));
+    assertTrue(summary, !summary.contains("null \""));
+    assertTrue(summary, !summary.contains("[run_through_opening]"));
+    String routed = summary + " " + getRuns().get(0).getProperty("systemsRun");
+    summary = run("{\"action\":\"check_systems\"}");
+    assertTrue(routed + summary, !summary.contains("[run_through_opening]"));
+    assertTrue(routed + summary, !summary.contains("- warning [run_"));
+    // No part of the cable is in the opening of the door of the upper level, 262 cm above
+    for (double [] point : getPoints(getRuns().get(0))) {
+      assertFalse(routed, point [0] > 205 && point [0] < 295 && Math.abs(point [1] + 5) < 6 && point [2] > 263 && point [2] < 262 + 205);
+    }
+    // Moved, the panel takes the cable along, beside the door still
+    HomePieceOfFurniture panel = getDevices("panel").get(0);
+    summary = run("{\"action\":\"modify_device\",\"ids\":[\"" + id(panel) + "\"],\"offset\":250}");
+    assertTrue(summary, summary.contains("1 run of 1 circuit (Bonus bath)"));
+    assertTrue(summary, !summary.contains("keeps the runs it had"));
+    assertTrue(summary, !summary.contains("[run_through_opening]"));
+    assertTrue(summary, !summary.contains("null \""));
+    routed = summary + " " + getRuns().get(0).getProperty("systemsRun");
+    summary = run("{\"action\":\"check_systems\"}");
+    assertTrue(routed + summary, !summary.contains("[run_through_opening]"));
+    assertTrue(routed + summary, !summary.contains("- warning [run_"));
+    // A light of the wall over that door, on a circuit of its own: its cable goes up beside the door too
+    summary = run("{\"action\":\"select_level\",\"level\":\"Up\"},"
+        + "{\"action\":\"add_circuit\",\"name\":\"Door light\",\"panel\":\"Main panel\",\"amps\":15},"
+        + "{\"action\":\"add_device\",\"type\":\"wall_light\",\"x\":250,\"y\":2,\"height\":225,\"circuit\":\"Door light\"}");
+    assertEquals(summary, 1, getDevices("wall_light").size());
+    assertSame(summary, this.home.getLevels().get(1), getDevices("wall_light").get(0).getLevel());
+    summary = run("{\"action\":\"route_circuit\",\"circuit\":\"Door light\"}");
+    assertTrue(summary, summary.contains("Routed the circuit \"Door light\": 1 cable"));
+    assertTrue(summary, !summary.contains("[run_through_opening]"));
+    routed = summary + " " + getRuns().get(1).getProperty("systemsRun");
+    summary = run("{\"action\":\"check_systems\"}");
+    assertTrue(routed + summary, !summary.contains("- warning [run_"));
+    summary = run("{\"action\":\"modify_device\",\"ids\":[\"" + id(panel) + "\"],\"offset\":150}");
+    assertTrue(summary, summary.contains("2 runs of 2 circuits (Bonus bath, Door light)"));
+    assertTrue(summary, !summary.contains("keeps the runs it had"));
+    summary = run("{\"action\":\"check_systems\"}");
+    assertTrue(summary, !summary.contains("- warning [run_"));
+  }
+
+  /**
+   * A circuit whose only new way crosses a door of the upper level, where the cable it has doesn't, keeps
+   * that cable when its panel moves, and the answer names the circuit, the problem and the door (#328, 1).
+   */
+  @Test
+  public void testCircuitKeepsItsRunsRatherThanADoorOfTheUpperLevel() {
+    addBedroom();
+    addUpperLevel();
+    // A wall of the upper level that is all door, and a light over that door
+    String summary = run("{\"action\":\"select_level\",\"level\":\"Up\"},"
+        + "{\"action\":\"add_wall\",\"x1\":200,\"y1\":200,\"x2\":300,\"y2\":200,\"thickness\":10,\"height\":250},"
+        + "{\"action\":\"add_door_or_window\",\"name\":\"Zz door\",\"x\":250,\"y\":200},"
+        + "{\"action\":\"add_device\",\"type\":\"wall_light\",\"x\":250,\"y\":207,\"height\":225,\"label\":\"Door light\"}");
+    assertEquals(summary, 1, getDevices("wall_light").size());
+    HomePieceOfFurniture light = getDevices("wall_light").get(0);
+    assertSame(summary, this.home.getLevels().get(1), light.getLevel());
+    HomePieceOfFurniture door = null;
+    for (HomePieceOfFurniture piece : this.home.getFurniture()) {
+      if (piece.isDoorOrWindow() && piece.getLevel() == this.home.getLevels().get(1)) {
+        door = piece;
+      }
+    }
+    assertNotNull(summary, door);
+    summary = run("{\"action\":\"select_level\",\"level\":\"" + this.home.getLevels().get(0).getName() + "\"},"
+        + "{\"action\":\"add_panel\",\"wall\":\"" + id(wall(3)) + "\",\"offset\":100,\"label\":\"Main panel\"},"
+        + "{\"action\":\"add_circuit\",\"name\":\"Bonus bath\",\"panel\":\"Main panel\",\"amps\":15},"
+        + "{\"action\":\"modify_device\",\"ids\":[\"" + id(light) + "\"],\"circuit\":\"Bonus bath\"}");
+    HomePieceOfFurniture panel = getDevices("panel").get(0);
+    // The cable it has goes up in the wall of the panel, 100 cm from its start at (-5, 405), and comes down
+    // to the light from over the ceiling of the upper level
+    summary = run("{\"action\":\"add_run\",\"system\":\"electrical.lighting\",\"circuit\":\"Bonus bath\",\"status\":\"assumed\","
+        + "\"from\":\"" + id(panel) + "\",\"to\":\"" + id(light) + "\",\"points\":[[-5,305,150],[-5,305,522],[-5,200,522],[250,200,522],[250,200,487]]}");
+    assertEquals(summary, 1, getRuns().size());
+    List<double []> points = getPoints(getRuns().get(0));
+    summary = run("{\"action\":\"check_systems\"}");
+    assertTrue(summary + getRuns().get(0).getProperty("systemsRun"), !summary.contains("- warning [run_"));
+    summary = run("{\"action\":\"modify_device\",\"ids\":[\"" + id(panel) + "\"],\"offset\":140}");
+    assertTrue(summary, summary.contains("the circuit \"Bonus bath\" keeps the runs it had"));
+    assertTrue(summary, summary.contains("its new way [run_through_opening] crosses the opening of " + id(door) + " \"Zz door\""));
+    assertTrue(summary, !summary.contains("null \""));
+    assertEquals(summary, 1, getRuns().size());
+    List<double []> kept = getPoints(getRuns().get(0));
+    assertEquals(summary, points.size(), kept.size());
+    for (int i = 0; i < points.size(); i++) {
+      assertEquals(summary, points.get(i) [0], kept.get(i) [0], 0.01);
+      assertEquals(summary, points.get(i) [1], kept.get(i) [1], 0.01);
+      assertEquals(summary, points.get(i) [2], kept.get(i) [2], 0.01);
+    }
+    summary = run("{\"action\":\"check_systems\"}");
+    assertTrue(summary, !summary.contains("[run_through_opening]"));
+  }
+
+  /**
    * A line of a directory changes the circuit that is in its space, keeps its amps, and its label names
    * the rooms of the floor it tells, an entry for a foyer and a room for a bedroom (#322, 2).
    */
@@ -853,7 +974,7 @@ public class AssistantSystemsRoutingTest {
   public void testDirectoryChangesTheCircuitsOfItsSpaces() {
     run("{\"action\":\"add_rectangular_room\",\"name\":\"Bathroom\",\"x\":0,\"y\":0,\"width\":300,\"depth\":300,\"thickness\":10,\"height\":250},"
         + "{\"action\":\"add_rectangular_room\",\"name\":\"Master Bathroom\",\"x\":310,\"y\":0,\"width\":300,\"depth\":300,\"thickness\":10,\"height\":250},"
-        + "{\"action\":\"add_rectangular_room\",\"name\":\"Hallway Front\",\"x\":620,\"y\":0,\"width\":300,\"depth\":300,\"thickness\":10,\"height\":250},"
+        + "{\"action\":\"add_rectangular_room\",\"name\":\"Hallway Front (under upstairs hallway)\",\"x\":620,\"y\":0,\"width\":300,\"depth\":300,\"thickness\":10,\"height\":250},"
         + "{\"action\":\"add_rectangular_room\",\"name\":\"Entryway\",\"x\":930,\"y\":0,\"width\":300,\"depth\":300,\"thickness\":10,\"height\":250},"
         + "{\"action\":\"add_level\",\"name\":\"Up\",\"elevation\":262,\"height\":250},"
         + "{\"action\":\"add_rectangular_room\",\"name\":\"Upstairs Bathroom 1\",\"level\":\"Up\",\"x\":0,\"y\":0,\"width\":300,\"depth\":300,\"thickness\":10,\"height\":250},"
@@ -877,8 +998,17 @@ public class AssistantSystemsRoutingTest {
     assertTrue(summary, summary.contains("\"Entryway\""));
     assertTrue(summary, !summary.contains("\"Master Bathroom\""));
     assertTrue(summary, !summary.contains("\"Bathroom\""));
-    assertTrue(summary, !summary.contains("\"Hallway Front\""));
+    // "up" limits the hall to the upper level, whatever the name of a hallway of the ground floor tells (#328, 3)
+    assertTrue(summary, !summary.contains("Hallway Front"));
     assertTrue(summary, !summary.contains("\"Bedroom Hallway\""));
+    assertTrue(summary, !summary.contains("names 2 rooms"));
+    assertTrue(summary, !summary.contains("without circuit"));
+    // The devices without circuit of its rooms are named
+    run("{\"action\":\"add_device\",\"type\":\"ceiling_light\",\"level\":\"Up\",\"x\":460,\"y\":150}");
+    HomePieceOfFurniture hallLight = getDevices("ceiling_light").get(0);
+    assertSame(this.home.getLevels().get(1), hallLight.getLevel());
+    summary = run("{\"action\":\"import_directory\",\"panel\":\"Main panel\"," + entries + ",\"dry_run\":true}");
+    assertTrue(summary, summary.contains("(1 electrical device without circuit: " + id(hallLight) + ")"));
     assertTrue(summary, summary.contains("changed: 33 \"Bedroom 2\" 20 A \"bedroom 2\": " + id(this.home.getRooms().get(6)) + " \"Upstairs Room 2\""));
     assertTrue(this.home.getProperty("assistantCircuits"), !this.home.getProperty("assistantCircuits").contains("bedroom 2"));
     // Entered, it adds no circuit

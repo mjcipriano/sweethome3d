@@ -2864,15 +2864,22 @@ home, which keeps its model and its place.
     is free, it adds a circuit named by the space. A `name` in the line
     chooses the circuit, or adds a second one in the same space.
   - The label is matched to the rooms by their names, with the usual short
-    words (bath, br, kit). `up` and `down` choose the rooms whose name tells
-    the floor ("Upstairs Bathroom"), else the rooms of the upper level or of
-    the other ones. A foyer is an entry, a hall a hallway, and `bedroom 2`
-    may be a room named "Room 2".
+    words (bath, br, kit). A word that tells the floor at the start of a
+    label (`up`, `upstairs`, `down`, ...) holds for every part that follows:
+    in `up bath & hall & foyer`, the bath, the hall and the foyer are all
+    looked for upstairs first. Each part takes the rooms of that floor whose
+    name tells it too ("Upstairs Hallway"), else the other rooms of that
+    floor. A room of another floor isn't taken because its name has the
+    word ("Hallway Front (under upstairs hallway)" on the ground floor).
+    Only a part that finds nothing on that floor is looked for on the other
+    ones, as a foyer that is downstairs. A foyer is an entry, a hall a
+    hallway, and `bedroom 2` may be a room named "Room 2".
   - When a word names several rooms, the answer says so.
     `"rooms":["R18"]` in a line gives its rooms directly.
   - `"assign":true` puts the electrical devices of those rooms that have no
     circuit on it; `"dry_run":true` lists each line as `added` or `changed`
-    and changes nothing.
+    and changes nothing. A line gives the ids of those devices, as
+    `(1 electrical device without circuit: F52)`.
 - The load of a device is the one given with `load`, else 180 VA for each
   receptacle and the usual power of the others. It is an estimate, not a load
   calculation.
@@ -3071,10 +3078,20 @@ one.
   panel with their `keepout`. `"reroute":false` leaves them; `check_systems`
   then reports them as `run_detached`. Runs given by their `points` are as
   built and are never moved.
-  - A circuit whose new cables would show in a room or cross a door or a
-    window, where the ones it has don't, keeps the ones it has. The answer
-    names the circuit and the problem. Give it a `keepout` with
-    `modify_circuit`, then run `route_circuit`.
+  - A cable that goes up to a device of the level above rises beside the
+    doors and the windows of that level, as it does on its own level.
+  - A circuit whose new cables would get more warnings than the ones it has
+    keeps the ones it has. Every warning `check_systems` gives for a run
+    counts, on the level of the run and on the one it goes up to:
+    `run_through_opening`, `run_in_room`, `run_below_ceiling` and
+    `run_detached`. They are counted by the code of `check_systems`.
+    `run_diagonal` is an information, and only settles a tie. The ends that
+    the move itself took away from the device don't count against the
+    cables it has. The answer names the circuit and the problem, as `the
+    circuit "Bonus bath" keeps the runs it had ...: its new way
+    [run_through_opening] crosses the opening of F217 "Door"`. Give it a
+    `keepout` with `modify_circuit`, then run `route_circuit`.
+  - The answer names the new runs by their id, as `check_systems` does.
 - When a wall moves, its devices follow it, and their assumed runs are
   routed again at the next command.
 - `check_home` tests a run against the ceilings of the level below segment
