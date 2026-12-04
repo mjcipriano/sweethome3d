@@ -5025,7 +5025,7 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     for (HomePieceOfFurniture piece : furniture) {
       if (HomeSystems.isRun(piece)) {
         // A cable, a pipe or a duct is a line, not a box
-        PlanSystemsPainter.paintRunOutline(g2D, this.home, piece, selectionOutlinePaint, selectionOutlineStroke, planScale);
+        PlanSystemsPainter.paintRunOutline(g2D, this.home, level, piece, selectionOutlinePaint, selectionOutlineStroke, planScale);
         continue;
       }
       float [][] points = piece.getPoints();

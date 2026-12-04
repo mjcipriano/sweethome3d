@@ -3129,6 +3129,11 @@ one.
   line, and each low voltage system with its own color and dashes (see below).
   A plan preset shows the ones of its trade, and the legend lists the line of
   each system that has runs.
+  Runs routed in the same wall are stored on the same line: the plan and
+  `get_plan_image` draw them side by side, 4 pixels apart as the wires of a
+  wiring diagram, in the order of their systems and in the same order around
+  the corners. Their points don't change; an end stays on its device, and a
+  click picks the line that is drawn.
 - In 3D, `get_3d_image` with `"xray_walls":true` draws an X-ray for one
   picture: the walls three quarters transparent, no floor, ceiling or roof,
   and the runs 3.5 cm thick in the color of their trade (`run_width` changes

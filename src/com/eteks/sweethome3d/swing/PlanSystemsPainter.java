@@ -39,6 +39,7 @@ import javax.swing.Icon;
 import com.eteks.sweethome3d.model.Home;
 import com.eteks.sweethome3d.model.HomePieceOfFurniture;
 import com.eteks.sweethome3d.model.Level;
+import com.eteks.sweethome3d.viewcontroller.HomeRunLanes;
 import com.eteks.sweethome3d.viewcontroller.HomeSystems;
 
 /**
@@ -157,9 +158,13 @@ final class PlanSystemsPainter {
   /**
    * Paints what shows that a run is selected: a halo along its line, where an other piece gets a frame.
    */
-  static void paintRunOutline(Graphics2D g2D, Home home, HomePieceOfFurniture run, java.awt.Paint outlinePaint,
+  static void paintRunOutline(Graphics2D g2D, Home home, Level level, HomePieceOfFurniture run, java.awt.Paint outlinePaint,
                               java.awt.Stroke outlineStroke, float planScale) {
-    float [][] points = HomeSystems.getRunPoints(run);
+    // Along its lane, where the plan draws it among the runs of the same wall
+    float [][] points = HomeRunLanes.getInstance(home, level, planScale).getPath(run);
+    if (points == null) {
+      points = HomeSystems.getRunPoints(run);
+    }
     String system = HomeSystems.getRunSystem(run);
     if (points != null && points.length >= 2 && system != null) {
       java.awt.geom.Path2D path = getRunPath(points);
@@ -281,16 +286,25 @@ final class PlanSystemsPainter {
   static void paintRuns(Graphics2D g2D, Home home, Level level, String preset, float planScale) {
     Graphics2D g = (Graphics2D)g2D.create();
     List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>(home.getFurniture());
+    // The runs of the same wall side by side, each in its lane
+    HomeRunLanes lanes = HomeRunLanes.getInstance(home, level, planScale);
+    // Under the runs of a bundle, a light band that keeps their dashes apart from the hatch of the wall
+    g.setColor(new Color(255, 255, 255, 215));
+    g.setStroke(new BasicStroke((HomeRunLanes.LANE_PIXELS + 0.5f) / planScale, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER));
     for (HomePieceOfFurniture piece : pieces) {
-      if (!piece.isVisible() || !piece.isAtLevel(level) || !HomeSystems.isRunShown(piece, preset)
-          || HomeSystems.isLayerHidden(home, piece, true)) {
+      if (HomeSystems.isRun(piece) && lanes.isShifted(piece)) {
+        g.draw(getRunPath(lanes.getPath(piece)));
+      }
+    }
+    for (HomePieceOfFurniture piece : pieces) {
+      if (!HomeSystems.isRun(piece) || !piece.isVisible() || !piece.isAtLevel(level)) {
         continue;
       }
-      float [][] points = HomeSystems.getRunPoints(piece);
-      String system = HomeSystems.getRunSystem(piece);
+      float [][] points = lanes.getPath(piece);
       if (points == null || points.length < 2) {
         continue;
       }
+      String system = HomeSystems.getRunSystem(piece);
       paintRun(g, home, piece, system, getRunPath(points), 1 / planScale);
     }
     g.dispose();

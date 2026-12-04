@@ -48,6 +48,7 @@ import com.eteks.sweethome3d.model.HomePieceOfFurniture;
 import com.eteks.sweethome3d.model.Level;
 import com.eteks.sweethome3d.model.Selectable;
 import com.eteks.sweethome3d.viewcontroller.HomeItemIds;
+import com.eteks.sweethome3d.viewcontroller.HomeRunLanes;
 import com.eteks.sweethome3d.viewcontroller.HomeSystems;
 import com.eteks.sweethome3d.viewcontroller.PlanController;
 
@@ -137,6 +138,32 @@ public class PlanRunEditor implements PlanComponent.DragPointerTool {
     return 1 / this.plan.getScale();
   }
 
+  private HomeRunLanes getLanes() {
+    return HomeRunLanes.getInstance(this.home, this.home.getSelectedLevel(), this.plan.getScale());
+  }
+
+  /**
+   * Returns where the plan shows the points of a run: in its lane when it shares a wall with other runs.
+   */
+  private float [][] getShownPoints(HomePieceOfFurniture run) {
+    float [][] points = getLanes().getPoints(run);
+    return points != null ? points : HomeSystems.getRunPoints(run);
+  }
+
+  /**
+   * Returns <code>true</code> if the line drawn for a run is the one under a point: among the runs of
+   * a bundle, a click beside the selected one goes to its neighbor.
+   */
+  private boolean isRunAt(HomePieceOfFurniture run, float x, float y, float margin) {
+    HomeRunLanes lanes = getLanes();
+    return lanes.getPoints(run) == null ? HomeSystems.isRunAt(run, x, y, margin) : lanes.getRunAt(x, y, margin) == run;
+  }
+
+  private double [] getClosestSegment(HomePieceOfFurniture run, float x, float y) {
+    double [] segment = getLanes().getClosestSegment(run, x, y);
+    return segment != null ? segment : HomeSystems.getClosestRunSegment(run, x, y);
+  }
+
   /**
    * Returns the index of the point of a run whose handle is at a point of the plan, or -1.
    */
@@ -189,9 +216,8 @@ public class PlanRunEditor implements PlanComponent.DragPointerTool {
       this.selectedPoint = -1;
       return false;
     }
-    float [][] points = HomeSystems.getRunPoints(run);
-    int point = getPointAt(points, x, y);
-    boolean onLine = HomeSystems.isRunAt(run, x, y, LINE_PIXELS * getUnit());
+    int point = getPointAt(getShownPoints(run), x, y);
+    boolean onLine = isRunAt(run, x, y, LINE_PIXELS * getUnit());
     if (point < 0 && !onLine) {
       this.selectedPoint = -1;
       return false;
@@ -211,7 +237,7 @@ public class PlanRunEditor implements PlanComponent.DragPointerTool {
       this.selectedPoint = point;
       this.selectedPointRun = run;
     } else {
-      this.pulledSegment = (int)HomeSystems.getClosestRunSegment(run, x, y) [0];
+      this.pulledSegment = (int)getClosestSegment(run, x, y) [0];
       this.selectedPoint = -1;
     }
     return true;
@@ -229,8 +255,8 @@ public class PlanRunEditor implements PlanComponent.DragPointerTool {
     }
     float [][] points = HomeSystems.getRunPoints(run);
     if (!pressed) {
-      this.hoverPoint = isSelectionMode() ? getPointAt(points, x, y) : -1;
-      return this.hoverPoint >= 0 || isSelectionMode() && HomeSystems.isRunAt(run, x, y, LINE_PIXELS * getUnit());
+      this.hoverPoint = isSelectionMode() ? getPointAt(getShownPoints(run), x, y) : -1;
+      return this.hoverPoint >= 0 || isSelectionMode() && isRunAt(run, x, y, LINE_PIXELS * getUnit());
     } else if (this.draggedPoint < 0 && this.pulledSegment < 0 || this.pressPoint == null) {
       return false;
     }
@@ -439,7 +465,7 @@ public class PlanRunEditor implements PlanComponent.DragPointerTool {
    * Cuts a run in two at the point of its line the closest to a point of the plan.
    */
   public void split(HomePieceOfFurniture run, float x, float y) {
-    double [] segment = HomeSystems.getClosestRunSegment(run, x, y);
+    double [] segment = getClosestSegment(run, x, y);
     HomeSystems.Run description = HomeSystems.getRun(this.home, run);
     if (segment == null || description == null) {
       return;
@@ -488,8 +514,8 @@ public class PlanRunEditor implements PlanComponent.DragPointerTool {
           Point mouse = plan.getMousePosition();
           popupPoint = mouse != null
               ? new float [] {plan.convertXPixelToModel(mouse.x), plan.convertYPixelToModel(mouse.y)} : null;
-          boolean onLine = popupPoint != null && HomeSystems.isRunAt(run, popupPoint [0], popupPoint [1], 2 * HANDLE_PIXELS * getUnit());
-          final int point = popupPoint != null ? getPointAt(HomeSystems.getRunPoints(run), popupPoint [0], popupPoint [1]) : -1;
+          boolean onLine = popupPoint != null && isRunAt(run, popupPoint [0], popupPoint [1], 2 * HANDLE_PIXELS * getUnit());
+          final int point = popupPoint != null ? getPointAt(getShownPoints(run), popupPoint [0], popupPoint [1]) : -1;
           popupItems.add(new JMenuItem(new AbstractAction("Run properties...") {
               public void actionPerformed(ActionEvent ev) {
                 showProperties(run);
@@ -553,17 +579,25 @@ public class PlanRunEditor implements PlanComponent.DragPointerTool {
     if (points == null || points.length < 2) {
       return;
     }
+    // The handles where the plan draws the run, in its lane
+    float [][] shownPoints = HomeRunLanes.getInstance(this.home, level, planScale).getPoints(run);
+    if (shownPoints == null || shownPoints.length != points.length) {
+      shownPoints = points;
+    }
     float unit = 1 / planScale;
     Color color = PlanComponent.getDefaultSelectionColor(this.plan);
     if (this.dragSnap != null && this.moved) {
       // The run as it would be
       List<float []> preview = new ArrayList<float []>();
+      List<float []> stored = new ArrayList<float []>();
       List<Integer> group = this.draggedPoint >= 0 ? getPointsAt(points, this.draggedPoint) : null;
       for (int i = 0; i < points.length; i++) {
         preview.add(group != null && group.contains(Integer.valueOf(i))
-            ? new float [] {(float)this.dragSnap.x, (float)this.dragSnap.y} : points [i]);
+            ? new float [] {(float)this.dragSnap.x, (float)this.dragSnap.y} : shownPoints [i]);
+        stored.add(group != null && group.contains(Integer.valueOf(i)) ? preview.get(preview.size() - 1) : points [i]);
         if (i == this.pulledSegment) {
           preview.add(new float [] {(float)this.dragSnap.x, (float)this.dragSnap.y});
+          stored.add(preview.get(preview.size() - 1));
         }
       }
       Path2D path = new Path2D.Float();
@@ -571,7 +605,8 @@ public class PlanRunEditor implements PlanComponent.DragPointerTool {
       double length = 0;
       for (int i = 1; i < preview.size(); i++) {
         path.lineTo(preview.get(i) [0], preview.get(i) [1]);
-        length += Math.hypot(preview.get(i) [0] - preview.get(i - 1) [0], preview.get(i) [1] - preview.get(i - 1) [1]);
+        // The length of the run itself, not of the line drawn in its lane
+        length += Math.hypot(stored.get(i) [0] - stored.get(i - 1) [0], stored.get(i) [1] - stored.get(i - 1) [1]);
       }
       g2D.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
       g2D.setColor(color);
@@ -586,7 +621,7 @@ public class PlanRunEditor implements PlanComponent.DragPointerTool {
           this.dragSnap.x + 12 * unit, this.dragSnap.y - 10 * unit, color, planScale);
     } else {
       int active = getSelectedPoint() >= 0 ? getSelectedPoint() : this.hoverPoint;
-      PlanSystemsPainter.paintRunHandles(g2D, points, color, active < points.length ? active : -1, planScale);
+      PlanSystemsPainter.paintRunHandles(g2D, shownPoints, color, active < points.length ? active : -1, planScale);
     }
   }
 

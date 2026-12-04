@@ -5010,7 +5010,9 @@ public class PlanController extends FurnitureController implements Controller {
   private boolean isPieceOfFurnitureAt(HomePieceOfFurniture piece, float x, float y, float margin) {
     return HomeSystems.isRun(piece)
         ? HomeSystems.isRunShown(piece, HomeSystems.getPreset(this.home.getProperty(HomeSystems.PRESET_PROPERTY)))
-            && !HomeSystems.isLayerHidden(this.home, piece, true) && HomeSystems.isRunAt(piece, x, y, margin * 2)
+            && !HomeSystems.isLayerHidden(this.home, piece, true)
+            // Where the plan draws it: among the runs of a bundle, the one under the pointer
+            && HomeRunLanes.getInstance(this.home, this.home.getSelectedLevel(), getScale()).getRunAt(x, y, margin * 2) == piece
         : piece.containsPoint(x, y, margin);
   }
 
