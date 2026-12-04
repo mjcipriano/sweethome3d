@@ -129,8 +129,10 @@ The criteria of `where`:
 ```
 
 **Trying a command.** `"dry_run":true` on any command changes nothing. A
-command that takes targets answers with the items it would act on, and
-`delete` with the items it would delete.
+command that takes targets answers with the items it targets, and `delete`
+with the items it would delete. Only `delete`, `auto_layout_systems` and
+`import_directory` check everything in a dry run: for the other commands it
+checks the targets, not the other keys, and the answer says so.
 
 `delete` is careful with what it is given:
 - A key it doesn't read fails the command and nothing is deleted, so a
@@ -161,7 +163,7 @@ are still applied.
 | `add_room_shape` | An L, T or U shaped room with its walls: `shape`, `width`, `depth` (its bounding box), `cut_width`, `cut_depth`. See [Design tools](DESIGN_TOOLS.md#room-shapes) |
 | `add_room` | A room from `points` `[[x,y],...]`, without walls. Options: `floor_color`, `"ceiling_visible":false`, `floor_offset` with `slab_thickness` (see [Slabs](#slabs-and-ground)) |
 | `add_wall` | One wall: `x1`,`y1`,`x2`,`y2`, `thickness`, `height` |
-| `modify_room` | Changes rooms: `name`, `points` (one room at a time), `ceiling_visible`, `floor_visible`, `area_visible`, `floor_offset`, `ceiling` and `flat_ceiling_at` (see [ceilings under a roof](#ceilings-under-a-roof)). The room may also be given by `"room":"<name>"` |
+| `modify_room` | Changes rooms: `name`, `points` (one room at a time), `floor_color`, `ceiling_color`, `ceiling_visible`, `floor_visible`, `area_visible`, `floor_offset`, `ceiling` and `flat_ceiling_at` (see [ceilings under a roof](#ceilings-under-a-roof)). The room may also be given by `"room":"<name>"` |
 | `modify_wall` | Changes walls: `height`, `height_at_end` (a sloped top; 0 levels it), `thickness`, `arc_extent` in degrees (0 straightens it), `top_color`, `x1`, `y1`, `x2`, `y2` (move its ends; also `"start":[x,y]`, `"end":[x,y]`, or `"end":"start"` or `"end"` with `"to":[x,y]` or `"length":N`, the length of the wall with its other end where it is). The wall keeps its id, its finishes, its baseboards and its joins. A wall joined at the end that moves follows it, as when the end is dragged in the plan, and the answer names it; with `"follow":false` it stays, and an end moved away from the wall it was joined to isn't joined to it anymore. The heights at the ends of the wall stay as they were: a sloped top keeps its `height` and `height_at_end` over the new length, so its slope changes. The doors and the windows that stood in the wall and are out of it afterwards are named, `baseboard`, `left_color` / `right_color` / `color`, `left_texture` / `right_texture` / `texture`. When one of its keys can't be applied, nothing is changed; a key it doesn't have is reported with the key or the command to use |
 | `split_wall` | Cuts a wall in parts: `id`, then `at` (a point `[x,y]` or a list of points, each taken at the point of the wall the closest to it) or `at_distance` (cm from its start, a number or a list). Each part keeps the thickness, the colors, the textures, the finishes, the baseboards and the properties of the wall; a sloped top, the bands of finish whose top slopes and the arc of a round wall are shared between the parts. Each new part is a wall of its own, with its id and its object id. The first part keeps the id and the wall joined at the start, the last one the wall joined at the end, and the parts are joined to each other. A door or a window over a cut stops the command, unless `"force":true`. One undo step |
 | `remove_wall_part` | Opens a wall between two points: `id`, `from` and `to` (points), or `from_distance` and `to_distance` (cm from its start). The parts left keep everything of the wall and their joins. A door or a window in the part removed stops the command, unless `"force":true`. `"under":"F28"` in place of the points opens the wall over the width of that door, window or piece, which may be on another level (a foundation wall that runs across a garage door); `margin` widens the opening on both sides. `"height":N` opens the wall up to N cm only and keeps what is above as a header, a piece as `add_header` builds, with the thickness and the color of the wall |
@@ -2750,6 +2752,14 @@ pieces staying visible:
   plan; the 3D view and its pictures leave out the ones hidden in 3D.
 - `list_layers` tells where each layer shows. The choice is saved with the
   home, and undone as any command.
+- `{"action":"set_plan_preset","lock":true,"system":"electrical"}` locks the
+  devices and the runs of one trade or layer: the pointer doesn't move them
+  while furniture is arranged. Without `system`, it locks them all.
+- `layer_preset` keeps what the two views show under a name, with the home:
+  `{"action":"layer_preset","save":"Rough-in"}`, then `"apply":"Rough-in"`
+  and `"delete":"Rough-in"`. Without a key it lists the presets. A preset
+  keeps the layers left out of the plan and of the 3D view and the preset of
+  the plan; it isn't undone by Edit > Undo.
 
 **What is kept about a device.** `circuit`, `status` (`as_built`, `proposed`
 or `assumed`), `source` (a photo, a measure, a report), `load` in VA, `gfci`
@@ -3021,8 +3031,8 @@ one.
 `"wall":"W12"` draws one side of a wall with its devices at their height, the
 runs in it and its studs ([MCP server](MCP_SERVER.md#elevations)).
 
-**Not there yet.** A lock and a color for each layer of the systems, and
-layer presets saved under a name.
+**Not there yet.** A color and a line type chosen for each layer of the
+systems: the plan draws each trade in its own fixed color.
 
 ### Framing estimate
 

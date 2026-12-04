@@ -48,7 +48,10 @@ row per trade (Electrical, Plumbing, HVAC) and one per layer under it
 The runs may show in the plan while the 3D view shows the devices only.
 Unticking the box of a trade does it for all its layers. **Select devices**
 selects the devices and the runs of the chosen rows. These boxes don't
-change the *Visible* box of the pieces.
+change the *Visible* box of the pieces. The **Locked** box of a row keeps its
+devices and its runs from being moved with the pointer. **Save layer
+preset...** keeps under a name what the two views show now, and **Apply
+layer preset...** shows it again; the presets are saved with the home.
 
 Roofs and the ground built by the house modeling commands are tagged `roof`
 and `terrain`: untick these rows to look into the house or to hide the garden.

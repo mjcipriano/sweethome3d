@@ -184,7 +184,7 @@ final class AssistantDeviceCommands {
         + "  {\"action\":\"set_plan_preset\",\"preset\":\"architectural|electrical|plumbing|hvac|everything|none\",\"legend\":true}  "
         + "(what the plan shows of the building systems: no device, the devices of one trade over faded furniture, or all of them; "
         + "\"legend\" draws the legend of the devices shown at the right of the plan; \"lock\":true keeps the devices and "
-        + "the runs from being moved with the pointer; \"xray_walls\":true makes the walls of the 3D view three quarters "
+        + "the runs from being moved with the pointer, the ones of one trade or layer with \"system\":\"electrical\"; \"xray_walls\":true makes the walls of the 3D view three quarters "
         + "transparent, in the application and in the pictures, until \"xray_walls\":false. Switch legs - dashed curves from a switch to "
         + "the lights it controls - and the circuit of each device are drawn with the devices)\n"
         + "  {\"action\":\"add_run\",\"from\":\"F12\",\"to\":\"F40\",\"system\":\"electrical.power\",\"size\":\"12/2 NM\","
@@ -308,10 +308,17 @@ final class AssistantDeviceCommands {
       // Locked, the devices and the runs aren't grabbed while furniture is moved
       final boolean lock = command.getBoolean("lock", true);
       int count = 0;
+      // The ones of a trade or of one of its layers only, with "system"
+      String lockedLayer = HomeSystems.parseLayer(command.getString("system"));
+      if (command.getString("system") != null && lockedLayer == null) {
+        throw new IOException("unknown system \"" + command.getString("system") + "\" (" + HomeSystems.getLayers() + ")");
+      }
       List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
       collect(this.home.getFurniture(), pieces);
       for (final HomePieceOfFurniture piece : pieces) {
-        if ((getType(piece) != null || piece.getProperty(RUN_PROPERTY) != null) && piece.isMovable() == lock) {
+        String layer = HomeSystems.getLayer(piece);
+        if ((getType(piece) != null || piece.getProperty(RUN_PROPERTY) != null) && piece.isMovable() == lock
+            && (lockedLayer == null || layer != null && (layer.equals(lockedLayer) || layer.startsWith(lockedLayer + ".")))) {
           change(piece, new Runnable() {
               public void run() {
                 piece.setMovable(!lock);
@@ -320,7 +327,8 @@ final class AssistantDeviceCommands {
           count++;
         }
       }
-      done.add(count + (count == 1 ? " device or run is " : " devices and runs are ") + (lock ? "locked: the pointer doesn't move them"
+      done.add(count + (count == 1 ? " device or run" : " devices and runs") + (lockedLayer != null ? " of the layer " + lockedLayer : "")
+          + (count == 1 ? " is " : " are ") + (lock ? "locked: the pointer doesn't move them"
           : "free to move again"));
     }
     if (command.has("preset")) {
@@ -3710,9 +3718,7 @@ final class AssistantDeviceCommands {
     // Where a run crosses freely: ducts and cables in an attic, drains under the lowest floor
     boolean atticRun = system.startsWith("hvac") || system.startsWith("electrical");
     boolean drain = system.equals("plumbing.dwv");
-    Level topLevel = upperPlan != null ? upperPlan.level : lowerPlan.level;
-    boolean underRoof = getLevelBeside(topLevel, true) == null;
-    boolean overGround = getLevelBelow(lowerPlan.level) == null;
+    Map<Room, Boolean> outdoorRooms = new java.util.IdentityHashMap<Room, Boolean>();
     List<String> openings = new ArrayList<String>();
     Map<Room, Double> shown = new LinkedHashMap<Room, Double>();
     double diagonal = 0;
@@ -3728,9 +3734,12 @@ final class AssistantDeviceCommands {
       double planRise = plan == upperPlan ? rise : 0;
       double middleX = (start [0] + end [0]) / 2;
       double middleY = (start [1] + end [1]) / 2;
-      boolean free = drain && overGround && plan == lowerPlan && Math.max(start [2], end [2]) < 0
-          || atticRun && underRoof && plan.level == topLevel
-              && Math.min(start [2], end [2]) - planRise >= getCeilingHeightAt(plan.level, middleX, middleY, null) - 1;
+      // Under a floor with no room of the house below it at that place: outdoor rooms, the ground and the levels
+      // beside it don't count. Over the ceilings with no room of the house above: an attic
+      boolean free = drain && plan == lowerPlan && Math.max(start [2], end [2]) < 0
+              && !isIndoorRoomBeside(plan.level, middleX, middleY, false, outdoorRooms)
+          || atticRun && !isIndoorRoomBeside(plan.level, middleX, middleY, true, outdoorRooms)
+              && Math.min(start [2], end [2]) - planRise >= getClearHeight(plan.level, start [0], start [1], end [0], end [1]) - 11;
       if (flat > 40 && flat > 3 * Math.abs(end [2] - start [2]) && !free) {
         // Along a wall, or square to one
         boolean aligned = false;
@@ -3905,6 +3914,30 @@ final class AssistantDeviceCommands {
       }
     }
     return found;
+  }
+
+  /**
+   * Returns <code>true</code> if a room of the house of a level above (or below) a level covers a point:
+   * a patio, a planting bed or an other outdoor room doesn't count.
+   */
+  private boolean isIndoorRoomBeside(Level level, double x, double y, boolean above, Map<Room, Boolean> outdoorRooms) {
+    double elevation = HomeDefects.getElevation(level);
+    for (Room room : this.home.getRooms()) {
+      Level other = room.getLevel();
+      if (other != null && other != level && other.isViewable() && room.getPointCount() >= 3 && !HomeCeilingGaps.isCeilingOnly(room)
+          && (above ? HomeDefects.getElevation(other) > elevation + 1 : HomeDefects.getElevation(other) < elevation - 1)
+          && room.containsPoint((float)x, (float)y, 0)) {
+        Boolean outdoor = outdoorRooms.get(room);
+        if (outdoor == null) {
+          outdoor = Boolean.valueOf(HomeDefects.isOutdoorRoom(this.home, room));
+          outdoorRooms.put(room, outdoor);
+        }
+        if (!outdoor.booleanValue()) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /**

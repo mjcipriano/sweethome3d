@@ -50,6 +50,9 @@ public final class HomeSystems {
   /** The property of a home that keeps the layers of its systems its 3D view doesn't show, separated by spaces. */
   public static final String HIDDEN_IN_3D_PROPERTY = "systemsHiddenIn3D";
 
+  /** The property of a home that keeps its layer presets: what the plan and the 3D view show, under a name. */
+  public static final String LAYER_PRESETS_PROPERTY = "systemsLayerPresets";
+
   private static final List<String> PRESETS = Arrays.asList("architectural", "electrical", "plumbing", "hvac", "everything");
 
   private HomeSystems() {
@@ -275,6 +278,90 @@ public final class HomeSystems {
       text.append(text.length() > 0 ? " " : "").append(hiddenLayer);
     }
     return text.length() > 0 ? text.toString() : null;
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> readLayerPresets(Home home) {
+    Map<String, Object> presets = new java.util.LinkedHashMap<String, Object>();
+    String text = home.getProperty(LAYER_PRESETS_PROPERTY);
+    if (text != null) {
+      try {
+        Object parsed = JSONParser.parse(text);
+        if (parsed instanceof Map) {
+          presets.putAll((Map<String, Object>)parsed);
+        }
+      } catch (RuntimeException ex) {
+        // No preset to read
+      }
+    }
+    return presets;
+  }
+
+  /**
+   * Returns the names of the layer presets of a home.
+   */
+  public static List<String> getLayerPresetNames(Home home) {
+    return new ArrayList<String>(readLayerPresets(home).keySet());
+  }
+
+  /**
+   * Keeps under a name what the plan and the 3D view of a home show of its building systems now:
+   * the layers left out of each one, and the preset of the plan.
+   */
+  public static void saveLayerPreset(Home home, String name) {
+    Map<String, Object> presets = readLayerPresets(home);
+    Map<String, Object> preset = new java.util.LinkedHashMap<String, Object>();
+    for (String property : new String [] {HIDDEN_IN_PLAN_PROPERTY, HIDDEN_IN_3D_PROPERTY, PRESET_PROPERTY}) {
+      if (home.getProperty(property) != null) {
+        preset.put(property, home.getProperty(property));
+      }
+    }
+    presets.put(name.trim(), preset);
+    home.setProperty(LAYER_PRESETS_PROPERTY, JSONParser.toJSON(presets));
+    home.setModified(true);
+  }
+
+  /**
+   * Shows in the plan and in the 3D view of a home what a layer preset kept, and returns
+   * <code>false</code> if it has no preset of that name.
+   */
+  public static boolean applyLayerPreset(Home home, String name) {
+    Object preset = name != null ? readLayerPresets(home).get(name.trim()) : null;
+    if (!(preset instanceof Map)) {
+      return false;
+    }
+    for (String property : new String [] {HIDDEN_IN_PLAN_PROPERTY, HIDDEN_IN_3D_PROPERTY, PRESET_PROPERTY}) {
+      Object value = ((Map<?, ?>)preset).get(property);
+      home.setProperty(property, value != null ? value.toString() : null);
+    }
+    home.setModified(true);
+    return true;
+  }
+
+  /**
+   * Removes a layer preset of a home, and returns <code>false</code> if it has none of that name.
+   */
+  public static boolean deleteLayerPreset(Home home, String name) {
+    Map<String, Object> presets = readLayerPresets(home);
+    if (name == null || presets.remove(name.trim()) == null) {
+      return false;
+    }
+    home.setProperty(LAYER_PRESETS_PROPERTY, presets.isEmpty() ? null : JSONParser.toJSON(presets));
+    home.setModified(true);
+    return true;
+  }
+
+  /**
+   * Returns <code>true</code> if every device and run of a layer is locked: the pointer doesn't move them.
+   */
+  public static boolean isLayerLocked(Home home, String layer) {
+    List<HomePieceOfFurniture> pieces = getLayerPieces(home, layer);
+    for (HomePieceOfFurniture piece : pieces) {
+      if (piece.isMovable()) {
+        return false;
+      }
+    }
+    return !pieces.isEmpty();
   }
 
   /**

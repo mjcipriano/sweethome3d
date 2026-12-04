@@ -368,7 +368,8 @@ public final class FurnitureLayersView {
     private String getState() {
       StringBuilder state = new StringBuilder();
       for (String layer : this.layers) {
-        state.append(layer).append(HomeSystems.getLayerPieces(this.home, layer).size()).append(' ');
+        state.append(layer).append(HomeSystems.getLayerPieces(this.home, layer).size())
+            .append(HomeSystems.isLayerLocked(this.home, layer) ? "L " : " ");
       }
       return state + "/" + this.home.getProperty(HomeSystems.HIDDEN_IN_PLAN_PROPERTY)
           + "/" + this.home.getProperty(HomeSystems.HIDDEN_IN_3D_PROPERTY);
@@ -400,22 +401,22 @@ public final class FurnitureLayersView {
     }
 
     public int getColumnCount() {
-      return 4;
+      return 5;
     }
 
     @Override
     public String getColumnName(int column) {
-      return new String [] {"Plan", "3D", "Building systems", "Items"} [column];
+      return new String [] {"Plan", "3D", "Building systems", "Items", "Locked"} [column];
     }
 
     @Override
     public Class<?> getColumnClass(int column) {
-      return column < 2 ? Boolean.class : String.class;
+      return column < 2 || column == 4 ? Boolean.class : String.class;
     }
 
     @Override
     public boolean isCellEditable(int row, int column) {
-      return column < 2;
+      return column < 2 || column == 4;
     }
 
     public Object getValueAt(int row, int column) {
@@ -435,6 +436,8 @@ public final class FurnitureLayersView {
           return Boolean.valueOf(!HomeSystems.isLayerHidden(this.home, layer, column == 0));
         case 2 :
           return getSystemLayerName(layer);
+        case 4 :
+          return Boolean.valueOf(HomeSystems.isLayerLocked(this.home, layer));
         default :
           return String.valueOf(HomeSystems.getLayerPieces(this.home, layer).size());
       }
@@ -447,6 +450,13 @@ public final class FurnitureLayersView {
         boolean plan = column == 0;
         this.home.setProperty(plan ? HomeSystems.HIDDEN_IN_PLAN_PROPERTY : HomeSystems.HIDDEN_IN_3D_PROPERTY,
             HomeSystems.getHiddenLayers(this.home, layer, plan, Boolean.TRUE.equals(value)));
+        this.home.setModified(true);
+        update();
+      } else if (column == 4) {
+        // Locked, the devices and the runs of the layer aren't moved with the pointer
+        for (HomePieceOfFurniture piece : HomeSystems.getLayerPieces(this.home, this.layers.get(row))) {
+          piece.setMovable(!Boolean.TRUE.equals(value));
+        }
         this.home.setModified(true);
         update();
       }
@@ -606,7 +616,9 @@ public final class FurnitureLayersView {
     systemsTable.getColumnModel().getColumn(1).setMaxWidth(50);
     systemsTable.getColumnModel().getColumn(2).setPreferredWidth(220);
     systemsTable.setPreferredScrollableViewportSize(new java.awt.Dimension(400, 150));
-    systemsTable.setToolTipText("Untick Plan or 3D to leave the devices and the runs of a layer out of that view only");
+    systemsTable.getColumnModel().getColumn(4).setMaxWidth(60);
+    systemsTable.setToolTipText("Untick Plan or 3D to leave the devices and the runs of a layer out of that view only; "
+        + "tick Locked to keep them from being moved with the pointer");
     final JScrollPane systemsScrollPane = new JScrollPane(systemsTable);
     systemsScrollPane.setBorder(BorderFactory.createTitledBorder("Systems"));
     systemsScrollPane.setVisible(systemsModel.getRowCount() > 0);
@@ -633,6 +645,38 @@ public final class FurnitureLayersView {
       });
     buttonsPanel.add(new JLabel(" "));
     buttonsPanel.add(selectSystemsButton);
+    // What the two views show, kept under a name with the home
+    final JButton savePresetButton = new JButton("Save layer preset...");
+    final JButton applyPresetButton = new JButton("Apply layer preset...");
+    savePresetButton.setToolTipText("Keeps under a name the layers of the building systems that the plan and the 3D view show now");
+    applyPresetButton.setToolTipText("Shows the layers of the building systems as a preset kept them");
+    savePresetButton.addActionListener(new ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          String name = javax.swing.JOptionPane.showInputDialog(dialog, "Name of the layer preset:", "Layer preset",
+              javax.swing.JOptionPane.QUESTION_MESSAGE);
+          if (name != null && name.trim().length() > 0) {
+            HomeSystems.saveLayerPreset(home, name);
+          }
+        }
+      });
+    applyPresetButton.addActionListener(new ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          List<String> names = HomeSystems.getLayerPresetNames(home);
+          if (names.isEmpty()) {
+            javax.swing.JOptionPane.showMessageDialog(dialog, "This home has no layer preset yet: Save layer preset... keeps one.",
+                "Layer preset", javax.swing.JOptionPane.INFORMATION_MESSAGE);
+            return;
+          }
+          Object name = javax.swing.JOptionPane.showInputDialog(dialog, "Layer preset to show:", "Layer preset",
+              javax.swing.JOptionPane.QUESTION_MESSAGE, null, names.toArray(), names.get(0));
+          if (name != null) {
+            HomeSystems.applyLayerPreset(home, name.toString());
+            systemsModel.update();
+          }
+        }
+      });
+    buttonsPanel.add(savePresetButton);
+    buttonsPanel.add(applyPresetButton);
     JPanel tablesPanel = new JPanel(new BorderLayout(0, 6));
     tablesPanel.add(new JScrollPane(table), BorderLayout.CENTER);
     tablesPanel.add(systemsScrollPane, BorderLayout.SOUTH);
@@ -652,6 +696,8 @@ public final class FurnitureLayersView {
         public void actionPerformed(ActionEvent ev) {
           model.update();
           systemsModel.update();
+          savePresetButton.setEnabled(systemsModel.getRowCount() > 0);
+          applyPresetButton.setEnabled(systemsModel.getRowCount() > 0);
           if (systemsScrollPane.isVisible() != systemsModel.getRowCount() > 0) {
             systemsScrollPane.setVisible(systemsModel.getRowCount() > 0);
             dialog.pack();

@@ -1768,8 +1768,9 @@ public class AssistantCommandExecutor {
       notes.add("Dry run of " + action + ": it would delete " + deletable.size() + (deletable.size() == 1 ? " item" : " items")
           + (deletable.isEmpty() ? "" : " (" + describeTargets(deletable, 40) + ")") + ". Nothing was deleted");
     } else if (!targets.isEmpty()) {
-      notes.add("Dry run of " + action + ": it would act on " + targets.size() + (targets.size() == 1 ? " item" : " items")
-          + " (" + describeTargets(targets, 40) + "). Nothing was changed");
+      notes.add("Dry run of " + action + ": it targets " + targets.size() + (targets.size() == 1 ? " item" : " items")
+          + " (" + describeTargets(targets, 40) + "). A dry run of this command checks its targets only, not its other keys: "
+          + "the command itself may still refuse them. Nothing was changed");
     } else {
       notes.add("Dry run of " + action + ": this command doesn't list what it would do, and nothing was changed. "
           + "Run it without \"dry_run\": Edit > Undo takes it back");

@@ -73,6 +73,32 @@ class AssistantLayerCommands {
         this.home.setSelectedItems(new ArrayList<Selectable>(furniture));
         notes.add("Selected " + furniture.size() + (furniture.size() == 1 ? " piece" : " pieces"));
       }
+    } else if ("layer_preset".equals(action) || "layer_presets".equals(action)) {
+      // What the plan and the 3D view show of the building systems, kept under a name with the home
+      this.executor.warnUnknownKeys(command, java.util.Arrays.asList("action", "save", "apply", "delete"));
+      if (command.getString("save") != null && command.getString("save").trim().length() > 0) {
+        HomeSystems.saveLayerPreset(this.home, command.getString("save"));
+        notes.add("Saved the layer preset \"" + command.getString("save").trim() + "\": the layers of the building systems the plan "
+            + "and the 3D view show now, and the preset of the plan. {\"action\":\"layer_preset\",\"apply\":\""
+            + command.getString("save").trim() + "\"} shows them again");
+        tally [4]++;
+      } else if (command.getString("apply") != null) {
+        if (HomeSystems.applyLayerPreset(this.home, command.getString("apply"))) {
+          notes.add("Applied the layer preset \"" + command.getString("apply").trim() + "\". " + describeSystemLayers(this.home));
+          tally [4]++;
+        } else {
+          notes.add("Ignored layer_preset: no preset \"" + command.getString("apply") + "\" (presets: "
+              + HomeSystems.getLayerPresetNames(this.home) + ")");
+        }
+      } else if (command.getString("delete") != null) {
+        notes.add(HomeSystems.deleteLayerPreset(this.home, command.getString("delete"))
+            ? "Deleted the layer preset \"" + command.getString("delete").trim() + "\""
+            : "Ignored layer_preset: no preset \"" + command.getString("delete") + "\" (presets: "
+                + HomeSystems.getLayerPresetNames(this.home) + ")");
+      } else {
+        notes.add("Layer presets: " + HomeSystems.getLayerPresetNames(this.home) + " (\"save\":\"<name>\" keeps what the plan "
+            + "and the 3D view show now, \"apply\" shows it again, \"delete\" removes it)");
+      }
     } else if ("list_layers".equals(action) || "list_tags".equals(action)) {
       notes.add(describeLayers(this.home));
     } else {
@@ -257,6 +283,9 @@ class AssistantLayerCommands {
    */
   static String describeLayers(Home home) {
     String systems = describeSystemLayers(home);
+    if (!HomeSystems.getLayerPresetNames(home).isEmpty()) {
+      systems += (systems.length() > 0 ? "; " : "") + "layer presets: " + HomeSystems.getLayerPresetNames(home);
+    }
     StringBuilder text = new StringBuilder((systems.length() > 0 ? systems + "; " : "") + "Layers by tag: ");
     List<String> tags = HomeItemTags.getAllTags(home);
     if (tags.isEmpty()) {
