@@ -1,5 +1,16 @@
 # Changelog
 
+## [7.50.0](https://github.com/mjcipriano/sweethome3d/compare/v7.49.1...v7.50.0) (2026-12-04)
+
+
+### Features
+
+* a figure with a body that walks, runs, jumps and flies for the third person of the game mode, with shadows and a sky, and no coin hunt ([e273b14](https://github.com/mjcipriano/sweethome3d/commit/e273b140dca083d61b2e0563c57c7e72ba9614f1)), closes [#325](https://github.com/mjcipriano/sweethome3d/issues/325)
+* a key of the virtual visit that opens doors, flips switches and cycles the states of what the visitor looks at ([b8603cb](https://github.com/mjcipriano/sweethome3d/commit/b8603cb62c6efefa603cf2522f674442d7737d51))
+* a key of the virtual visit that opens the door, flips the switch, lights the light or changes the state of the piece the visitor looks at ([97d2cb1](https://github.com/mjcipriano/sweethome3d/commit/97d2cb183962995132bcc9f95fe00f182fff69be)), closes [#325](https://github.com/mjcipriano/sweethome3d/issues/325)
+* the game mode of the visit gets x-ray, a map, night with the lights of the home, a flashlight, doors that open by themselves and a coin hunt ([40f4f4c](https://github.com/mjcipriano/sweethome3d/commit/40f4f4c12e6c8567422f123d189717f1f2639268)), closes [#325](https://github.com/mjcipriano/sweethome3d/issues/325)
+* the pages of the visit show the piece that the key changed without loading the home again ([1100f62](https://github.com/mjcipriano/sweethome3d/commit/1100f6287838eb39f8119490b377524e236d04c9)), closes [#325](https://github.com/mjcipriano/sweethome3d/issues/325)
+
 ## [7.49.1](https://github.com/mjcipriano/sweethome3d/compare/v7.49.0...v7.49.1) (2026-12-04)
 
 
