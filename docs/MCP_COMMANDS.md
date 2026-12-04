@@ -3115,13 +3115,52 @@ one.
 - An arrow from the device of a circuit the closest to its panel points to
   the panel: its home run.
 
-**Elevation of a wall.** `get_elevation_image` of the MCP server with
-`"wall":"W12"` draws one side of a wall with its devices at their height, the
-runs in it and its studs - the ones stored by `set_wall_studs`, as-built
-ones darker ([MCP server](MCP_SERVER.md#elevations)).
-
 **Not there yet.** A color chosen for the symbols of the devices of a layer:
 they keep the color of their trade.
+
+### Elevation of a wall
+
+`get_elevation_image` of the MCP server with `"wall":"W12"` draws one side
+of a wall with its devices at their height, the runs in it and its studs -
+the ones stored by `set_wall_studs`, as-built ones solid - over a ruler
+along the floor and one for the heights
+([MCP server](MCP_SERVER.md#elevations)). `list_wall_items` gives the same
+as text, with the ids and the numbers that the other commands take:
+
+```json
+{"action":"list_wall_items","wall":"W3","side":"right"}
+{"action":"add_device","type":"outlet","wall":"W3","side":"right","offset":215,"height":30}
+{"action":"add_device","type":"switch","wall":"W3","side":"right","offset":25,"from":"end","height":122}
+{"action":"modify_device","id":"F7","offset":240,"height":45}
+{"action":"modify_device","id":"F7","wall":"W3","side":"left","offset":100,"from":"end"}
+{"action":"delete","ids":["F7"]}
+{"action":"set_wall_studs","wall":"W3","add":[300],"blocking":[{"from":166.4,"to":203.2,"height":120}]}
+```
+
+| Field of `list_wall_items` | Default | Meaning |
+| --- | --- | --- |
+| `wall` | | The id of a straight wall. Needed |
+| `side` | the side of `room`, or the one with the most devices | `left` or `right`, seen from the start point of the wall to its end point |
+| `room` | | The id of the room the wall is seen from |
+
+- The answer lists the **devices** of the side with their id, type, name,
+  offset, height, size, circuit and status - the ones of the other side are
+  marked -, the **doors and windows** with the offsets of their two sides
+  and their heights, the **studs** with the ones that are as built, the
+  **blocking**, the **runs in the wall** with their points as (offset,
+  height), and the **runs that go through** the wall. It changes nothing.
+- An **offset** is the distance in cm from the start point of the wall along
+  it, whatever the side: it is what `add_device` and `modify_device` take as
+  `offset`. `"from":"end"` in these two commands measures `offset` from the
+  end point of the wall instead - seen from its left side, the end point of
+  a wall is at the left of the drawing. A **height** is above the floor of
+  the wall, to the middle of the item: `height` of a device on a wall.
+- These are the commands of the window **Plan > Building systems >
+  Elevation of the selected wall...**
+  ([Design tools](DESIGN_TOOLS.md#elevation-of-a-wall)): dragging a device
+  there is `modify_device` with `wall`, `side`, `offset` and `height`,
+  placing one `add_device`, its stud tool `set_wall_studs` with `add` and
+  `remove`, its blocking tool `set_wall_studs` with `blocking`.
 
 ### Studs of walls
 
@@ -3183,7 +3222,7 @@ of devices and the framing estimate all read that one layout.
 - **Used by.** `add_device` with `"snap":"studs"` goes beside the closest
   stud of the stored layout; `framing_estimate` counts the studs of a stored
   layout as they are; `get_elevation_image` with `"wall"` and `"studs":true`
-  draws them, as-built ones darker, and lists their positions;
+  draws them, as-built ones solid, and lists their positions;
   `get_3d_image` with `"studs":true` builds the framing from them.
 - `split_wall` and `remove_wall_part` give each part of the wall the studs
   that stand in it.

@@ -390,6 +390,7 @@ public class HomeToolsMenus {
           addSymbol();
         }
       }));
+    menu.add(createWallElevationItem());
     menu.add(item("Outlets along the walls of the selected rooms...", new Runnable() {
         public void run() {
           addOutlets();
@@ -501,6 +502,39 @@ public class HomeToolsMenus {
         }
       }));
     return menu;
+  }
+
+  /**
+   * Returns the item that opens the window where what is on and in the selected wall is edited
+   * in elevation. A home has one such window.
+   */
+  public JMenuItem createWallElevationItem() {
+    return item("Elevation of the selected wall...", new Runnable() {
+        public void run() {
+          String key = WallElevationEditor.class.getName();
+          WallElevationEditor editor = (WallElevationEditor)parent.getClientProperty(key);
+          if (editor == null) {
+            editor = new WallElevationEditor(SwingUtilities.getWindowAncestor(parent), home, preferences,
+                new SystemsPalette.CommandRunner() {
+                  public String run(Map<String, Object> command) {
+                    return runCommands(command);
+                  }
+                });
+            // Undo and Redo with their keys in that window too
+            editor.setUndoActions(new Runnable() {
+                public void run() {
+                  controller.undo();
+                }
+              }, new Runnable() {
+                public void run() {
+                  controller.redo();
+                }
+              });
+            parent.putClientProperty(key, editor);
+          }
+          editor.display();
+        }
+      });
   }
 
   private SystemsPalette palette;

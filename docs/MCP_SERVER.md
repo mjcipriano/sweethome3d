@@ -744,12 +744,19 @@ drilled.
 ```
 
 - The doors and the windows of the wall, and the devices of the building
-  systems that stand on it at their height, with their type and their circuit.
+  systems that stand on it at their size and height, each with a symbol of
+  its kind, its type and its circuit. A ruler along the floor gives the
+  distances from the left end of the drawing, one at the left the heights,
+  and the usual heights of outlets and switches are marked. It is the
+  drawing of the window **Elevation of the selected wall...**
+  ([Design tools](DESIGN_TOOLS.md#elevation-of-a-wall)), and the command
+  `list_wall_items` gives it as text
+  ([Elevation of a wall](MCP_COMMANDS.md#elevation-of-a-wall)).
 - The runs in the wall, as lines in the color of their trade, and a circle
   where a run goes through the wall. The devices of the other side are drawn
   as outlines. `"xray":false` leaves the runs and these outlines out.
 - `"studs":true` draws the studs of the wall: the layout stored by the
-  command `set_wall_studs`, as-built studs darker, with their positions in
+  command `set_wall_studs`, as-built studs solid and assumed ones outlined, with their positions in
   the answer ([Studs of walls](MCP_COMMANDS.md#studs-of-walls)). A wall
   without layout gets the studs of the framing estimate, every
   `stud_spacing` cm (40.64 by default) from its start point, with the ones
