@@ -3664,7 +3664,10 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
         ? PlanSystemsPainter.getEnlargedDevices(shownDevices, selectedItems, planScale)
         : null;
     // The circuit that is highlighted on screen: the other devices and runs are dimmed
-    String highlightedCircuit = paintMode == PaintMode.PAINT ? this.highlightedCircuit : null;
+    // The one of the plan window, or the one a picture of the plan asks for
+    String highlightedCircuit = paintMode != PaintMode.PAINT ? null
+        : this.highlightedCircuit != null ? this.highlightedCircuit
+        : this.home.getProperty(HomeSystems.HIGHLIGHT_PROPERTY);
     List<HomePieceOfFurniture> linkedDevices = shownDevices;
     try {
       if (highlightedCircuit != null) {
@@ -4992,6 +4995,56 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
   private void paintFurnitureName(Graphics2D g2D, List<HomePieceOfFurniture> furniture,
                                   List<? extends Selectable> selectedItems, float planScale,
                                   Color foregroundColor, PaintMode paintMode) {
+    paintFurnitureName(g2D, furniture, selectedItems, planScale, foregroundColor, paintMode, new ArrayList<Rectangle2D>(), new boolean [1]);
+  }
+
+  /** Under this scale, the name of a device that has no free place in the plan isn't written. */
+  private static final float DEVICE_NAME_MIN_SCALE = 0.75f;
+
+  /**
+   * Returns the rectangle around a text written in the plan.
+   */
+  private Rectangle2D getTextRectangle(String text, TextStyle style, float x, float y, float angle) {
+    Rectangle2D rectangle = null;
+    for (float [] point : getTextBounds(text, style, x, y, angle)) {
+      if (rectangle == null) {
+        rectangle = new Rectangle2D.Float(point [0], point [1], 0, 0);
+      } else {
+        rectangle.add(point [0], point [1]);
+      }
+    }
+    return rectangle;
+  }
+
+  /**
+   * Adds to <code>labels</code> the rectangles of the names and of the areas of the rooms that the plan writes.
+   */
+  private void addRoomLabels(List<Rectangle2D> labels) {
+    if (this.sortedLevelRooms == null) {
+      return;
+    }
+    for (Room room : this.sortedLevelRooms) {
+      String name = room.getName() != null ? room.getName().trim() : "";
+      if (name.length() > 0) {
+        TextStyle style = room.getNameStyle() != null ? room.getNameStyle() : this.preferences.getDefaultTextStyle(room.getClass());
+        labels.add(getTextRectangle(name, style, room.getXCenter() + room.getNameXOffset(),
+            room.getYCenter() + room.getNameYOffset(), room.getNameAngle()));
+      }
+      if (room.isAreaVisible() && room.getArea() > 0.01f) {
+        TextStyle style = room.getAreaStyle() != null ? room.getAreaStyle() : this.preferences.getDefaultTextStyle(room.getClass());
+        labels.add(getTextRectangle(this.preferences.getLengthUnit().getAreaFormatWithUnit().format(room.getArea()), style,
+            room.getXCenter() + room.getAreaXOffset(), room.getYCenter() + room.getAreaYOffset(), room.getAreaAngle()));
+      }
+    }
+  }
+
+  /**
+   * @param labels      the rectangles of the names the names of devices keep out of, completed with the ones written here
+   * @param roomsListed <code>roomsListed [0]</code> is <code>true</code> once the names of the rooms are among <code>labels</code>
+   */
+  private void paintFurnitureName(Graphics2D g2D, List<HomePieceOfFurniture> furniture,
+                                  List<? extends Selectable> selectedItems, float planScale,
+                                  Color foregroundColor, PaintMode paintMode, List<Rectangle2D> labels, boolean [] roomsListed) {
     Font previousFont = g2D.getFont();
     g2D.setPaint(foregroundColor);
     // Draw furniture name
@@ -5005,19 +5058,43 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
                selectedPiece
                    ? groupFurniture
                    : emptyList,
-               planScale, foregroundColor, paintMode);
+               planScale, foregroundColor, paintMode, labels, roomsListed);
         }
         if (piece.isNameVisible()
             && (paintMode != PaintMode.CLIPBOARD
                 || selectedPiece)) {
           // In clipboard paint mode, paint piece only if it is selected
           String name = piece.getName().trim();
+          float xName = piece.getX() + piece.getNameXOffset();
+          float yName = piece.getY() + piece.getNameYOffset();
+          if (name.length() > 0 && paintMode != PaintMode.CLIPBOARD && !selectedPiece && piece.getNameAngle() == 0
+              && HomeSystems.isDevice(piece)) {
+            // The name of a device: its short form, at a place where it covers no name of a room nor of
+            // another device. A selected device shows its whole name where its handles are
+            name = PlanSystemsPainter.getShortName(name);
+            TextStyle style = piece.getNameStyle() != null ? piece.getNameStyle() : this.preferences.getDefaultTextStyle(piece.getClass());
+            if (!roomsListed [0]) {
+              roomsListed [0] = true;
+              addRoomLabels(labels);
+            }
+            Rectangle2D bounds = getTextRectangle(name, style, 0, 0, 0);
+            float [] place = PlanSystemsPainter.getFreeLabelPlace(bounds, xName, yName, piece.getX(), piece.getY(),
+                Math.max(piece.getWidth(), piece.getDepth()) / 2 + (float)bounds.getHeight() * 0.35f, labels);
+            if (place == null && planScale < DEVICE_NAME_MIN_SCALE) {
+              // No room for it at this scale: the legend and the lists tell what the device is
+              name = "";
+            } else if (place != null) {
+              xName = place [0];
+              yName = place [1];
+            }
+            if (name.length() > 0) {
+              labels.add(new Rectangle2D.Double(bounds.getX() + xName, bounds.getY() + yName, bounds.getWidth(), bounds.getHeight()));
+            }
+          }
           if (name.length() > 0) {
             // Draw piece name
             paintText(g2D, piece.getClass(), name, piece.getNameStyle(), null,
-                piece.getX() + piece.getNameXOffset(),
-                piece.getY() + piece.getNameYOffset(),
-                piece.getNameAngle(), previousFont);
+                xName, yName, piece.getNameAngle(), previousFont);
           }
         }
       }

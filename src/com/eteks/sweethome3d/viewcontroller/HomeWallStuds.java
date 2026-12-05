@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 import com.eteks.sweethome3d.model.Home;
+import com.eteks.sweethome3d.model.HomePieceOfFurniture;
 import com.eteks.sweethome3d.model.Wall;
 
 /**
@@ -55,6 +56,13 @@ public final class HomeWallStuds {
   private static final double MINIMUM_HEIGHT = 30;
   /** Two studs closer than this are the same one. */
   private static final double SAME_STUD = 0.5;
+  /** A box recessed in a wall wider than this doesn't fit beside a stud as a device box does: it is framed. */
+  public static final double FRAMED_BOX_WIDTH = 30.5;
+  /** A box and a stud that share more than this along the wall are in the same place. */
+  public static final double BOX_OVERLAP = 0.5;
+  /** The width of the box of one device behind its plate, and what each more gang adds to it. */
+  private static final double DEVICE_BOX_WIDTH = 5.7;
+  private static final double GANG_WIDTH = 4.6;
 
   /**
    * The kinds of framing members of a wall.
@@ -439,6 +447,14 @@ public final class HomeWallStuds {
           signature = hash(signature, opening.bottom);
           signature = hash(signature, opening.top);
         }
+        for (HomeQuantities.Opening box : quantity.boxes) {
+          if (isFramedBox(box.piece)) {
+            signature = hash(signature, box.start);
+            signature = hash(signature, box.end);
+            signature = hash(signature, box.bottom);
+            signature = hash(signature, box.top);
+          }
+        }
         Entry entry = this.entries.get(wall);
         if (entry == null) {
           entry = new Entry();
@@ -745,6 +761,29 @@ public final class HomeWallStuds {
                                     Math.min(studTop, opening.top)});
       }
     }
+    // The boxes recessed in the wall that are wider than what fits beside a stud are framed as small
+    // openings, unless a stud that was measured stands behind one: that stud stays, and is told
+    List<Place> places = getPlaces(layout, length);
+    for (HomeQuantities.Opening box : quantity.boxes) {
+      if (!isFramedBox(box.piece) || box.end - box.start < 10) {
+        continue;
+      }
+      double [] framed = {Math.max(0, box.start), Math.min(length, box.end), Math.max(thickness, box.bottom),
+                          Math.min(studTop, box.top), 1};
+      boolean free = framed [1] - framed [0] >= 10 && framed [3] - framed [2] >= 5 && framed [3] < studTop - 1;
+      for (double [] opening : openings) {
+        // Not in a door or a window, nor over or under another box: these are framed already
+        free &= framed [1] <= opening [0] - thickness || framed [0] >= opening [1] + thickness;
+      }
+      for (Place place : places) {
+        if (place.asBuilt && Math.min(place.position + half, framed [1]) - Math.max(place.position - half, framed [0]) > BOX_OVERLAP) {
+          free = false;
+        }
+      }
+      if (free) {
+        openings.add(framed);
+      }
+    }
     Collections.sort(openings, new Comparator<double []>() {
         public int compare(double [] opening1, double [] opening2) {
           return Double.compare(opening1 [0], opening2 [0]);
@@ -754,7 +793,7 @@ public final class HomeWallStuds {
     // The bottom plate, cut at the doors, and the double top plate
     double plateStart = 0;
     for (double [] opening : openings) {
-      if (opening [2] <= thickness) {
+      if (opening [2] <= thickness && opening.length == 4) {
         if (opening [0] - plateStart > 1) {
           members.add(new Member(Kind.BOTTOM_PLATE, plateStart, opening [0], 0, thickness, asBuilt, Source.AUTOMATIC));
         }
@@ -771,7 +810,6 @@ public final class HomeWallStuds {
     double startInset = getInset(wall, wall.getWallAtStart(), length);
     double endInset = getInset(wall, wall.getWallAtEnd(), length);
     // The king studs at the sides of the openings: a stud of the layout at that place is the king stud
-    List<Place> places = getPlaces(layout, length);
     for (int i = places.size() - 1; i >= 0; i--) {
       Place place = places.get(i);
       if (place.source == Source.REGULAR
@@ -848,8 +886,8 @@ public final class HomeWallStuds {
     // A header over each opening, and a sill under each window
     for (double [] opening : openings) {
       if (opening [3] < studTop - 1) {
-        members.add(new Member(Kind.HEADER, opening [0], opening [1], opening [3], opening [3] + Math.min(HEADER_HEIGHT, studTop - opening [3]),
-            asBuilt, Source.AUTOMATIC));
+        members.add(new Member(Kind.HEADER, opening [0], opening [1], opening [3],
+            opening [3] + Math.min(getHeaderHeight(opening), studTop - opening [3]), asBuilt, Source.AUTOMATIC));
       }
       if (opening [2] > thickness + 5) {
         members.add(new Member(Kind.SILL, opening [0], opening [1], opening [2] - thickness, opening [2], asBuilt, Source.AUTOMATIC));
@@ -911,6 +949,155 @@ public final class HomeWallStuds {
   }
 
   /**
+   * Returns the height of the header over an opening: the one of a door or a window, or a flat block over a box.
+   */
+  private static double getHeaderHeight(double [] opening) {
+    return opening.length > 4 ? STUD_THICKNESS : HEADER_HEIGHT;
+  }
+
+  // ---- Boxes of devices ----
+
+  /**
+   * Returns <code>true</code> if a device that stands on a wall has a box recessed in it too wide to fit
+   * beside a stud: an electrical panel, a structured media panel, and any box wider than
+   * {@value #FRAMED_BOX_WIDTH} cm, as a manifold or a return grille. Such a box is framed as a small
+   * opening: the studs behind it are cut, with a stud at each of its sides, a block over it and one under it.
+   * The rough-ins of pipes and the equipment that hangs on the face of a wall aren't boxes.
+   */
+  public static boolean isFramedBox(HomePieceOfFurniture device) {
+    String type = HomeSystems.getTypeName(device);
+    return type != null && HomeWallElevation.getHost(device) != null && isFramedBoxType(type, device.getWidth());
+  }
+
+  /**
+   * Returns <code>true</code> if a device of a type and a width has a box that is framed once it stands on a wall.
+   */
+  public static boolean isFramedBoxType(String type, double width) {
+    if (type == null) {
+      return false;
+    } else if (type.equals("panel") || type.equals("media_panel")) {
+      return true;
+    }
+    return width > FRAMED_BOX_WIDTH
+        && !type.matches("sink|supply_stub|patch_panel|network_switch|router|shower_head|chime|speaker");
+  }
+
+  /**
+   * Returns the width along its wall of the box of a device: its own width for a box that is framed,
+   * the one of a device box with its gangs behind a cover plate, which is wider than it, and 10 cm
+   * at most for the other devices.
+   */
+  public static double getBoxWidth(HomePieceOfFurniture device) {
+    if (isFramedBox(device)) {
+      return device.getWidth();
+    }
+    AssistantSymbols.Type type = AssistantDeviceCommands.getType(device);
+    if (type != null && AssistantDevices.hasPlate(type)) {
+      int gang = 1;
+      try {
+        gang = device.getProperty(AssistantDeviceCommands.GANG_PROPERTY) != null
+            ? Integer.parseInt(device.getProperty(AssistantDeviceCommands.GANG_PROPERTY)) : 1;
+      } catch (NumberFormatException ex) {
+        // One gang
+      }
+      return Math.min(device.getWidth(), DEVICE_BOX_WIDTH + GANG_WIDTH * (Math.max(1, gang) - 1));
+    }
+    return Math.min(device.getWidth(), 10);
+  }
+
+  /**
+   * A device whose box is where a stud stands.
+   */
+  public static final class BoxConflict {
+    private final HomePieceOfFurniture device;
+    private final Member               stud;
+    private final double               overlap;
+    private final boolean              framedBox;
+
+    private BoxConflict(HomePieceOfFurniture device, Member stud, double overlap, boolean framedBox) {
+      this.device = device;
+      this.stud = stud;
+      this.overlap = overlap;
+      this.framedBox = framedBox;
+    }
+
+    public HomePieceOfFurniture getDevice() {
+      return this.device;
+    }
+
+    public Member getStud() {
+      return this.stud;
+    }
+
+    /**
+     * Returns how much of the thickness of the stud the box covers, in cm.
+     */
+    public double getOverlap() {
+      return this.overlap;
+    }
+
+    /**
+     * Returns <code>true</code> if the box is one that is framed, and that a measured stud keeps from it.
+     */
+    public boolean isFramedBox() {
+      return this.framedBox;
+    }
+
+    /**
+     * Returns <code>true</code> if the stud was checked on site: the box or the stud isn't where it is told.
+     */
+    public boolean isCertain() {
+      return this.stud.isAsBuilt();
+    }
+
+    /**
+     * Returns the sentence that tells this conflict, with the id of the device and the place of the stud.
+     */
+    public String describe() {
+      return HomeItemIds.getId(this.device) + " \"" + this.device.getName() + "\" overlaps the "
+          + (this.stud.isAsBuilt() ? "as-built " : "assumed ") + "stud at " + format(this.stud.getPosition())
+          + " cm by " + format(this.overlap) + " cm"
+          + (this.framedBox ? ": a stud that was measured isn't cut for a box, so the box isn't framed there"
+              : this.stud.isAsBuilt() ? ": a box is nailed beside a stud, not in it"
+              : ": the stud is assumed, so the box or the layout of the studs is off");
+    }
+  }
+
+  /**
+   * Returns the devices of a wall whose box shares more than {@value #BOX_OVERLAP} cm with a stud that
+   * isn't cut for it: an ordinary box set on a stud in place of beside it, or a wide box behind which a
+   * stud that was measured stands. A box that just touches the stud it is nailed to isn't one of them.
+   */
+  public static List<BoxConflict> getBoxConflicts(Home home, Wall wall) {
+    return getBoxConflicts(home, wall, new HomeQuantities(home).get(wall));
+  }
+
+  static List<BoxConflict> getBoxConflicts(Home home, Wall wall, HomeQuantities.WallQuantity quantity) {
+    List<BoxConflict> conflicts = new ArrayList<BoxConflict>();
+    if (quantity == null || quantity.boxes.isEmpty() || !isFramed(home, wall)) {
+      return conflicts;
+    }
+    List<Member> members = getMembers(wall, getLayout(wall, DEFAULT_SPACING), quantity);
+    for (HomeQuantities.Opening box : quantity.boxes) {
+      BoxConflict worst = null;
+      for (Member member : members) {
+        if (!member.isFullStud() && member.getKind() != Kind.CRIPPLE) {
+          continue;
+        }
+        double overlap = Math.min(member.getEnd(), box.end) - Math.max(member.getStart(), box.start);
+        if (overlap > BOX_OVERLAP && member.getTop() > box.bottom + 0.5 && member.getBottom() < box.top - 0.5
+            && (worst == null || overlap > worst.overlap)) {
+          worst = new BoxConflict(box.piece, member, overlap, isFramedBox(box.piece));
+        }
+      }
+      if (worst != null) {
+        conflicts.add(worst);
+      }
+    }
+    return conflicts;
+  }
+
+  /**
    * Adds a stud, cut in cripples where a door or a window opens.
    */
   private static void addStud(List<Member> members, Place place, double bottom, double top, List<double []> openings) {
@@ -919,13 +1106,17 @@ public final class HomeWallStuds {
     boolean cut = false;
     for (double [] opening : openings) {
       if (place.position > opening [0] - STUD_THICKNESS && place.position < opening [1] + STUD_THICKNESS) {
+        if (opening.length > 4 && place.asBuilt) {
+          // A stud that was measured beside a box stays whole
+          continue;
+        }
         List<double []> cutSpans = new ArrayList<double []>();
         for (double [] span : spans) {
           if (opening [2] > span [0] + 1) {
             cutSpans.add(new double [] {span [0], Math.min(span [1], opening [2] - (opening [2] > STUD_THICKNESS + 5 ? STUD_THICKNESS : 0))});
           }
-          if (opening [3] + HEADER_HEIGHT < span [1] - 1) {
-            cutSpans.add(new double [] {Math.max(span [0], opening [3] + HEADER_HEIGHT), span [1]});
+          if (opening [3] + getHeaderHeight(opening) < span [1] - 1) {
+            cutSpans.add(new double [] {Math.max(span [0], opening [3] + getHeaderHeight(opening)), span [1]});
           }
         }
         spans = cutSpans;
@@ -1121,10 +1312,12 @@ public final class HomeWallStuds {
     Layout layout = getLayout(wall);
     List<Member> members = getMembers(home, wall, DEFAULT_SPACING);
     int count = getStudCount(members);
+    String boxes = describeBoxes(home, wall);
     if (layout == null) {
       return "studs assumed, 2x4 every " + format(DEFAULT_SPACING) + " cm, the first one " + format(STUD_THICKNESS / 2)
           + " cm from its start: " + count + (count == 1 ? " stud" : " studs") + " at "
-          + formatPositions(getStudPositions(members)) + " cm from its start (nothing is stored: set_wall_studs stores where they are)";
+          + formatPositions(getStudPositions(members)) + " cm from its start (nothing is stored: set_wall_studs stores where they are)"
+          + boxes;
     }
     StringBuilder text = new StringBuilder("studs ");
     text.append(layout.isAsBuilt() ? "as built" : layout.hasMeasuredStuds() ? "partly measured" : "assumed").append(", ")
@@ -1143,6 +1336,36 @@ public final class HomeWallStuds {
     }
     if (layout.getSource() != null) {
       text.append(" (").append(layout.getSource()).append(")");
+    }
+    text.append(boxes);
+    return text.toString();
+  }
+
+  /**
+   * Returns what to tell about the boxes of the devices of a wall: the ones that are framed with the
+   * studs at their sides, and the ones that overlap a stud, or an empty text.
+   */
+  public static String describeBoxes(Home home, Wall wall) {
+    HomeQuantities.WallQuantity quantity = new HomeQuantities(home).get(wall);
+    if (quantity == null || quantity.boxes.isEmpty() || !isFramed(home, wall)) {
+      return "";
+    }
+    StringBuilder text = new StringBuilder();
+    List<BoxConflict> conflicts = getBoxConflicts(home, wall);
+    for (HomeQuantities.Opening box : quantity.boxes) {
+      boolean conflict = false;
+      for (BoxConflict boxConflict : conflicts) {
+        conflict |= boxConflict.getDevice() == box.piece;
+      }
+      if (isFramedBox(box.piece) && !conflict && box.end - box.start >= 10) {
+        text.append(". The box of ").append(HomeItemIds.getId(box.piece)).append(" \"").append(box.piece.getName())
+            .append("\", from ").append(format(box.start)).append(" to ").append(format(box.end))
+            .append(" cm, is framed as an opening: a stud at each of its sides, a block over it and one under it, "
+                + "and the studs behind it cut");
+      }
+    }
+    for (BoxConflict conflict : conflicts) {
+      text.append(". [device_on_stud] ").append(conflict.describe());
     }
     return text.toString();
   }

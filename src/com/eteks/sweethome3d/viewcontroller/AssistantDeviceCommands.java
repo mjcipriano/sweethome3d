@@ -128,18 +128,23 @@ final class AssistantDeviceCommands {
         + "marks an outlet protected from the load side of a GFCI before it. A device given by \"x\" and \"y\" goes to the "
         + "selected level if it has a room there, else to the only level that has one, and the answer names it; out of "
         + "the rooms and the walls of its level it gets a warning unless \"outside\":true. \"snap\":\"studs\" puts a device of "
-        + "a wall beside the closest stud of the layout stored by set_wall_studs, or counted every \"stud_spacing\" cm (40.64 by default) from the start of a wall that has none. Equipment: ceiling_return (or "
+        + "a wall beside the closest stud of the layout stored by set_wall_studs, or counted every \"stud_spacing\" cm (40.64 by default) from the start of a wall that has none; "
+        + "a panel, a media_panel or any box wider than 30 cm goes with its side against a stud, never across a stud that was measured, and is framed as an opening. Equipment: ceiling_return (or "
         + "return_grille with \"mount\":\"ceiling\"), air_handler, furnace, condenser, attic_ladder, junction_box, manifold. "
         + "Types and default heights: "
         + "list_devices. It has the tags of its trade and of its system, as electrical and electrical.power, which hide_layer, "
         + "show_layer and select_layer take. add_symbol is the same command)\n"
         + "  {\"action\":\"modify_device\",\"ids\":[\"F12\"],\"offset\":150,\"height\":110,\"side\":\"right\",\"wall\":\"W4\",\"gang\":2,"
-        + "\"style\":\"rocker\",\"plate\":\"brass\",\"type\":\"gfci_outlet\",\"circuit\":\"B-12\",\"status\":\"proposed\",\"load\":N}  "
+        + "\"style\":\"rocker\",\"plate\":\"brass\",\"type\":\"gfci_outlet\",\"system\":\"lowvoltage.control\",\"circuit\":\"B-12\",\"status\":\"proposed\",\"load\":N}  "
         + "(moves a device along its wall or to another one, or changes its look, its type, its circuit and what is kept about it; "
-        + "\"load\":false gives it back the usual load of its type. "
+        + "\"load\":false gives it back the usual load of its type. \"system\" puts it on another system of its trade, as "
+        + "lowvoltage.control or electrical.lighting: its layer, its tags and the schedules follow. A device of a home made before "
+        + "low voltage had its own systems stays on electrical.low_voltage until \"system\" or its \"type\" given again - the same "
+        + "one too - moves it to the system of its type; migrate_low_voltage moves them all. "
         + "\"x\" and \"y\" move it as add_device places it: on the wall beside the point, or under the ceiling there; the "
         + "command fails if no wall is in reach. The assumed runs that end at a device that moves are routed again with the "
-        + "options they had, unless \"reroute\":false)\n"
+        + "options they had, unless \"reroute\":false; the answer gives the ids of the runs that stay where they are because "
+        + "they were edited by hand or are as built, which reroute routes again)\n"
         + "  {\"action\":\"adopt_device\",\"id\":\"F1390\",\"type\":\"switch\",\"gang\":2,\"plate\":\"brass\",\"circuit\":\"B-12\"}  "
         + "(makes a piece of the catalog or built by hand a device: it keeps its model and its place, gets its type, its tags and "
         + "its circuit, and follows the wall it stands against)\n"
@@ -177,7 +182,8 @@ final class AssistantDeviceCommands {
         + "toilets, tubs and washers found by their name, their size and their place, so that a toilet paper holder isn't a toilet. "
         + "What the room already has is kept. \"dry_run\":true lists what would be placed, each with its reason, and what was left "
         + "out and why, and adds nothing)\n"
-        + "  {\"action\":\"check_systems\",\"rooms\":[\"R10\"]}  (advice about the devices, not a check of a code: a device in a door or "
+        + "  {\"action\":\"check_systems\",\"rooms\":[\"R10\"],\"severity\":\"warning|info\"}  (advice about the devices, not a check of a code; "
+        + "\"severity\":\"warning\" lists the warnings only, the first line still counts everything: a device in a door or "
         + "a window, one hidden behind furniture, a switch far from any door, a room without switch or whose lights no switch "
         + "controls, a wall space farther than 183 cm from an outlet, an outlet without GFCI in a wet room, a bedroom without smoke "
         + "detector, a device on a circuit that isn't defined, a circuit whose known loads - the ones given with \"load\", its lights "
@@ -185,7 +191,11 @@ final class AssistantDeviceCommands {
         + "are an info, circuit_load_nominal, not an overload), and the runs that cross a door or a window (run_through_opening), "
         + "show in a room out of the walls (run_in_room), follow no wall (run_diagonal, not for ducts and cables over the "
         + "ceiling of the top level nor drains under the lowest floor), hang under the ceiling of the level below "
-        + "(run_below_ceiling) or no longer end at their device, which moved (run_detached); a low voltage cable beside a power "
+        + "(run_below_ceiling), go back over themselves (run_doubles_back) or no longer end at their device, which moved "
+        + "(run_detached, a run edited by hand too); a drain with a part that rises toward its outlet, its last point as add_run "
+        + "lays it or its lower end (drain_uphill); a device whose box overlaps a stud that isn't cut for it, with the stud and "
+        + "by how much - a warning for a stud that was measured, an info for an assumed one (device_on_stud; a box beside "
+        + "its stud isn't told); a low voltage cable beside a power "
         + "cable for more than 2 m in the same wall is an info (lowvoltage_beside_power), a data cable longer than 90 m a warning "
         + "(data_run_too_long))\n"
         + "  {\"action\":\"set_plan_preset\",\"preset\":\"architectural|electrical|lowvoltage|plumbing|hvac|everything|none\",\"legend\":true}  "
@@ -224,6 +234,19 @@ final class AssistantDeviceCommands {
         + "The plan draws the runs as lines, the get_3d_image tool with \"xray_walls\":true (or set_plan_preset with "
         + "\"xray_walls\":true for every picture) shows them through the walls, and "
         + "system_schedule with \"type\":\"materials\" sums their lengths)\n"
+        + "  {\"action\":\"route_circuit\",\"circuit\":\"B-12\",\"keepout\":[\"Garage\"],\"strategy\":\"walls|direct\"}  (lays the "
+        + "cables of a circuit: from its panel to the closest of its devices, then from each device to the closest one that isn't "
+        + "fed yet, up in the walls beside the doors and the windows, along the walls over the ceiling, and up in a wall to the "
+        + "devices of the level above. The assumed runs the circuit had are replaced; the runs as built and the ones edited by "
+        + "hand stay. \"keepout\" and \"strategy\" are as in add_run and are kept with the circuit for the next time. The cables "
+        + "are assumed runs, sized from the amps of the circuit. reroute routes one of them again and keeps its id)\n"
+        + "  {\"action\":\"reroute\",\"ids\":[\"F60\"],\"circuit\":\"B-12\",\"strategy\":\"walls|direct\",\"keepout\":[\"Garage\"]}  "
+        + "(routes runs again between the ends they have - their devices where they are now, or their end points - with the rules of "
+        + "add_run as they are now: the runs given by \"ids\", or every run of a \"circuit\", one by one. Each run keeps its id, "
+        + "its name, its tags, its system, its size, its circuit and its status, and the options it was routed with unless "
+        + "\"strategy\", \"keepout\" or \"via\" give others. A run edited by hand or as built is routed too, as it is asked "
+        + "for, and an edited one follows its devices again. The answer gives the length and the count of points before and "
+        + "after, and what check_systems tells about each run)\n"
         + "  {\"action\":\"list_devices\"}  (the types of devices with their system, where each one is fixed and its default height)\n"
         + "  {\"action\":\"add_bath_accessory\",\"type\":\"towel_ring|towel_bar|robe_hook\",\"wall\":\"W3\",\"offset\":120,"
         + "\"side\":\"left|right\",\"height\":122,\"towel\":\"#7FA6C9\",\"color\":\"#RRGGBB\",\"finish\":\"chrome\",\"length\":61}  "
@@ -269,6 +292,8 @@ final class AssistantDeviceCommands {
         addRun(command, tally, notes);
       } else if ("route_circuit".equals(action)) {
         routeCircuit(command, tally, notes);
+      } else if ("reroute".equals(action) || "reroute_runs".equals(action) || "reroute_run".equals(action)) {
+        reroute(command, tally, notes);
       } else {
         return false;
       }
@@ -1110,7 +1135,9 @@ final class AssistantDeviceCommands {
   private static final List<String> MODIFY_DEVICE_KEYS = Arrays.asList("action", "id", "ids", "target", "where", "names", "type",
       "wall", "offset", "from", "side", "height", "elevation", "height_from", "gang", "style", "plate", "circuit", "controls",
       "status", "source", "load", "watts", "gfci", "label", "beside", "distance", "x", "y", "free", "level", "notes", "amps",
-      "spaces", "mount", "reroute", "outside");
+      "spaces", "mount", "reroute", "outside", "system");
+  private static final List<String> CHECK_SYSTEMS_KEYS = Arrays.asList("action", "rooms", "room", "id", "ids", "target", "where",
+      "severity");
 
   /**
    * Returns the level of a device given by a point: the one a command names, the selected one if a
@@ -1299,6 +1326,40 @@ final class AssistantDeviceCommands {
         if (snapped < 0 || snapped > length) {
           snapped = offset >= stud ? stud - beside : stud + beside;
         }
+        if (HomeWallStuds.isFramedBoxType(type.name, type.width)) {
+          // A box too wide for the space between two studs: its side against a stud, never across a stud
+          // that was measured. The assumed studs behind it are cut once it stands there
+          List<HomeWallStuds.Member> members = HomeWallStuds.getMembers(this.home, wall, spacing);
+          double best = Double.NaN;
+          double bestStud = Double.NaN;
+          for (Double position : HomeWallStuds.getStudPositions(members)) {
+            for (double candidate : new double [] {position.doubleValue() - STUD_WIDTH / 2 - type.width / 2,
+                                                   position.doubleValue() + STUD_WIDTH / 2 + type.width / 2}) {
+              boolean clear = candidate - type.width / 2 >= -0.01 && candidate + type.width / 2 <= length + 0.01;
+              for (HomeWallStuds.Member member : members) {
+                if (member.isFullStud() && member.isAsBuilt()
+                    && Math.min(member.getEnd(), candidate + type.width / 2) - Math.max(member.getStart(), candidate - type.width / 2)
+                        > HomeWallStuds.BOX_OVERLAP) {
+                  clear = false;
+                }
+              }
+              if (clear && (Double.isNaN(best) || Math.abs(candidate - offset) < Math.abs(best - offset))) {
+                best = candidate;
+                bestStud = position.doubleValue();
+              }
+            }
+          }
+          if (Double.isNaN(best)) {
+            snapped = Double.NaN;
+            offsetReason += ", where it was asked: its box of " + format(type.width) + " cm fits between no two measured studs of "
+                + getId(wall) + " (list_wall_studs tells the ones it overlaps)";
+          } else {
+            snapped = best;
+            stud = bestStud;
+            offsetReason += ", its box of " + format(type.width) + " cm against the side of a stud and framed as an opening "
+                + "(the assumed studs behind it are cut, a stud at each side, a block over and under it)";
+          }
+        }
         if (snapped >= 0 && snapped <= length) {
           offset = snapped;
           offsetReason += ", beside the stud " + format(Math.max(0, stud)) + " cm from the start of the wall ("
@@ -1452,6 +1513,21 @@ final class AssistantDeviceCommands {
       }
       final AssistantDevices.Options options = getOptions(command, type, piece);
       final boolean look = type != oldType || command.has("plate") || command.has("gang") || command.has("style");
+      // Its system: the one given, the one of its new type, or the one of its type for a device that had the
+      // low voltage layer of the electrical trade and whose type is given again
+      final String oldSystem = AssistantDevices.getSystem(piece, oldType);
+      String givenSystem = null;
+      if (command.has("system")) {
+        givenSystem = command.getString("system") != null ? AssistantDevices.getDeviceSystem(command.getString("system"), type) : null;
+        if (givenSystem == null) {
+          throw new IOException("\"system\" is one of " + join(AssistantDevices.getDeviceSystems(type), ", ") + " for "
+              + describe(piece) + ", a " + type.name + " (the systems of its trade; \"type\" changes what it is)");
+        }
+      }
+      final String newSystem = givenSystem != null ? givenSystem
+          : type != oldType || command.getString("type") != null && AssistantDevices.OLD_LOW_VOLTAGE.equals(oldSystem)
+              ? AssistantDevices.getSystem(type)
+              : oldSystem;
       // Where it goes
       Wall wall = getHostWall(piece.getProperty(HOST_PROPERTY));
       String [] host = piece.getProperty(HOST_PROPERTY) != null ? piece.getProperty(HOST_PROPERTY).split(";") : null;
@@ -1568,20 +1644,26 @@ final class AssistantDeviceCommands {
                   piece.setName(type.label);
                 }
                 piece.setProperty(AssistantScheduleCommands.SYMBOL_TYPE_PROPERTY, type.name);
-                List<String> tags = HomeItemTags.getTags(piece);
-                tags.remove(AssistantDevices.getSystem(oldType));
-                tags.remove(oldType.category);
-                if (tags.remove(AssistantDevices.OLD_LOW_VOLTAGE)) {
-                  tags.remove(AssistantSymbols.ELECTRICAL);
-                }
-                tags.add(0, AssistantDevices.getSystem(type));
-                tags.add(0, type.category);
-                piece.setProperty(HomeItemTags.TAGS_PROPERTY, HomeItemTags.formatTags(tags));
                 if (AssistantDevices.hasPlate(type)) {
                   piece.setProperty(PLATE_PROPERTY, options.plate);
                   piece.setProperty(GANG_PROPERTY, options.gang > 1 ? String.valueOf(options.gang) : null);
                   piece.setProperty(STYLE_PROPERTY, options.style);
                 }
+              }
+              if (type != oldType || !newSystem.equals(oldSystem)) {
+                // The tags of its trade and of its system, which are its layers
+                List<String> tags = HomeItemTags.getTags(piece);
+                tags.remove(oldSystem);
+                tags.remove(AssistantDevices.getSystem(oldType));
+                tags.remove(oldType.category);
+                if (tags.remove(AssistantDevices.OLD_LOW_VOLTAGE) || AssistantDevices.OLD_LOW_VOLTAGE.equals(oldSystem)) {
+                  tags.remove(AssistantSymbols.ELECTRICAL);
+                }
+                tags.remove(newSystem);
+                tags.remove(type.category);
+                tags.add(0, newSystem);
+                tags.add(0, type.category);
+                piece.setProperty(HomeItemTags.TAGS_PROPERTY, HomeItemTags.formatTags(tags));
               }
               // At the same height, or at the new one
               if (type.mount == AssistantSymbols.WALL) {
@@ -1631,8 +1713,13 @@ final class AssistantDeviceCommands {
       }
       tally [4]++;
       done.add(describe(piece) + " (" + describeKind(type, piece) + place
-          + (Double.isNaN(height) ? heightReason [0] : ", " + describeHeight(type, piece) + heightReason [0]) + ")"
+          + (Double.isNaN(height) ? heightReason [0] : ", " + describeHeight(type, piece) + heightReason [0])
+          + (newSystem.equals(oldSystem) ? "" : ", moved from the system " + oldSystem + " to " + newSystem
+              + ": its layer, its tags and the schedules follow") + ")"
           + describeUnknownCircuit(piece));
+      if (!newSystem.equals(oldSystem)) {
+        HomeItemTags.showTagsColumn(this.home);
+      }
       if (Math.abs(piece.getX() - oldPlace [0]) + Math.abs(piece.getY() - oldPlace [1]) + Math.abs(piece.getElevation() - oldPlace [2]) > 0.5
           || piece.getLevel() != oldLevel) {
         // The runs that end at it
@@ -4082,8 +4169,10 @@ final class AssistantDeviceCommands {
           if (distance > 30) {
             problems.add("[run_detached] " + describe(piece) + " " + (i == 0 ? "starts " : "ends ") + format(Math.round(distance))
                 + " cm from " + describe(device) + ", which moved: "
-                + ("assumed".equals(run.get("status")) ? "route it again (route_circuit, or add_run after deleting it)"
-                    : "it is as built - draw it again with add_run and \"points\" if the device really moved"));
+                + (Boolean.TRUE.equals(run.get("fixed")) ? "it was edited by hand and stays where it is - {\"action\":\"reroute\",\"ids\":[\""
+                        + getId(piece) + "\"]} routes it again to the device, modify_run with \"move_point\" moves its end"
+                    : "assumed".equals(run.get("status")) ? "route it again (reroute with its id, route_circuit, or add_run after deleting it)"
+                    : "it is as built - draw it again with add_run and \"points\" if the device really moved, or reroute it"));
           }
         }
       }
@@ -4103,6 +4192,7 @@ final class AssistantDeviceCommands {
         rise = HomeDefects.getElevation(device.getLevel()) - HomeDefects.getElevation(piece.getLevel());
       }
     }
+    problems.addAll(getPathProblems(piece, run, runPoints));
     problems.addAll(getRunProblems(piece, runPoints, plan, upperPlan, rise));
     return problems;
   }
@@ -4841,6 +4931,11 @@ final class AssistantDeviceCommands {
         run.put("command", parameters);
         piece.setProperty(RUN_PROPERTY, AssistantShapeCommands.toJson(run));
       }
+      if (this.builtRuns != null) {
+        // Routed for a run of the home, which takes its way
+        this.builtRuns.add(piece);
+        continue;
+      }
       this.executor.getShapeCommands().add(piece);
       tally [0]++;
       done.add(getId(piece) + " \"" + piece.getName() + "\"");
@@ -4850,6 +4945,9 @@ final class AssistantDeviceCommands {
                checkedRoute != null ? checkedRoute.upperPlan : null, checkedRoute != null ? checkedRoute.rise : 0)) {
         problems.add(problem);
       }
+    }
+    if (this.builtRuns != null) {
+      return;
     }
     HomeItemTags.showTagsColumn(this.home);
     notes.add("Added the " + (done.size() == 1 ? "run " : "runs ") + join(done, " and ") + " (" + system + "), " + way + ": "
@@ -4869,15 +4967,19 @@ final class AssistantDeviceCommands {
     List<Selectable> oldRuns = new ArrayList<Selectable>();
     Map<String, Map<String, Object>> commands = new LinkedHashMap<String, Map<String, Object>>();
     List<String> circuits = new ArrayList<String>();
-    int asBuilt = 0;
+    List<String> editedIds = new ArrayList<String>();
+    List<String> asBuiltIds = new ArrayList<String>();
     int assumed = 0;
     for (HomePieceOfFurniture piece : pieces) {
       Map<?, ?> run = getRun(piece);
       if (run == null || !device.getId().equals(run.get("from")) && !device.getId().equals(run.get("to"))) {
         continue;
       }
-      if (!"assumed".equals(run.get("status")) || Boolean.TRUE.equals(run.get("fixed"))) {
-        asBuilt++;
+      if (Boolean.TRUE.equals(run.get("fixed"))) {
+        editedIds.add(getId(piece));
+        continue;
+      } else if (!"assumed".equals(run.get("status"))) {
+        asBuiltIds.add(getId(piece));
         continue;
       }
       assumed++;
@@ -4922,12 +5024,31 @@ final class AssistantDeviceCommands {
       oldRuns.add(piece);
       commands.put(AssistantShapeCommands.toJson(parameters), parameters);
     }
+    int asBuilt = editedIds.size() + asBuiltIds.size();
+    // The runs that don't follow the device, with their ids
+    List<String> keptIds = new ArrayList<String>(editedIds);
+    keptIds.addAll(asBuiltIds);
+    StringBuilder stay = new StringBuilder();
+    if (!editedIds.isEmpty()) {
+      stay.append(editedIds.size()).append(editedIds.size() == 1 ? " run edited by hand stays where it is: " : " runs edited by hand stay where they are: ")
+          .append(join(editedIds, ", "));
+    }
+    if (!asBuiltIds.isEmpty()) {
+      stay.append(stay.length() > 0 ? "; " : "").append(asBuiltIds.size())
+          .append(asBuiltIds.size() == 1 ? " run as built or proposed stays where it is: " : " runs as built or proposed stay where they are: ")
+          .append(join(asBuiltIds, ", "));
+    }
+    if (stay.length() > 0) {
+      stay.append(" - {\"action\":\"reroute\",\"ids\":[\"").append(join(keptIds, "\",\"")).append("\"]} routes ")
+          .append(asBuilt == 1 ? "it" : "them").append(" again to the device, check_systems tells the ones whose end is away from it "
+              + "(run_detached)").append(editedIds.isEmpty() ? "" : ", and modify_run with \"keep_route\":false lets an edited run follow its devices again");
+    }
     if (assumed + asBuilt == 0) {
       return null;
     } else if (!reroute || assumed == 0) {
       return (assumed + asBuilt) + (assumed + asBuilt == 1 ? " run still ends" : " runs still end") + " where " + describe(device) + " was"
-          + (assumed > 0 ? ": modify_device without \"reroute\":false routes the assumed ones again" : ": they are as built, and "
-              + "aren't routed again; delete them and draw them with add_run and \"points\"");
+          + (assumed > 0 ? ": modify_device without \"reroute\":false routes the assumed ones again" : "")
+          + (stay.length() > 0 ? ". " + stay : "");
     }
     if (!oldRuns.isEmpty()) {
       this.executor.beginTurnUpdate();
@@ -4978,8 +5099,244 @@ final class AssistantDeviceCommands {
                 + (routedCircuits.size() == 1 ? " circuit (" : " circuits (") + join(routedCircuits, ", ") + "), with the keepout and the "
                 + "strategy kept with " + (routedCircuits.size() == 1 ? "it" : "each of them") + " if it has some")
         + (keptCircuits.isEmpty() ? "" : "; " + join(keptCircuits, "; "))
-        + (asBuilt > 0 ? "; " + asBuilt + (asBuilt == 1 ? " run as built stays" : " runs as built stay") + " where " + (asBuilt == 1 ? "it was" : "they were") : "")
-        + " (\"reroute\":false leaves them)" + (remarks.isEmpty() ? "" : ". To look at: " + join(remarks, "; "));
+        + " (\"reroute\":false leaves them)" + (stay.length() > 0 ? ". " + stay : "")
+        + (remarks.isEmpty() ? "" : ". To look at: " + join(remarks, "; "));
+  }
+
+  // ---- reroute ----
+
+  private static final List<String> REROUTE_KEYS = Arrays.asList("action", "id", "ids", "circuit", "strategy", "keepout", "via");
+  /** While it isn't <code>null</code>, the runs that add_run builds are kept here in place of being added to the home. */
+  private List<HomePieceOfFurniture> builtRuns;
+
+  /**
+   * Returns the parameters of the add_run command that routes a run between the ends it has now, with what
+   * it was routed with if it is kept, or <code>null</code> if one of its ends is a device that is gone.
+   */
+  private Map<String, Object> getRouteParameters(Map<?, ?> run) {
+    List<double []> points = getRunPoints(run);
+    HomePieceOfFurniture fromDevice = run.get("from") != null ? findPieceById(String.valueOf(run.get("from"))) : null;
+    HomePieceOfFurniture toDevice = run.get("to") != null ? findPieceById(String.valueOf(run.get("to"))) : null;
+    if (points.size() < 2 || fromDevice == null && run.get("from") != null || toDevice == null && run.get("to") != null) {
+      return null;
+    }
+    Map<String, Object> parameters = new LinkedHashMap<String, Object>();
+    if (run.get("command") instanceof Map) {
+      for (Map.Entry<?, ?> entry : ((Map<?, ?>)run.get("command")).entrySet()) {
+        parameters.put(String.valueOf(entry.getKey()), entry.getValue());
+      }
+      parameters.remove("points");
+    } else {
+      double lowest = Double.MAX_VALUE;
+      for (int i = 1; i < points.size() - 1; i++) {
+        lowest = Math.min(lowest, points.get(i) [2]);
+      }
+      if (points.size() == 2) {
+        lowest = Math.min(points.get(0) [2], points.get(1) [2]);
+      }
+      parameters.put("via", lowest < 0 ? "floor" : "ceiling");
+    }
+    parameters.put("from", fromDevice != null ? (Object)getId(fromDevice) : toList(points.get(0)));
+    parameters.put("to", toDevice != null ? (Object)getId(toDevice) : toList(points.get(points.size() - 1)));
+    for (String key : new String [] {"system", "size", "circuit", "status"}) {
+      if (run.get(key) != null) {
+        parameters.put(key, run.get(key));
+      } else {
+        parameters.remove(key);
+      }
+    }
+    if (run.get("temperature") != null) {
+      // One line, not the pair of a supply
+      parameters.put("temp", run.get("temperature"));
+    }
+    return parameters;
+  }
+
+  /**
+   * Routes runs again between the ends they have, with the rules of add_run as they are now. Each run
+   * keeps its id, its name, its tags, its size, its circuit and its status; a run edited by hand is
+   * routed too, as it is asked for.
+   */
+  private void reroute(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
+    this.executor.warnUnknownKeys(command, REROUTE_KEYS);
+    List<HomePieceOfFurniture> runs = new ArrayList<HomePieceOfFurniture>();
+    List<String> tokens = new ArrayList<String>(command.getStringList("ids"));
+    if (command.getString("id") != null) {
+      tokens.add(0, command.getString("id"));
+    }
+    for (String token : tokens) {
+      HomePieceOfFurniture piece = findPiece(token);
+      if (piece == null) {
+        throw new IOException("no piece has the id \"" + token + "\"");
+      } else if (getRun(piece) == null) {
+        throw new IOException(describe(piece) + " isn't a run: list_runs lists the cables, the pipes and the ducts");
+      } else if (!runs.contains(piece)) {
+        runs.add(piece);
+      }
+    }
+    String circuit = command.getString("circuit") != null ? command.getString("circuit").trim() : null;
+    if (circuit != null) {
+      List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>();
+      collect(this.home.getFurniture(), pieces);
+      int count = runs.size();
+      for (HomePieceOfFurniture piece : pieces) {
+        Map<?, ?> run = getRun(piece);
+        if (run != null && circuit.equalsIgnoreCase(String.valueOf(run.get("circuit"))) && !runs.contains(piece)) {
+          runs.add(piece);
+        }
+      }
+      if (runs.size() == count && tokens.isEmpty()) {
+        throw new IOException("no run is on the circuit \"" + circuit + "\": route_circuit lays its cables");
+      }
+    }
+    if (runs.isEmpty()) {
+      throw new IOException("give the runs to route again: \"ids\":[\"F#\",...], or the \"circuit\" whose runs are");
+    }
+    if (command.has("strategy")) {
+      getStrategy(command);
+    }
+    List<String> done = new ArrayList<String>();
+    List<String> failed = new ArrayList<String>();
+    int warnings = 0;
+    for (HomePieceOfFurniture piece : runs) {
+      Map<?, ?> run = getRun(piece);
+      String label = describe(piece);
+      Map<String, Object> parameters = getRouteParameters(run);
+      if (parameters == null) {
+        failed.add(label + " (an end is a device that is gone: modify_run with \"from\" or \"to\" gives it one, or false detaches it)");
+        continue;
+      }
+      for (String key : new String [] {"strategy", "keepout", "via"}) {
+        if (command.has(key)) {
+          parameters.put(key, command.getParameters().get(key));
+        }
+      }
+      List<HomePieceOfFurniture> built = new ArrayList<HomePieceOfFurniture>();
+      this.builtRuns = built;
+      try {
+        addRun(new AssistantCommand("add_run", parameters), new int [tally.length], new ArrayList<String>());
+      } catch (IOException ex) {
+        failed.add(label + " (" + ex.getMessage() + ")");
+        continue;
+      } finally {
+        this.builtRuns = null;
+      }
+      if (built.size() != 1) {
+        failed.add(label + " (its ends give " + built.size() + " runs)");
+        continue;
+      }
+      boolean edited = Boolean.TRUE.equals(run.get(AssistantRunCommands.FIXED_KEY));
+      double oldLength = getRunLength(piece);
+      int oldCount = getRunPoints(run).size();
+      this.executor.getRunCommands().replace(piece, built.get(0));
+      tally [4]++;
+      Map<?, ?> newRun = getRun(piece);
+      List<String> checks = getRunCheck(piece);
+      for (String check : checks) {
+        warnings += check.startsWith("[run_diagonal]") ? 0 : 1;
+      }
+      done.add(label + " (" + newRun.get("system") + ", " + newRun.get("size")
+          + (newRun.get("circuit") != null ? ", circuit \"" + newRun.get("circuit") + "\"" : "") + ", " + newRun.get("status") + "): "
+          + format(getRunLength(piece) / 100) + " m and " + getRunPoints(newRun).size() + " points (it was " + format(oldLength / 100)
+          + " m and " + oldCount + " points" + (edited ? ", edited by hand: it follows its devices again" : "") + ")"
+          + (checks.isEmpty() ? ", nothing to report" : ". To look at: " + join(checks, "; ")));
+    }
+    StringBuilder text = new StringBuilder();
+    if (!done.isEmpty()) {
+      text.append("Routed again ").append(done.size()).append(done.size() == 1 ? " run" : " runs")
+          .append(" between the ends ").append(done.size() == 1 ? "it has" : "they have").append(", with the rules of add_run as they are now")
+          .append(circuit != null ? ", for the circuit \"" + circuit + "\"" : "").append(". ")
+          .append(done.size() == 1 ? "It keeps its id" : "They keep their ids").append(", name, size, circuit and status:");
+      for (String line : done) {
+        text.append("\n- ").append(line);
+      }
+      text.append("\n").append(warnings == 0 ? "check_systems has no warning about " + (done.size() == 1 ? "it" : "them")
+          : warnings + (warnings == 1 ? " warning" : " warnings") + " of check_systems to look at above");
+    }
+    if (!failed.isEmpty()) {
+      text.append(text.length() > 0 ? "\n" : "").append("Not routed, left as ").append(failed.size() == 1 ? "it was" : "they were")
+          .append(": ").append(join(failed, "; "));
+    }
+    notes.add(text.toString());
+  }
+
+  /**
+   * Returns what makes a smoke detector a 120 V alarm - the circuit of a panel it is on, or a power
+   * cable that ends at it - or <code>null</code> for one that isn't wired on the power, or for another device.
+   */
+  String getPowerFeed(HomePieceOfFurniture device, List<HomePieceOfFurniture> pieces) {
+    AssistantSymbols.Type type = getType(device);
+    if (type == null || !"smoke_detector".equals(type.name)) {
+      return null;
+    }
+    String circuit = device.getProperty(AssistantScheduleCommands.SYMBOL_CIRCUIT_PROPERTY);
+    if (circuit != null && circuit.trim().length() > 0) {
+      return "circuit \"" + circuit.trim() + "\"";
+    }
+    for (HomePieceOfFurniture piece : pieces) {
+      Map<?, ?> run = getRun(piece);
+      if (run != null && (device.getId().equals(run.get("from")) || device.getId().equals(run.get("to")))) {
+        String system = String.valueOf(run.get("system"));
+        if (system.startsWith("electrical") && !AssistantDevices.isLowVoltage(system)) {
+          return "power cable " + getId(piece) + " " + run.get("size");
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Returns what is wrong with the path of a run whatever is around it: a part that goes back over the
+   * one before it ([run_doubles_back]) and, for a drain, a part that rises toward its outlet ([drain_uphill]).
+   * The outlet of a drain is its last point, as add_run lays it falling from its first end to its second
+   * one, unless its first point is the lower one.
+   */
+  private List<String> getPathProblems(HomePieceOfFurniture piece, Map<?, ?> run, List<double []> points) {
+    List<String> problems = new ArrayList<String>();
+    List<String> back = new ArrayList<String>();
+    for (int i = 2; i < points.size(); i++) {
+      double [] a = points.get(i - 2);
+      double [] b = points.get(i - 1);
+      double [] c = points.get(i);
+      double firstLength = Math.sqrt(Math.pow(b [0] - a [0], 2) + Math.pow(b [1] - a [1], 2) + Math.pow(b [2] - a [2], 2));
+      double secondLength = Math.sqrt(Math.pow(c [0] - b [0], 2) + Math.pow(c [1] - b [1], 2) + Math.pow(c [2] - b [2], 2));
+      if (firstLength >= 1 && secondLength >= 1) {
+        double cosine = ((b [0] - a [0]) * (c [0] - b [0]) + (b [1] - a [1]) * (c [1] - b [1]) + (b [2] - a [2]) * (c [2] - b [2]))
+            / (firstLength * secondLength);
+        if (cosine < -0.95) {
+          back.add("from point " + i + " to point " + (i + 1) + " over " + format(Math.round(Math.min(firstLength, secondLength) * 10) / 10.)
+              + " cm of the part from point " + (i - 1) + " to point " + i);
+        }
+      }
+    }
+    if (!back.isEmpty()) {
+      problems.add("[run_doubles_back] " + describe(piece) + " goes back over itself " + join(back, ", and ")
+          + ": modify_run with \"remove_point\" or \"move_point\" straightens it");
+    }
+    Object via = run.get("command") instanceof Map ? ((Map<?, ?>)run.get("command")).get("via") : null;
+    if ("plumbing.dwv".equals(run.get("system")) && points.size() >= 2 && !"vent".equals(via)) {
+      boolean fromOutlet = points.get(0) [2] < points.get(points.size() - 1) [2] - 0.5;
+      List<String> rises = new ArrayList<String>();
+      for (int i = 1; i < points.size(); i++) {
+        // Walked toward the outlet
+        double [] start = fromOutlet ? points.get(i) : points.get(i - 1);
+        double [] end = fromOutlet ? points.get(i - 1) : points.get(i);
+        double rise = end [2] - start [2];
+        double flat = Math.hypot(end [0] - start [0], end [1] - start [1]);
+        // A part more upright than flat is a stack or a vent
+        if (rise > 0.05 && flat >= 5 && flat > rise) {
+          rises.add(format(Math.round(rise * 10) / 10. >= 0.1 ? Math.round(rise * 10) / 10. : Math.round(rise * 100) / 100.)
+              + " cm from point " + (fromOutlet ? i + 1 : i) + " to point " + (fromOutlet ? i : i + 1));
+        }
+      }
+      if (!rises.isEmpty()) {
+        problems.add("[drain_uphill] " + describe(piece) + " rises " + join(rises, ", ") + " toward its outlet, its "
+            + (fromOutlet ? "first point (the lower end)" : "last point (add_run lays a drain falling to its second end)")
+            + ": a drain falls all the way - modify_run with \"move_point\" lowers "
+            + (rises.size() == 1 ? "that point" : "these points"));
+      }
+    }
+    return problems;
   }
 
   /**
@@ -6294,6 +6651,16 @@ final class AssistantDeviceCommands {
   }
 
   private void checkSystems(AssistantCommand command, List<String> notes) throws IOException {
+    this.executor.warnUnknownKeys(command, CHECK_SYSTEMS_KEYS);
+    // The least that is listed: everything is counted
+    String severity = command.getString("severity") != null ? command.getString("severity").trim().toLowerCase(Locale.ENGLISH) : "info";
+    if (severity.matches("warnings?|warn")) {
+      severity = "warning";
+    } else if (severity.matches("infos?|information|all")) {
+      severity = "info";
+    } else {
+      throw new IOException("\"severity\" is warning or info: the least that is listed (everything is counted)");
+    }
     List<Room> rooms = getRooms(command, false);
     boolean allRooms = rooms.isEmpty();
     if (allRooms) {
@@ -6454,6 +6821,25 @@ final class AssistantDeviceCommands {
         }
       }
     }
+    // The boxes of the devices where a stud stands
+    for (HomeQuantities.WallQuantity wallQuantity : quantities.getWallQuantities()) {
+      if (wallQuantity.boxes.isEmpty()) {
+        continue;
+      }
+      for (HomeWallStuds.BoxConflict conflict : HomeWallStuds.getBoxConflicts(this.home, wallQuantity.wall, wallQuantity)) {
+        if (!allRooms && !rooms.contains(getRoom(conflict.getDevice()))) {
+          continue;
+        }
+        String text = "[device_on_stud] " + conflict.describe().replace(" cm by ", " cm of the wall " + getId(wallQuantity.wall) + " by ")
+            + " (modify_device with \"offset\" moves it" + (conflict.isFramedBox() ? "" : ", \"snap\":\"studs\" on add_device puts a box beside a stud")
+            + "; set_wall_studs with \"remove\" and \"add\" moves the stud)";
+        if (conflict.isCertain() || conflict.isFramedBox()) {
+          warnings.add(text);
+        } else {
+          infos.add(text);
+        }
+      }
+    }
     // The circuits over 80 % of their breaker
     for (Map<String, Object> circuit : circuits) {
       double [] parts = getLoadParts(String.valueOf(circuit.get("name")));
@@ -6488,7 +6874,7 @@ final class AssistantDeviceCommands {
       for (String problem : getRunCheck(piece, plans)) {
         if (problem.startsWith("[run_diagonal]")) {
           infos.add(problem + ": add_run and route_circuit follow the walls unless \"strategy\":\"direct\"");
-        } else if (problem.startsWith("[run_detached]")) {
+        } else if (problem.startsWith("[run_detached]") || problem.startsWith("[drain_uphill]") || problem.startsWith("[run_doubles_back]")) {
           warnings.add(problem);
         } else {
           warnings.add(problem + ": delete it and route it again (add_run, route_circuit), or give its \"points\"");
@@ -6503,8 +6889,16 @@ final class AssistantDeviceCommands {
     for (String warning : warnings) {
       text.append("\n- warning ").append(warning);
     }
-    for (String info : infos) {
-      text.append("\n- info ").append(info);
+    if (severity.equals("warning")) {
+      if (!infos.isEmpty()) {
+        text.append("\nThe ").append(infos.size()).append(" info ").append(infos.size() == 1 ? "line isn't" : "lines aren't")
+            .append(" listed (\"severity\":\"warning\"): \"severity\":\"info\", or no \"severity\", lists ")
+            .append(infos.size() == 1 ? "it" : "them").append('.');
+      }
+    } else {
+      for (String info : infos) {
+        text.append("\n- info ").append(info);
+      }
     }
     text.append("\nThis is advice from the usual rules, not a check of an electrical or plumbing code.");
     notes.add(text.toString());

@@ -171,11 +171,45 @@ final class AssistantDevices {
    * electrical trade for a device placed before low voltage had its own systems, which keeps it.
    */
   static String getSystem(com.eteks.sweethome3d.model.HomePieceOfFurniture piece, AssistantSymbols.Type type) {
-    if (AssistantSymbols.LOW_VOLTAGE.equals(type.category)
-        && HomeItemTags.getTags(piece).contains(OLD_LOW_VOLTAGE)) {
+    List<String> tags = HomeItemTags.getTags(piece);
+    if (AssistantSymbols.LOW_VOLTAGE.equals(type.category) && tags.contains(OLD_LOW_VOLTAGE)) {
       return OLD_LOW_VOLTAGE;
     }
+    // The system of its trade that modify_device gave it
+    for (String tag : tags) {
+      if (SYSTEMS.contains(tag) && tag.startsWith(type.category + ".")) {
+        return tag;
+      }
+    }
     return getSystem(type);
+  }
+
+  /**
+   * Returns the system a text names for a device of a type, or <code>null</code> if it isn't a system
+   * of its trade: <code>control</code> is enough for <code>lowvoltage.control</code>.
+   */
+  static String getDeviceSystem(String name, AssistantSymbols.Type type) {
+    String text = name.trim().toLowerCase(Locale.ENGLISH).replace('-', '_').replace(' ', '_');
+    if (text.startsWith("low_voltage.")) {
+      text = "lowvoltage." + text.substring("low_voltage.".length());
+    }
+    if (!text.contains(".")) {
+      text = type.category + "." + text;
+    }
+    return SYSTEMS.contains(text) && text.startsWith(type.category + ".") && !text.equals(OLD_LOW_VOLTAGE) ? text : null;
+  }
+
+  /**
+   * Returns the systems of the trade of a type of device.
+   */
+  static List<String> getDeviceSystems(AssistantSymbols.Type type) {
+    List<String> systems = new java.util.ArrayList<String>();
+    for (String system : SYSTEMS) {
+      if (system.startsWith(type.category + ".") && !system.equals(OLD_LOW_VOLTAGE)) {
+        systems.add(system);
+      }
+    }
+    return systems;
   }
 
   /**

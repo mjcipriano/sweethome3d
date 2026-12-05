@@ -2698,6 +2698,8 @@ a small plate, box or fixture at its real height.
 | `check_systems` | Advice about what was placed |
 | `set_plan_preset` | What the plan shows of the systems, and its legend |
 | `add_run`, `route_circuit` | Cables, pipes and ducts inside the walls, and the cables of a circuit |
+| `reroute` | Routes runs again between their ends, and keeps their ids |
+| `migrate_low_voltage` | Moves the devices and the runs of `electrical.low_voltage` to the low voltage systems |
 | `modify_run` | Changes a run: its size, its system, its status, its circuit, its ends and its points |
 | `split_run`, `join_runs` | Cuts a run in two, and makes one run of two that meet |
 | `list_runs` | The runs, by system, circuit, status, room or level |
@@ -2786,9 +2788,32 @@ electrical one, and each to one of its systems:
 - The homes made before low voltage had its own systems keep their devices
   and their runs in the layer `electrical.low_voltage`: it stays valid for
   `hide_layer`, `list_runs` and the presets, and `add_run` still takes it.
-  New devices and new runs go to the systems above.
+  New devices and new runs go to the systems above. Nothing is moved when a
+  home is opened; three commands move them:
+  - `{"action":"modify_device","ids":["F1496"],"system":"lowvoltage.control"}`
+    puts a device on a system of its trade (`"control"` is enough): its
+    layer, its tags and the schedules follow, and Undo takes it back. A
+    system of another trade is refused with the list of the ones it takes;
+  - `modify_device` with the `type` of the device given again - the same
+    one too, as `"type":"thermostat"` on a thermostat - moves a device of
+    `electrical.low_voltage` to the system of its type, and says so;
+  - `{"action":"migrate_low_voltage"}` moves them all in one step of Undo:
+    each device to the system of its type, each run to the system of its
+    size (Cat5e, Cat6 and Cat6A to `lowvoltage.data`, Cat3 to
+    `lowvoltage.phone`, RG6 and RG11 to `lowvoltage.coax`, fiber to
+    `lowvoltage.fiber`, 18/5 and 18/2 to `lowvoltage.control`, 22/4, 22/2
+    and camera cables to `lowvoltage.security`, 16/2, 14/2 and 16/4 to
+    `lowvoltage.audio`). A run whose size tells no system is left and
+    listed, for `modify_run` with `system`. `"dry_run":true` lists what
+    would move and changes nothing.
 - `smoke_detector`, `thermostat`, `doorbell`, `data` and `tv` still take a
   `circuit`, and count on it as before.
+- A `smoke_detector` on a circuit of a panel, or at the end of a power
+  cable, is a hard-wired 120 V alarm. `system_schedule` with
+  `"type":"low_voltage"` lists it as `120 V, interconnect` with its circuit,
+  it is counted with the devices and the load of that circuit in the panel
+  schedule, and the plan shows it with the `electrical` preset too. Power
+  cables (NM) are never listed as low voltage runs.
 
 **Heating and cooling equipment.**
 
@@ -2967,11 +2992,29 @@ smoke detector, a device on a circuit that isn't defined, a circuit whose
 known loads are over 80 % of its breaker, and the runs that cross a door or a
 window (`run_through_opening`), show in a room out of the walls and under the
 ceiling (`run_in_room`), follow no wall (`run_diagonal`), hang under the
-ceiling of the level below (`run_below_ceiling`), or no longer end at their
-device because it moved (`run_detached`). For low voltage: a cable that runs
+ceiling of the level below (`run_below_ceiling`), go back over the part
+before (`run_doubles_back`), or no longer end at their device because it
+moved (`run_detached`, a run edited by hand too). A drain with a part that
+rises toward its outlet is a warning (`drain_uphill`), with the numbers of
+the points and by how much, as `F2011 rises 0.2 cm from point 5 to point 6`:
+the outlet is its last point, as `add_run` lays a drain falling to its second
+end, or its first point when that one is the lower end; a part more upright
+than flat is a stack or a vent. A device whose box overlaps a stud that isn't
+cut for it is told with the stud and by how much (`device_on_stud`): a
+warning for a stud that was measured, an information for an assumed one. A
+box that stands beside its stud isn't told. For low voltage: a cable that runs
 beside a power cable inside the same wall for more than 2 m is an information
 (`lowvoltage_beside_power`), as it picks up its noise, and a data cable longer
 than 90 m is a warning (`data_run_too_long`).
+
+`"severity":"warning"` lists the warnings only; the first line still counts
+the warnings and the information lines. A key that `check_systems` doesn't
+know is reported, as the other commands do.
+
+```json
+{"action":"check_systems","severity":"warning"}
+{"action":"check_systems","rooms":["R10"]}
+```
 
 `run_diagonal` isn't reported where a run crosses freely: ducts and cables
 over the ceiling of the top level, and drains under the floor of the lowest
@@ -3240,12 +3283,25 @@ short name (`data`, `phone`, `coax`, `fiber`, `security`, `audio`, `control`):
     `after`, at the height of that point unless `height` is given;
     `remove_point` removes a point, or several with a list; `height` puts
     every point at one height; `points` replaces them all. `move_point` and
-    `insert_point` may be lists, applied in their order;
+    `insert_point` may be lists. In one command, every `index`, every
+    `after` and every number of `remove_point` is the number the point has
+    **before the command**, as `describe_item` lists them - whatever the
+    command adds or removes before it, and with the three keys in one
+    command too. The points are numbered again once the command is done,
+    and the answer gives the new number of each point it added;
+  - `"keep_route":false` lets a run whose points were edited follow its
+    devices again: it keeps its points and its status until one of its
+    devices moves, then it is routed again if it is `assumed`.
+    `"keep_route":true` keeps any run where it is;
   - with `ids`, `size`, `system`, `status`, `circuit` and `height` change
     several runs at once.
 - A run whose points were edited becomes `as_built`, unless `status` tells
   otherwise, and the answer says so. Whatever its status, it is no longer
-  routed again when its device moves.
+  routed again when its device moves, until `"keep_route":false` or
+  `reroute`.
+- The answer of `modify_run` tells at once a part that goes back over the
+  one before it (`run_doubles_back`) and, for a drain, a part that rises
+  toward its outlet (`drain_uphill`), as `check_systems` does.
 - Its model, its length, its name, its description and its tags follow.
 - `split_run` cuts a run `at` cm from its start, measured along its way, or
   at one of its points with `"point":3`. The first part keeps the id and the
@@ -3261,6 +3317,10 @@ short name (`data`, `phone`, `coax`, `fiber`, `security`, `audio`, `control`):
   panel with their `keepout`. `"reroute":false` leaves them; `check_systems`
   then reports them as `run_detached`. Runs given by their `points` are as
   built and are never moved.
+  - The answer gives the ids of the runs that end at the device and stay
+    where they are, as `3 runs edited by hand stay where they are: F1948,
+    F1966, F2010`, and the same for the runs as built. `reroute` routes them
+    again to the device.
   - A cable that goes up to a device of the level above rises beside the
     doors and the windows of that level, as it does on its own level.
   - A circuit whose new cables would get more warnings than the ones it has
@@ -3275,6 +3335,17 @@ short name (`data`, `phone`, `coax`, `fiber`, `security`, `audio`, `control`):
     [run_through_opening] crosses the opening of F217 "Door"`. Give it a
     `keepout` with `modify_circuit`, then run `route_circuit`.
   - The answer names the new runs by their id, as `check_systems` does.
+- `reroute` routes runs again between the ends they have - their devices
+  where they are now, or their end points - with the rules of `add_run` as
+  they are now. `{"action":"reroute","ids":["F1948"]}` takes runs by their
+  id, `{"action":"reroute","circuit":"Bonus bath"}` every run of a circuit,
+  one by one. Each run keeps its id, its name, its tags, its system, its
+  size, its circuit and its status, and the options it was routed with
+  unless `strategy`, `keepout` or `via` give others. A run edited by hand or
+  as built is routed too, as it is asked for, and an edited one follows its
+  devices again. The answer gives the length and the count of points before
+  and after, and what `check_systems` tells about each run. It is undone in
+  one step.
 - When a wall moves, its devices follow it, and their assumed runs are
   routed again at the next command.
 - `check_home` tests a run against the ceilings of the level below segment
@@ -3343,6 +3414,19 @@ as text, with the ids and the numbers that the other commands take:
   and their heights, the **studs** with the ones that are as built, the
   **blocking**, the **runs in the wall** with their points as (offset,
   height), and the **runs that go through** the wall. It changes nothing.
+- A cable that goes **straight up** in the wall, from a panel, a switch or
+  an outlet, is a run in the wall though it has no length in the plan:
+  `F1883 "Cable 10/3 NM" electrical.power: (35, 140) > (35, 284.3), straight
+  up in the wall at offset 35`. It is listed with the heights of its own
+  points where it goes on past the top of the wall, and drawn up to that
+  top. A run is in a wall when two points in a row are within its
+  thickness; a part shorter than 1 cm in the elevation, as a cable that
+  goes from a face of the wall to its middle, isn't one.
+- A run **goes through** the wall when it passes from one of its sides to
+  the other without a part along it. A run in the wall that leaves it by a
+  side is listed once, with the runs in the wall.
+- After the studs come the boxes that are framed as openings, and a line
+  `Warning: [device_on_stud]` for each device whose box overlaps a stud.
 - An **offset** is the distance in cm from the start point of the wall along
   it, whatever the side: it is what `add_device` and `modify_device` take as
   `offset`. `"from":"end"` in these two commands measures `offset` from the
@@ -3361,6 +3445,19 @@ as text, with the ids and the numbers that the other commands take:
 Where the studs of a wall are, as they were built or as they are assumed, is
 kept with the wall. The plan, the 3D view, the elevation of a wall, the snap
 of devices and the framing estimate all read that one layout.
+
+**Boxes recessed in a wall.** A device whose box doesn't fit beside a stud -
+a `panel`, a `media_panel`, and any device wider than 30 cm on its wall, as
+a `manifold` or a `return_grille` - is framed as a small opening: the
+assumed studs behind it are cut above and below it, with a stud at each of
+its sides, a block over it and one under it. The rough-ins of pipes (`sink`,
+`supply_stub`) and what hangs on the face of a wall (`patch_panel`,
+`network_switch`, `router`) aren't boxes. A stud that was **measured** is
+never cut or removed: where one stands behind such a box, the box isn't
+framed, and `list_wall_studs`, `list_wall_items`, the text of
+`get_elevation_image` and `check_systems` tell `device_on_stud` with the
+stud and the centimeters they share. `add_device` with `"snap":"studs"` puts
+such a box with its side against a stud, never across a measured one.
 
 ```json
 {"action":"set_wall_studs","ids":["W3"],"spacing":40.64,"offset":38,"from":"end","size":"2x4","status":"as_built","source":"stud finder, 2026-12"}

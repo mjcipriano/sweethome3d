@@ -666,7 +666,9 @@ public class WallElevationCanvas extends JComponent {
     double snappedOffset = Double.NaN;
     if (this.snapToStuds) {
       // Beside the closest stud, as add_device does with "snap":"studs"
-      double beside = HomeWallStuds.STUD_THICKNESS / 2 + Math.min(HomeSystems.getPlanSize(typeName) [0], 12) / 2;
+      // A box too wide for the space between two studs has its side against the stud
+      double beside = HomeWallStuds.STUD_THICKNESS / 2 + (HomeWallStuds.isFramedBoxType(typeName, width)
+          ? width : Math.min(HomeSystems.getPlanSize(typeName) [0], 12)) / 2;
       for (Double stud : getStudPositions()) {
         for (double candidate : new double [] {stud.doubleValue() - beside, stud.doubleValue() + beside}) {
           if (candidate >= 0 && candidate <= length
@@ -902,7 +904,8 @@ public class WallElevationCanvas extends JComponent {
     if (run != null && run.getKind() == Item.Kind.RUN) {
       for (double [] segment : run.getSegments()) {
         for (int i = 0; i < 6; i += 3) {
-          if (Math.hypot(x - x(segment [i]), y - y(segment [i + 1])) <= 6) {
+          // An end cut at the top of the wall isn't a point of the run
+          if (segment [i + 2] >= 0 && Math.hypot(x - x(segment [i]), y - y(segment [i + 1])) <= 6) {
             return (int)segment [i + 2];
           }
         }
@@ -1508,6 +1511,9 @@ public class WallElevationCanvas extends JComponent {
           // The points that can be dragged
           for (double [] segment : item.getSegments()) {
             for (int i = 0; i < 6; i += 3) {
+              if (segment [i + 2] < 0) {
+                continue;
+              }
               Rectangle2D handle = new Rectangle2D.Double(x(segment [i]) - 4, y(segment [i + 1]) - 4, 8, 8);
               g2D.setColor(Color.WHITE);
               g2D.fill(handle);
