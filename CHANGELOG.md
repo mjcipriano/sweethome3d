@@ -1,5 +1,25 @@
 # Changelog
 
+## [7.51.0](https://github.com/mjcipriano/sweethome3d/compare/v7.50.0...v7.51.0) (2026-12-05)
+
+
+### Features
+
+* a window that edits what is on and in a wall in elevation, and list_wall_items ([7418753](https://github.com/mjcipriano/sweethome3d/commit/7418753a59926da3f569b57c05470982e65cc93d))
+* an elevation of a wall to place and move its devices, its studs and its blocking ([1a9be56](https://github.com/mjcipriano/sweethome3d/commit/1a9be5657b88cc047d0f0eb4a0ee97ca25883037))
+* circuits, panels and devices edited by hand, and a circuit highlighted in the plan ([5d2ec39](https://github.com/mjcipriano/sweethome3d/commit/5d2ec39566aaba0d1a7561ede23d15af7ff9e9a9))
+* runs drawn and edited by hand and by commands, and low voltage as systems of its own ([0bd596f](https://github.com/mjcipriano/sweethome3d/commit/0bd596f986afda71975d10ebb2e3097feab4b8d5))
+* runs drawn and edited by hand, low voltage as systems of its own, and circuits, panels and devices edited in windows ([ed2fe2c](https://github.com/mjcipriano/sweethome3d/commit/ed2fe2c7b497c5933129ba787156fc09e8a450a2))
+* the studs of walls kept as built, drawn in the plan and behind X-ray walls in the 3D view, with a form and a stud tool ([2466379](https://github.com/mjcipriano/sweethome3d/commit/246637921b97d919af817de87c81b3fba0319656))
+* the studs of walls stored as built, shown in the plan and in the 3D view, with a form and a stud tool ([92fc784](https://github.com/mjcipriano/sweethome3d/commit/92fc78489588f034886900c2fedfab859c58cbc5))
+
+
+### Bug Fixes
+
+* a cable that goes up beside the doors of the upper level, runs named by their id when a device moves, and a directory label whose floor holds for all its parts ([5b646b0](https://github.com/mjcipriano/sweethome3d/commit/5b646b05d67992c97282e8bb967b7ef78b1e9b6b))
+* a cable that goes up beside the doors of the upper level, runs named by their id when a device moves, and a directory label whose floor holds for all its parts ([193598e](https://github.com/mjcipriano/sweethome3d/commit/193598e3f8c5aab50156356cf3d27bb7dafcbad9)), closes [#328](https://github.com/mjcipriano/sweethome3d/issues/328)
+* runs that share a wall drawn side by side in the plan, each picked by the line that is drawn ([9834bc9](https://github.com/mjcipriano/sweethome3d/commit/9834bc9976955146a1d1730f21f1dff87e00fdd0))
+
 ## [7.50.0](https://github.com/mjcipriano/sweethome3d/compare/v7.49.1...v7.50.0) (2026-12-04)
 
 
