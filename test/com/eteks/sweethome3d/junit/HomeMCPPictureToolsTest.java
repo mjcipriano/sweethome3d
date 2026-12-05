@@ -866,9 +866,11 @@ public class HomeMCPPictureToolsTest {
     assertEquals(900, image.getWidth());
     assertEquals(500, image.getHeight());
     // The cable is drawn in the color of the electrical trade, between the outlet and the switch
-    double scale = Math.max(600 * 1.25 / 900, 250 * 1.5 / 500);
-    int x = (int)Math.round((900 - 600 / scale) / 2 + 300 / scale);
-    int y = (int)Math.round(250 + 250 / scale / 2 - 230 / scale);
+    com.eteks.sweethome3d.viewcontroller.HomeWallElevation layout = new com.eteks.sweethome3d.viewcontroller.HomeWallElevation(
+        this.home, this.home.getWalls().iterator().next(), false);
+    layout.layout(900, 500);
+    int x = Math.round(layout.getXAt(300));
+    int y = Math.round(layout.getYAt(230));
     int rgb = image.getRGB(x, y);
     assertTrue(Integer.toHexString(rgb), (rgb >> 16 & 0xFF) > 140 && (rgb >> 8 & 0xFF) < 90 && (rgb & 0xFF) < 90);
     // Seen from the other side, the plan is mirrored and the devices are outlines

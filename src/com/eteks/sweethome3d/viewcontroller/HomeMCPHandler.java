@@ -1888,7 +1888,9 @@ public class HomeMCPHandler {
         + "of the building and the heights of its levels and of its top in meters. The export_elevation command "
         + "writes a schematic line drawing in SVG instead. With \"wall\" instead of \"side\", it draws one side of that wall "
         + "seen from the room: its openings, its outlets, switches and other devices at their height, the cables, pipes and "
-        + "ducts in it, and its studs with \"studs\":true - where the wall can be drilled.",
+        + "ducts in it, and its studs with \"studs\":true, over a ruler along the floor and one for the heights - where the "
+        + "wall can be drilled. The command list_wall_items gives the same as text, with the offsets that add_device and "
+        + "modify_device take.",
         schema(elevationProperties), true));
     Map<String, Object> stepsProperties = new LinkedHashMap<String, Object>();
     stepsProperties.put("steps", property("number", "How many changes (default 1, at most 50); get_history lists them"));
