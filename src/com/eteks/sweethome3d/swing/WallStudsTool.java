@@ -221,12 +221,23 @@ public class WallStudsTool implements PlanComponent.DragPointerTool {
   }
 
   public void pointerMoved(float x, float y) {
-    if (!this.dragging) {
+    pointerMoved(x, y, false, false);
+  }
+
+  public boolean pointerMoved(float x, float y, boolean pressed, boolean shiftDown) {
+    if (pressed) {
+      pointerDragged(x, y);
+    } else if (!this.dragging) {
       updateHover(x, y);
     }
+    return this.dragging || this.hoverStud != null;
   }
 
   public void pointerPressed(float x, float y) {
+    pointerPressed(x, y, 1, false);
+  }
+
+  public boolean pointerPressed(float x, float y, int clickCount, boolean shiftDown) {
     updateHover(x, y);
     this.message = null;
     this.warning = false;
@@ -252,6 +263,14 @@ public class WallStudsTool implements PlanComponent.DragPointerTool {
       }
       updateHover(x, y);
     }
+    return true;
+  }
+
+  /**
+   * Escape, Delete and Backspace are bindings of the plan this tool replaces while it is installed.
+   */
+  public boolean keyPressed(int keyCode) {
+    return false;
   }
 
   private static String getFixedStudMessage(HomeWallStuds.Member stud) {
@@ -260,7 +279,7 @@ public class WallStudsTool implements PlanComponent.DragPointerTool {
         : "The stud at the end of a wall is always there: it can't be moved or removed.";
   }
 
-  public void pointerDragged(float x, float y) {
+  private void pointerDragged(float x, float y) {
     if (this.dragging && this.selectedWall != null) {
       Wall wall = this.selectedWall;
       double length = wall.getLength();

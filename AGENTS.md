@@ -48,7 +48,12 @@ UTF-8/ASCII.
   `HomeAssistantContext.getCommandReference()`. Its section "Moldings and
   window treatments" covers `viewcontroller/AssistantTrimCommands`: chair
   rails, crowns, wainscots and blinds built from parts, which follow their
-  walls and their window.
+  walls and their window. Its section "Building systems" covers the devices
+  and the runs: `viewcontroller/AssistantDeviceCommands`, `AssistantRunCommands`
+  (`modify_run`, `split_run`, `join_runs`, `list_runs`, the low voltage
+  systems), and by hand `swing/SystemsPalette`, `PlanRunTool` (a run drawn
+  point by point), `PlanRunEditor` (the handles of the selected run) and
+  `RunPropertiesPanel`.
 - `docs/HOUSE_MODELING_TUTORIAL.md`: a house built step by step through the
   MCP server; its commands are in `docs/examples/demo-house`.
 - `docs/LAYERS_AND_FURNITURE_LIBRARIES.md`: tags and layers of furniture
@@ -75,6 +80,10 @@ UTF-8/ASCII.
   section "Studs of walls" covers the studs kept with each wall
   (`viewcontroller/HomeWallStuds`), drawn in the plan and behind X-ray walls
   in the 3D view, their form and the stud tool of the plan. Its section
+  "Circuits, panels and devices" covers `swing/CircuitDirectoryPanel` and
+  `swing/DevicePropertiesPanel` (model: `viewcontroller/HomeCircuits`), the
+  circuit the plan highlights, and `viewcontroller/HomeRunLanes`, which draws
+  the runs of the same wall side by side.
   "Elevation of a wall" covers the window that edits the devices, the studs
   and the blocks of one side of a wall (`swing/WallElevationEditor`, drawn
   by `viewcontroller/HomeWallElevation` as `get_elevation_image` is).

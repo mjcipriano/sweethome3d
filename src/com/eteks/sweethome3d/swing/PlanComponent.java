@@ -1402,6 +1402,8 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     MouseInputAdapter mouseListener = new MouseInputAdapter() {
         private Point   lastMousePressedLocation;
         private boolean toolPressed;
+        private boolean editorPressed;
+        private boolean editorCursor;
 
         @Override
         public void mousePressed(MouseEvent ev) {
@@ -1421,7 +1423,22 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
             // The tool that takes the pointer gets the click
             SwingTools.requestFocusAtMousePress(PlanComponent.this);
             this.toolPressed = true;
-            pointerTool.pointerPressed(convertXPixelToModel(ev.getX()), convertYPixelToModel(ev.getY()));
+            if (pointerTool instanceof DragPointerTool) {
+              ((DragPointerTool)pointerTool).pointerPressed(convertXPixelToModel(ev.getX()), convertYPixelToModel(ev.getY()),
+                  ev.getClickCount(), ev.isShiftDown());
+            } else {
+              pointerTool.pointerPressed(convertXPixelToModel(ev.getX()), convertYPixelToModel(ev.getY()));
+            }
+            repaint();
+            return;
+          }
+          if (isEnabled() && !ev.isPopupTrigger() && itemEditor != null && SwingUtilities.isLeftMouseButton(ev)
+              && itemEditor.pointerPressed(convertXPixelToModel(ev.getX()), convertYPixelToModel(ev.getY()),
+                     ev.getClickCount(), ev.isShiftDown())) {
+            // The handles of the selected item got the click
+            SwingTools.requestFocusAtMousePress(PlanComponent.this);
+            this.toolPressed = true;
+            this.editorPressed = true;
             repaint();
             return;
           }
@@ -1476,10 +1493,32 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
           }
           if (pointerTool != null) {
             if (isEnabled()) {
-              pointerTool.pointerMoved(convertXPixelToModel(ev.getX()), convertYPixelToModel(ev.getY()));
+              if (pointerTool instanceof DragPointerTool) {
+                ((DragPointerTool)pointerTool).pointerMoved(convertXPixelToModel(ev.getX()), convertYPixelToModel(ev.getY()),
+                    this.toolPressed, ev.isShiftDown());
+              } else {
+                pointerTool.pointerMoved(convertXPixelToModel(ev.getX()), convertYPixelToModel(ev.getY()));
+              }
               repaint();
             }
             return;
+          }
+          if (itemEditor != null && isEnabled()) {
+            boolean taken = itemEditor.pointerMoved(convertXPixelToModel(ev.getX()), convertYPixelToModel(ev.getY()),
+                this.editorPressed, ev.isShiftDown());
+            if (this.editorPressed || taken) {
+              // Over a handle of the selected item, or dragging it
+              if (!this.editorCursor) {
+                setCursor(Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR));
+                this.editorCursor = true;
+              }
+              repaint();
+              return;
+            } else if (this.editorCursor) {
+              setCursor(Cursor.getDefaultCursor());
+              this.editorCursor = false;
+              repaint();
+            }
           }
           if (this.lastMousePressedLocation == null) {
             if (isEnabled()) {
@@ -1490,10 +1529,7 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
 
         @Override
         public void mouseDragged(MouseEvent ev) {
-          if (isEnabled() && this.toolPressed && pointerTool instanceof DragPointerTool) {
-            ((DragPointerTool)pointerTool).pointerDragged(convertXPixelToModel(ev.getX()), convertYPixelToModel(ev.getY()));
-            repaint();
-          } else if (isEnabled()) {
+          if (isEnabled()) {
             mouseMoved(ev);
           }
         }
@@ -1503,8 +1539,10 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
           if (this.toolPressed) {
             // The click went to the tool
             this.toolPressed = false;
-            if (pointerTool instanceof DragPointerTool) {
-              ((DragPointerTool)pointerTool).pointerReleased(convertXPixelToModel(ev.getX()), convertYPixelToModel(ev.getY()));
+            PointerTool tool = this.editorPressed ? itemEditor : pointerTool;
+            this.editorPressed = false;
+            if (tool instanceof DragPointerTool) {
+              ((DragPointerTool)tool).pointerReleased(convertXPixelToModel(ev.getX()), convertYPixelToModel(ev.getY()));
               repaint();
             }
             return;
@@ -2027,6 +2065,8 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
           // The legend of the devices, at the right of the plan
           Rectangle2D legendBounds = PlanSystemsPainter.getLegendBounds(this.home,
               PlanSystemsPainter.getShownDevices(this.home, this.home.getSelectedLevel(),
+                  HomeSystems.getPreset(this.home.getProperty(HomeSystems.PRESET_PROPERTY))),
+              PlanSystemsPainter.getShownRunSystems(this.home, this.home.getSelectedLevel(),
                   HomeSystems.getPreset(this.home.getProperty(HomeSystems.PRESET_PROPERTY))), homeItemsBounds);
           if (legendBounds != null) {
             this.planBoundsCache.add(legendBounds);
@@ -3187,13 +3227,22 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
   }
 
   /**
-   * A tool that also follows the pointer while its button is down, and takes the secondary button.
+   * A tool that also follows the pointer while its button is held, and gets the count of clicks, the
+   * Shift key, the secondary button and the keys it uses, as the one that draws a run point by point
+   * or the one that moves the studs of the walls.
    */
   public interface DragPointerTool extends PointerTool {
     /**
-     * The pointer moved to a point of the plan with the left button down.
+     * The left button was pressed at a point of the plan.
+     * @return <code>false</code> to leave the click to the plan, for a tool that edits the selected item
      */
-    public void pointerDragged(float x, float y);
+    public boolean pointerPressed(float x, float y, int clickCount, boolean shiftDown);
+
+    /**
+     * The pointer moved to a point of the plan, its left button held (a drag) or not.
+     * @return <code>true</code> if the tool has something under the pointer
+     */
+    public boolean pointerMoved(float x, float y, boolean pressed, boolean shiftDown);
 
     /**
      * The left button was released at a point of the plan.
@@ -3201,15 +3250,83 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     public void pointerReleased(float x, float y);
 
     /**
-     * The secondary button was pressed at a point of the plan.
+     * The secondary button was pressed at a point of the plan, while this tool takes the pointer.
      * @return <code>true</code> if the tool used the click: the contextual menu of the plan isn't shown then
      */
     public boolean pointerSecondaryPressed(float x, float y);
+
+    /**
+     * A key was pressed while the plan has the focus.
+     * @return <code>true</code> if the tool used it
+     */
+    public boolean keyPressed(int keyCode);
   }
 
   private PointerTool            pointerTool;
+  private DragPointerTool        itemEditor;
   private boolean                pointerToolPopupTaken;
   private HomeWallStuds.Cache    wallStudsCache;
+
+  /**
+   * Sets the tool that edits the selected item in place with its own handles, as the points of a run,
+   * or <code>null</code>. It is asked before the plan when no tool takes the pointer.
+   */
+  public void setItemEditor(DragPointerTool itemEditor) {
+    this.itemEditor = itemEditor;
+    repaint();
+  }
+
+  /**
+   * Returns the tool that edits the selected item in place, or <code>null</code>.
+   */
+  public DragPointerTool getItemEditor() {
+    return this.itemEditor;
+  }
+
+  private String highlightedCircuit;
+
+  /**
+   * Sets the circuit this plan highlights: its devices and its cables keep their colors over a halo, and
+   * the other devices and runs are dimmed. It's a state of this view: it isn't saved with the home and
+   * isn't a change to undo. Escape ends it.
+   * @param circuit the name of a circuit, or <code>null</code> to draw every system as usual
+   */
+  public void setHighlightedCircuit(String circuit) {
+    String oldCircuit = this.highlightedCircuit;
+    if (circuit != null && circuit.trim().length() == 0) {
+      circuit = null;
+    }
+    if (circuit == null ? oldCircuit != null : !circuit.equals(oldCircuit)) {
+      this.highlightedCircuit = circuit;
+      repaint();
+      firePropertyChange("highlightedCircuit", oldCircuit, circuit);
+    }
+  }
+
+  /**
+   * Returns the name of the circuit this plan highlights, or <code>null</code>.
+   */
+  public String getHighlightedCircuit() {
+    return this.highlightedCircuit;
+  }
+
+  @Override
+  protected boolean processKeyBinding(KeyStroke keyStroke, KeyEvent ev, int condition, boolean pressed) {
+    // The tool that takes the pointer, or the handles of the selected item, get the keys they use first
+    PointerTool tool = this.pointerTool != null ? this.pointerTool : this.itemEditor;
+    if (pressed && condition == WHEN_FOCUSED && tool instanceof DragPointerTool
+        && ((DragPointerTool)tool).keyPressed(ev.getKeyCode())) {
+      repaint();
+      return true;
+    }
+    if (pressed && condition == WHEN_FOCUSED && this.highlightedCircuit != null && this.pointerTool == null
+        && ev.getKeyCode() == KeyEvent.VK_ESCAPE) {
+      // Escape ends the highlight of a circuit
+      setHighlightedCircuit(null);
+      return true;
+    }
+    return super.processKeyBinding(keyStroke, ev, condition, pressed);
+  }
 
   /**
    * Returns the contextual menu of this plan, or <code>null</code> when its pointer tool just used
@@ -3301,9 +3418,9 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
         this.overlay.paint(overlayGraphics, level, planScale);
         overlayGraphics.dispose();
       }
-      if (this.pointerTool != null) {
+      if (this.pointerTool != null || this.itemEditor != null) {
         Graphics2D toolGraphics = (Graphics2D)g2D.create();
-        this.pointerTool.paint(toolGraphics, level, planScale);
+        (this.pointerTool != null ? this.pointerTool : this.itemEditor).paint(toolGraphics, level, planScale);
         toolGraphics.dispose();
       }
 
@@ -3546,7 +3663,34 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     this.enlargedDevices = paintMode != PaintMode.CLIPBOARD
         ? PlanSystemsPainter.getEnlargedDevices(shownDevices, selectedItems, planScale)
         : null;
+    // The circuit that is highlighted on screen: the other devices and runs are dimmed
+    String highlightedCircuit = paintMode == PaintMode.PAINT ? this.highlightedCircuit : null;
+    List<HomePieceOfFurniture> linkedDevices = shownDevices;
     try {
+      if (highlightedCircuit != null) {
+        List<HomePieceOfFurniture> dimmedFurniture = new ArrayList<HomePieceOfFurniture>();
+        List<HomePieceOfFurniture> otherFurniture = new ArrayList<HomePieceOfFurniture>();
+        linkedDevices = new ArrayList<HomePieceOfFurniture>();
+        for (HomePieceOfFurniture piece : drawnFurniture) {
+          if (!HomeSystems.isDevice(piece)) {
+            otherFurniture.add(piece);
+          } else if (com.eteks.sweethome3d.viewcontroller.HomeCircuits.isOnCircuit(this.home, piece, highlightedCircuit)) {
+            otherFurniture.add(piece);
+            if (shownDevices.contains(piece)) {
+              linkedDevices.add(piece);
+            }
+          } else {
+            dimmedFurniture.add(piece);
+          }
+        }
+        Composite composite = g2D.getComposite();
+        g2D.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, PlanSystemsPainter.DIMMED_ALPHA));
+        paintFurniture(g2D, dimmedFurniture, selectedItems, level,
+            planScale, backgroundColor, foregroundColor, getFurnitureOutlineColor(), paintMode, true);
+        g2D.setComposite(composite);
+        PlanSystemsPainter.paintDeviceHalos(g2D, linkedDevices, this.enlargedDevices, planScale);
+        drawnFurniture = otherFurniture;
+      }
       paintFurniture(g2D, drawnFurniture, selectedItems, level,
           planScale, backgroundColor, foregroundColor, getFurnitureOutlineColor(), paintMode, true);
     } finally {
@@ -3555,11 +3699,12 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     if (paintMode != PaintMode.CLIPBOARD) {
       paintCutOuts(g2D, this.home.getFurniture(), level, planScale, foregroundColor);
       // The switch legs, the circuits and the legend of the devices
-      PlanSystemsPainter.paintRuns(g2D, this.home, level, systemsPreset, planScale);
-      PlanSystemsPainter.paintLinks(g2D, this.home, shownDevices, planScale);
+      PlanSystemsPainter.paintRuns(g2D, this.home, level, systemsPreset, planScale, highlightedCircuit);
+      PlanSystemsPainter.paintLinks(g2D, this.home, linkedDevices, planScale);
       if (this.home.getProperty(HomeSystems.LEGEND_PROPERTY) != null) {
-        PlanSystemsPainter.paintLegend(g2D, this.home, shownDevices,
-            PlanSystemsPainter.getLegendBounds(this.home, shownDevices, getItemsBounds(g2D, getPaintedItems())),
+        List<String> shownRunSystems = PlanSystemsPainter.getShownRunSystems(this.home, level, systemsPreset);
+        PlanSystemsPainter.paintLegend(g2D, this.home, shownDevices, shownRunSystems,
+            PlanSystemsPainter.getLegendBounds(this.home, shownDevices, shownRunSystems, getItemsBounds(g2D, getPaintedItems())),
             backgroundColor, foregroundColor, this, planScale);
       }
     }
@@ -4938,6 +5083,11 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     }
 
     for (HomePieceOfFurniture piece : furniture) {
+      if (HomeSystems.isRun(piece)) {
+        // A cable, a pipe or a duct is a line, not a box
+        PlanSystemsPainter.paintRunOutline(g2D, this.home, level, piece, selectionOutlinePaint, selectionOutlineStroke, planScale);
+        continue;
+      }
       float [][] points = piece.getPoints();
       Shape pieceShape = ShapeTools.getShape(points, true, null);
 

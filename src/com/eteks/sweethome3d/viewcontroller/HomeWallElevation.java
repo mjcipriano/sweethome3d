@@ -464,6 +464,7 @@ public final class HomeWallElevation {
   private static int getColor(String layer, boolean hot) {
     return layer == null ? LINE_COLOR
         : layer.startsWith("electrical") ? ELECTRICAL_COLOR
+        : layer.startsWith("lowvoltage") ? 0xFF6C3483
         : layer.equals("plumbing.dwv") ? DRAIN_COLOR
         : layer.equals("plumbing.gas") ? GAS_COLOR
         : layer.startsWith("plumbing") ? (hot ? HOT_COLOR : PLUMBING_COLOR)

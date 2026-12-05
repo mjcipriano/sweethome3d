@@ -451,8 +451,14 @@ public final class FurnitureLayersView {
         case 5 :
           Integer color = HomeSystems.getLayerColor(this.home, layer);
           String lineType = HomeSystems.getLayerLineType(this.home, layer);
-          return color == null && lineType == null ? ""
-              : "<html>" + (color != null ? "<font color='" + String.format("#%06X", color.intValue()) + "'>&#9632;</font> " : "")
+          if (color == null && lineType == null) {
+            // The color the plan draws its runs with when none is chosen
+            return HomeSystems.getRunSystems().contains(layer) || layer.equals("electrical.low_voltage")
+                ? "<html><font color='" + String.format("#%06X", PlanSystemsPainter.getRunColor(layer).getRGB() & 0xFFFFFF)
+                    + "'>&#9632;</font> <font color='#808080'>usual</font></html>"
+                : "";
+          }
+          return "<html>" + (color != null ? "<font color='" + String.format("#%06X", color.intValue()) + "'>&#9632;</font> " : "")
                   + (lineType != null ? lineType.replace('_', ' ') : "") + "</html>";
         default :
           return String.valueOf(HomeSystems.getLayerPieces(this.home, layer).size());
@@ -492,6 +498,8 @@ public final class FurnitureLayersView {
     int dot = layer.indexOf('.');
     String name = (dot < 0 ? layer : layer.substring(dot + 1)).replace('_', ' ');
     name = name.equals("hvac") ? "HVAC" : name.equals("dwv") ? "Drains and vents (DWV)"
+        : name.equals("lowvoltage") ? "Low voltage" : name.equals("coax") ? "Coax and TV"
+        : name.equals("low voltage") ? "Low voltage (older homes)"
         : Character.toUpperCase(name.charAt(0)) + name.substring(1);
     return dot < 0 ? name : "      " + name;
   }

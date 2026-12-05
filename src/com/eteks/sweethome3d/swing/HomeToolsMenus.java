@@ -68,7 +68,9 @@ public class HomeToolsMenus {
       "ceiling_light", "wall_light", "fan", "smoke_detector", "thermostat", "data", "tv", "panel",
       "sink", "toilet_rough", "shower_drain", "hose_bib", "water_heater", "floor_drain",
       "ceiling_register", "return_grille", "ceiling_return", "air_handler", "furnace", "condenser", "attic_ladder",
-      "junction_box"};
+      "junction_box", "media_panel", "patch_panel", "network_switch", "router", "access_point", "phone", "demarc", "fiber", "ont",
+      "keypad", "motion_sensor", "contact", "camera", "ceiling_camera", "speaker", "ceiling_speaker", "volume_control",
+      "doorbell", "chime"};
   private static final String [] ROOM_TYPES = {"(guessed from the name of the room)", "bedroom", "living_room",
       "dining_room", "kitchen", "office", "bathroom", "kids_room", "entry"};
 
@@ -201,6 +203,12 @@ public class HomeToolsMenus {
     } catch (NumberFormatException ex) {
       return null;
     }
+  }
+
+  private JMenuItem item(String name, String toolTip, Runnable action) {
+    JMenuItem item = item(name, action);
+    item.setToolTipText(toolTip);
+    return item;
   }
 
   private JMenuItem item(String name, final Runnable action) {
@@ -380,38 +388,87 @@ public class HomeToolsMenus {
    */
   public JMenu createSymbolsMenu() {
     final JMenu menu = new JMenu("Building systems");
-    menu.add(item("Device palette...", new Runnable() {
+    // The devices
+    menu.add(item("Device palette...", "Outlets, switches, lights, plumbing and registers to place on the walls with a click", new Runnable() {
         public void run() {
           showPalette();
         }
       }));
-    menu.add(item("Add a symbol...", new Runnable() {
+    menu.add(item("Add a symbol...", "A device on the selected wall at a distance from its start, or in the selected room", new Runnable() {
         public void run() {
           addSymbol();
         }
       }));
     menu.add(createWallElevationItem());
-    menu.add(item("Outlets along the walls of the selected rooms...", new Runnable() {
+    menu.add(item("Outlets along the walls of the selected rooms...", "Outlets at a regular distance, leaving the doors free", new Runnable() {
         public void run() {
           addOutlets();
         }
       }));
-    menu.add(item("Rough-in of the selected rooms...", new Runnable() {
+    menu.add(item("Rough-in of the selected rooms...", "Shows the devices the usual rules would place in the rooms, then places them", new Runnable() {
         public void run() {
           layoutRooms();
         }
       }));
-    menu.add(item("Connect the selected switches and lights", new Runnable() {
+    menu.add(item("Connect the selected switches and lights", "The selected switches turn the selected lights on", new Runnable() {
         public void run() {
           connectSelection();
         }
       }));
+    menu.add(item("Device properties...", "Place, cover plate, circuit, load and notes of the selected devices; a double click on a device shows them too",
+        new Runnable() {
+          public void run() {
+            showDeviceProperties(getSelected(HomePieceOfFurniture.class));
+          }
+        }));
+    menu.addSeparator();
+    // The cables, the pipes and the ducts
+    menu.add(item("Draw a run...", "A cable, a pipe or a duct drawn point by point in the plan", new Runnable() {
+        public void run() {
+          // A cable, a pipe or a duct drawn point by point in the plan
+          showPalette();
+          palette.showRuns();
+        }
+      }));
+    installRunEditor();
+    menu.add(item("Route the circuit of the selected device", "Joins the devices of its circuit by cables from its panel, along the walls", new Runnable() {
+        public void run() {
+          for (HomePieceOfFurniture piece : getSelected(HomePieceOfFurniture.class)) {
+            if (HomeSystems.getCircuit(piece) != null) {
+              showMessage("Route a circuit", runCommands(command("route_circuit", "circuit", HomeSystems.getCircuit(piece))));
+              return;
+            }
+          }
+          JOptionPane.showMessageDialog(SwingUtilities.getRootPane(parent), "Select a device that has a circuit first.");
+        }
+      }));
+    // The studs of the walls: drawn in the plan, the form of the selected walls and the tool of the plan
+    WallStudsMenu.addItems(menu, this.parent, this.home, this.controller, new SystemsPalette.CommandRunner() {
+        public String run(Map<String, Object> command) {
+          return runCommands(command);
+        }
+      });
+    menu.addSeparator();
+    // The circuits and the panels
+    menu.add(item("Circuits and panels...", "The directory of each panel: its breakers, their circuits, their devices and their loads", new Runnable() {
+        public void run() {
+          showCircuitDirectory(null);
+        }
+      }));
+    final JMenuItem highlightItem = item("Highlight the circuit of the selected device",
+        "Keeps the colors of the devices and of the cables of its circuit and dims the other systems in the plan; Escape ends it", new Runnable() {
+          public void run() {
+            highlightSelectedCircuit();
+          }
+        });
+    menu.add(highlightItem);
     menu.addSeparator();
     // What the plan shows of the systems
     final JMenu presetMenu = new JMenu("Plan preset");
-    final String [] presets = {null, "architectural", "electrical", "plumbing", "hvac", "everything"};
-    final String [] presetNames = {"Plan as usual", "Architectural: no device", "Electrical plan", "Plumbing plan", "HVAC plan",
-                                   "Every system"};
+    presetMenu.setToolTipText("The plan of one trade over faded furniture, or a plan without devices");
+    final String [] presets = {null, "architectural", "electrical", "lowvoltage", "plumbing", "hvac", "everything"};
+    final String [] presetNames = {"Plan as usual", "Architectural: no device", "Electrical plan", "Low voltage plan",
+                                   "Plumbing plan", "HVAC plan", "Every system"};
     final javax.swing.JRadioButtonMenuItem [] presetItems = new javax.swing.JRadioButtonMenuItem [presets.length];
     javax.swing.ButtonGroup group = new javax.swing.ButtonGroup();
     for (int i = 0; i < presets.length; i++) {
@@ -426,6 +483,7 @@ public class HomeToolsMenus {
     }
     menu.add(presetMenu);
     final javax.swing.JCheckBoxMenuItem legendItem = new javax.swing.JCheckBoxMenuItem("Legend of the devices in the plan");
+    legendItem.setToolTipText("Draws at the right of the plan the symbols and the lines it shows, with their count");
     legendItem.addActionListener(new java.awt.event.ActionListener() {
         public void actionPerformed(ActionEvent ev) {
           runCommands(command("set_plan_preset", "legend", Boolean.valueOf(legendItem.isSelected())));
@@ -433,6 +491,7 @@ public class HomeToolsMenus {
       });
     menu.add(legendItem);
     final javax.swing.JCheckBoxMenuItem lockItem = new javax.swing.JCheckBoxMenuItem("Lock the devices and the runs");
+    lockItem.setToolTipText("Keeps the pointer from moving the devices and the runs");
     lockItem.addActionListener(new java.awt.event.ActionListener() {
         public void actionPerformed(ActionEvent ev) {
           runCommands(command("set_plan_preset", "lock", Boolean.valueOf(lockItem.isSelected())));
@@ -440,6 +499,7 @@ public class HomeToolsMenus {
       });
     menu.add(lockItem);
     final javax.swing.JCheckBoxMenuItem xrayItem = new javax.swing.JCheckBoxMenuItem("X-ray walls in the 3D view");
+    xrayItem.setToolTipText("Shows the cables, the pipes and the ducts through the walls of the 3D view");
     xrayItem.addActionListener(new java.awt.event.ActionListener() {
         public void actionPerformed(ActionEvent ev) {
           // The walls seen through, to show the cables, the pipes and the ducts inside them
@@ -447,23 +507,6 @@ public class HomeToolsMenus {
         }
       });
     menu.add(xrayItem);
-    // The studs of the walls: drawn in the plan, the form of the selected walls and the tool of the plan
-    WallStudsMenu.addItems(menu, this.parent, this.home, this.controller, new SystemsPalette.CommandRunner() {
-        public String run(Map<String, Object> command) {
-          return runCommands(command);
-        }
-      });
-    menu.add(item("Route the circuit of the selected device", new Runnable() {
-        public void run() {
-          for (HomePieceOfFurniture piece : getSelected(HomePieceOfFurniture.class)) {
-            if (HomeSystems.getCircuit(piece) != null) {
-              showMessage("Route a circuit", runCommands(command("route_circuit", "circuit", HomeSystems.getCircuit(piece))));
-              return;
-            }
-          }
-          JOptionPane.showMessageDialog(SwingUtilities.getRootPane(parent), "Select a device that has a circuit first.");
-        }
-      }));
     menu.addMenuListener(new javax.swing.event.MenuListener() {
         public void menuSelected(javax.swing.event.MenuEvent ev) {
           xrayItem.setSelected(home.getEnvironment().getWallsAlpha() > 0);
@@ -477,6 +520,9 @@ public class HomeToolsMenus {
             presetItems [i].setSelected(preset == null ? presets [i] == null : preset.equals(presets [i]));
           }
           legendItem.setSelected(home.getProperty(HomeSystems.LEGEND_PROPERTY) != null);
+          highlightItem.setText(getPlan() != null && getPlan().getHighlightedCircuit() != null && getSelectedCircuit() == null
+              ? "End the highlight of the circuit \"" + getPlan().getHighlightedCircuit() + "\""
+              : "Highlight the circuit of the selected device");
         }
 
         public void menuDeselected(javax.swing.event.MenuEvent ev) {
@@ -486,22 +532,169 @@ public class HomeToolsMenus {
         }
       });
     menu.addSeparator();
-    menu.add(item("Check the systems", new Runnable() {
+    menu.add(item("Check the systems", "Advice about the devices and the runs: a room without switch, a circuit over 80 %, a run across a door", new Runnable() {
         public void run() {
           showText("Check of the systems", runCommands(command("check_systems")), null);
         }
       }));
-    menu.add(item("Panel schedule", new Runnable() {
+    menu.add(item("Panel schedule", "The breakers of each panel with their circuit, their rooms and their load", new Runnable() {
         public void run() {
           showText("Panel schedule", runCommands(command("system_schedule", "type", "panel")), "panel");
         }
       }));
-    menu.add(item("Materials of the systems", new Runnable() {
+    menu.add(item("Materials of the systems", "The devices to buy and the lengths of cables, pipes and ducts", new Runnable() {
         public void run() {
           showText("Materials of the systems", runCommands(command("system_schedule", "type", "materials")), "materials");
         }
       }));
+    menu.add(item("Low voltage schedule", "The data, TV, security and audio devices with their cables", new Runnable() {
+        public void run() {
+          showText("Low voltage schedule", runCommands(command("system_schedule", "type", "low_voltage")), "low_voltage");
+        }
+      }));
     return menu;
+  }
+
+  private PlanRunEditor runEditor;
+  private javax.swing.JDialog circuitDialog;
+
+  /** Runs the commands of the dialog boxes of the building systems, several ones as one change. */
+  private final SystemsPalette.CommandsRunner commandsRunner = new SystemsPalette.CommandsRunner() {
+      public String run(Map<String, Object> command) {
+        return runCommands(command);
+      }
+
+      @SuppressWarnings("unchecked")
+      public String run(List<Map<String, Object>> commands) {
+        return runCommands(commands.toArray(new Map [commands.size()]));
+      }
+    };
+
+  private PlanComponent getPlan() {
+    if (this.controller.getPlanController() == null) {
+      return null;
+    }
+    View planView = this.controller.getPlanController().getView();
+    return planView instanceof Component ? SystemsPalette.findPlanComponent((Component)planView) : null;
+  }
+
+  /**
+   * Shows the properties of the devices among pieces: the place, the look, the circuit and the record
+   * of one device, or what several devices share.
+   */
+  private void showDeviceProperties(List<HomePieceOfFurniture> pieces) {
+    List<HomePieceOfFurniture> devices = new ArrayList<HomePieceOfFurniture>();
+    for (HomePieceOfFurniture piece : pieces) {
+      if (HomeSystems.isDevice(piece) && !HomeSystems.isRun(piece)) {
+        devices.add(piece);
+      }
+    }
+    if (devices.isEmpty()) {
+      JOptionPane.showMessageDialog(SwingUtilities.getRootPane(this.parent),
+          "Select an outlet, a switch, a light or an other device of the building systems first.");
+      return;
+    }
+    if (DevicePropertiesPanel.showDialog(SwingUtilities.getRootPane(this.parent), this.home, this.preferences, pieces, this.commandsRunner)
+        && getPlan() != null) {
+      getPlan().systemsChanged();
+    }
+  }
+
+  /**
+   * Shows the directory of the panels, on the one of a panel if it's given.
+   */
+  private void showCircuitDirectory(HomePieceOfFurniture panel) {
+    if (this.circuitDialog == null) {
+      this.circuitDialog = CircuitDirectoryPanel.createDialog(SwingUtilities.getWindowAncestor(this.parent), this.home, getPlan(),
+          this.commandsRunner, new CircuitDirectoryPanel.Host() {
+            public void placePanel(Map<String, Object> options) {
+              // The palette places it at a click on a wall, then the directory shows it
+              showPalette();
+              palette.placeOnce("panel", options, new Runnable() {
+                  public void run() {
+                    CircuitDirectoryPanel directory = (CircuitDirectoryPanel)circuitDialog.getContentPane();
+                    directory.refresh();
+                    List<HomePieceOfFurniture> panels = com.eteks.sweethome3d.viewcontroller.HomeCircuits.getPanels(home);
+                    directory.setPanel(panels.get(panels.size() - 1));
+                    circuitDialog.toFront();
+                  }
+                });
+            }
+          });
+    }
+    CircuitDirectoryPanel directory = (CircuitDirectoryPanel)this.circuitDialog.getContentPane();
+    directory.refresh();
+    if (panel != null) {
+      directory.setPanel(panel);
+    }
+    this.circuitDialog.setVisible(true);
+    this.circuitDialog.toFront();
+  }
+
+  /**
+   * Returns the circuit of the first selected device or run that has one, or <code>null</code>.
+   */
+  private String getSelectedCircuit() {
+    for (HomePieceOfFurniture piece : getSelected(HomePieceOfFurniture.class)) {
+      String circuit = HomeSystems.isRun(piece) ? HomeSystems.getRunCircuit(piece) : HomeSystems.getCircuit(piece);
+      if (circuit != null) {
+        return circuit;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Highlights in the plan the circuit of the selected device and selects what is on it, or ends the
+   * highlight if the selection has no circuit.
+   */
+  private void highlightSelectedCircuit() {
+    PlanComponent plan = getPlan();
+    String circuit = getSelectedCircuit();
+    if (plan == null) {
+      return;
+    } else if (circuit == null) {
+      if (plan.getHighlightedCircuit() != null) {
+        plan.setHighlightedCircuit(null);
+      } else {
+        JOptionPane.showMessageDialog(SwingUtilities.getRootPane(this.parent), "Select a device or a cable that has a circuit first.");
+      }
+      return;
+    }
+    plan.setHighlightedCircuit(circuit);
+    // In the 3D view too, where the selected pieces are outlined
+    List<Selectable> items = new ArrayList<Selectable>();
+    items.addAll(com.eteks.sweethome3d.viewcontroller.HomeCircuits.getDevices(this.home, circuit));
+    items.addAll(com.eteks.sweethome3d.viewcontroller.HomeCircuits.getRuns(this.home, circuit));
+    this.home.setSelectedItems(items);
+  }
+
+  /**
+   * Gives the plan the handles of the selected run, and its menu the items that split it and show its properties.
+   */
+  private void installRunEditor() {
+    if (this.runEditor == null && this.controller.getPlanController() != null) {
+      View planView = this.controller.getPlanController().getView();
+      PlanComponent plan = planView instanceof Component ? SystemsPalette.findPlanComponent((Component)planView) : null;
+      if (plan != null) {
+        this.runEditor = PlanRunEditor.install(this.home, plan, this.controller.getPlanController(),
+            new SystemsPalette.CommandRunner() {
+              public String run(Map<String, Object> command) {
+                return runCommands(command);
+              }
+            });
+        this.runEditor.setDeviceListener(new PlanRunEditor.DeviceListener() {
+            public void showProperties(List<HomePieceOfFurniture> devices) {
+              if (devices.size() == 1 && "panel".equals(HomeSystems.getTypeName(devices.get(0)))) {
+                // The breakers of a panel are what is looked for in it
+                showCircuitDirectory(devices.get(0));
+              } else {
+                showDeviceProperties(devices);
+              }
+            }
+          });
+      }
+    }
   }
 
   /**
@@ -509,7 +702,7 @@ public class HomeToolsMenus {
    * in elevation. A home has one such window.
    */
   public JMenuItem createWallElevationItem() {
-    return item("Elevation of the selected wall...", new Runnable() {
+    return item("Elevation of the selected wall...", "One side of the wall with its devices, runs and studs, moved and added there", new Runnable() {
         public void run() {
           String key = WallElevationEditor.class.getName();
           WallElevationEditor editor = (WallElevationEditor)parent.getClientProperty(key);

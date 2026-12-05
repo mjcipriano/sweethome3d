@@ -127,6 +127,35 @@ public class WallElevationEditor extends JDialog {
   /**
    * @param runner runs a command of the assistant as one change that Edit &gt; Undo reverts
    */
+  /**
+   * Returns the <code>modify_run</code> command that moves a point of a run to a place in a wall:
+   * <code>offset</code> cm from the start of the wall along its middle, <code>height</code> cm above its floor.
+   * @param pointIndex the index of the point, from 0
+   */
+  static Map<String, Object> createRunPointCommand(com.eteks.sweethome3d.model.HomePieceOfFurniture run, int pointIndex,
+                                                   com.eteks.sweethome3d.model.Wall wall, double offset, double height) {
+    double dx = wall.getXEnd() - wall.getXStart();
+    double dy = wall.getYEnd() - wall.getYStart();
+    double length = Math.hypot(dx, dy);
+    String id = com.eteks.sweethome3d.viewcontroller.HomeItemIds.getId(run);
+    if (length < 0.01 || id == null || pointIndex < 0) {
+      return null;
+    }
+    // The heights of a run are told from the floor of its own level
+    double wallElevation = wall.getLevel() != null ? wall.getLevel().getElevation() : 0;
+    double runElevation = run.getLevel() != null ? run.getLevel().getElevation() : 0;
+    Map<String, Object> point = new java.util.LinkedHashMap<String, Object>();
+    point.put("index", Integer.valueOf(pointIndex + 1));
+    point.put("x", Double.valueOf(Math.round((wall.getXStart() + dx * offset / length) * 10) / 10.));
+    point.put("y", Double.valueOf(Math.round((wall.getYStart() + dy * offset / length) * 10) / 10.));
+    point.put("height", Double.valueOf(Math.round((height + wallElevation - runElevation) * 10) / 10.));
+    Map<String, Object> command = new java.util.LinkedHashMap<String, Object>();
+    command.put("action", "modify_run");
+    command.put("id", id);
+    command.put("move_point", point);
+    return command;
+  }
+
   public WallElevationEditor(Window owner, Home home, UserPreferences preferences, SystemsPalette.CommandRunner runner) {
     super(owner, "Elevation of a wall");
     this.home = home;
@@ -134,6 +163,13 @@ public class WallElevationEditor extends JDialog {
     this.runner = runner;
     setModalityType(ModalityType.MODELESS);
     this.canvas = new WallElevationCanvas(home, preferences, runner);
+    // A point of the selected run dragged in the wall is moved by modify_run, as in the plan
+    this.canvas.setRunPointHandler(new WallElevationCanvas.RunPointHandler() {
+        public Map<String, Object> createMoveCommand(com.eteks.sweethome3d.model.HomePieceOfFurniture run, int pointIndex,
+                                                     com.eteks.sweethome3d.model.Wall wall, double offset, double height) {
+          return createRunPointCommand(run, pointIndex, wall, offset, height);
+        }
+      });
     this.canvas.setStateListener(new Runnable() {
         public void run() {
           updateState();

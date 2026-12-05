@@ -182,6 +182,59 @@ The commands, what is stored and the limits are in
 `swing/WallStudsTool` show and edit them (`HomeWallStudsTest`,
 `WallStudsPlanTest`, `WallFraming3DTest`).
 
+## Circuits, panels and devices
+
+The circuits, the panels and the devices of the electrical system are changed
+by hand in two windows of **Plan > Building systems**. Each change runs the
+same command as the assistant or the MCP server would, as one step of
+**Edit > Undo**.
+
+**Circuits and panels...** shows the directory of a panel as the card of its
+door: odd spaces at the left, even ones at the right, free ones in gray. A
+double click on a panel in the plan opens it on that panel.
+
+- A row tells the space, the circuit, what it feeds, the amperes and the
+  poles of its breaker, its AFCI or GFCI protection, the count of its devices
+  and their load in VA with the percent of the breaker. A bar under the load
+  has a mark at 80 %; a circuit over it is red, and counted at the top.
+- A breaker with two poles shows in its two spaces, tinted.
+- To add a circuit, double-click the description of a free space and type
+  what it feeds, or use **Add a circuit**. To change one, double-click a
+  cell: its space (two numbers as `5/7` for two poles), its name, its
+  description, its amperes, its poles or its protection. **Delete**, or the
+  Delete key, removes the selected circuit; its devices stay, without circuit.
+- Selecting a circuit selects its devices and its cables in the plan and in
+  the 3D view, and highlights it in the plan. Select other devices in the
+  plan, then **Assign the selected devices** puts them on it.
+  **Route this circuit** joins its devices by cables from its panel.
+- **Import a directory...** takes the lines of a directory typed or pasted,
+  one breaker each: `1  Kitchen counter 20A`, `2/4  Heat upstairs 40A`, cells
+  apart by tabs as copied from a sheet, or the JSON entries of
+  `import_directory`. **Preview** tells what would be added and changed;
+  **Apply** enters it once the preview was read.
+- **Print / copy...** shows the card as a text in two columns, to copy or to
+  print.
+- **Add a panel...** asks its name, its main breaker and its spaces, then
+  one click on a wall of the plan places it.
+
+**Device properties...**, or a double click on a device in the plan, shows
+one device: its name, its wall, its side, its distance from the start or the
+end of the wall and its height; its cover plate, its gangs and the style of a
+switch; its circuit (**New circuit...** adds one with the change), its load
+in VA (empty for the usual one of its type) and its GFCI protection; its
+status, its source and its notes. A switch lists the lights it controls, with
+a list of the other lights to add and whether it is on; a panel has its main
+breaker and its spaces. With several devices selected the window shows what
+they share - height, cover plate, circuit, status - and gives what is chosen
+to all of them. With one switch and lights selected, it shows the switch and
+a button that gives it these lights.
+
+**Highlight the circuit of the selected device** keeps the colors of the
+devices and of the cables of a circuit over a halo and dims the other
+devices and runs of the plan. The list **Highlight in the plan** of the
+window of the circuits does the same. Escape in the plan, **No circuit** in
+that list, or the menu item without a circuit selected, ends it. It is a
+state of the plan: it isn't saved with the home and isn't a step of Undo.
 ## Elevation of a wall
 
 **Plan > Building systems > Elevation of the selected wall...** - also in
@@ -235,17 +288,22 @@ MCP client would send - `modify_device`, `add_device`, `delete`,
 drawing, `list_wall_items` the same things as text
 ([Elevation of a wall](MCP_COMMANDS.md#elevation-of-a-wall)).
 
-Not there: the points of a run aren't moved in this window (a run is
-selected only), a device isn't moved to the other side of the wall or to
-another wall by dragging, and round walls have no elevation.
+A run selected in this window shows a handle at each of its points that is
+in the wall: dragging one moves that point along the wall and up or down, by
+`modify_run`, as dragging it in the plan does. The run is then as built and
+is no longer routed again.
+
+Not there: a point of a run isn't added or removed in this window (the plan
+does it), a device isn't moved to the other side of the wall or to another
+wall by dragging, and round walls have no elevation.
 
 `viewcontroller/HomeWallElevation` draws the wall for the window and for the
 picture, and tells what it drew and where (`getItems`);
 `swing/WallElevationEditor` is the window, `swing/WallElevationCanvas` its
 drawing with the gestures, `swing/WallElevationDeviceForm` the properties of
 a device (`WallElevationEditorTest`). `WallElevationCanvas.RunPointHandler`
-is where a command that moves a point of a run plugs in: with a handler, the
-points of the selected run show handles that are dragged.
+gives the command that moves a point of a run; the window installs the one
+that calls `modify_run`.
 
 ## Implementation
 
@@ -276,16 +334,22 @@ from the menus. Each item runs one change that **Edit > Undo** reverts.
 | **Plan > Garden** | Fence, Hedge, Path along the selected line... | Draw the line with **Plan > Create polylines**, select it, then choose the item and its sizes. A fence is chosen among the 63 styles of [Fences, walls and gates](MCP_COMMANDS.md#fences-walls-and-gates), each with its usual height and posts. The line may be deleted once used |
 | | Planting bed in the selected line or room... | The same, for a closed line or a room |
 | **Plan > Building systems** | Device palette... | The outlets, switches, lights, plumbing connections and registers by system, with a search box; **Place in the plan** puts one on the wall under the pointer at each click, with its distances to the ends of the wall. See [Building systems](MCP_COMMANDS.md#building-systems-devices-circuits-and-switches) |
+| | Add a symbol... | On the selected wall at a distance from its start, or at the middle of the selected room, to move as a piece of furniture |
+| | Outlets along the walls of the selected rooms... | At a regular distance, leaving doors free |
 | | Rough-in of the selected rooms... | Shows the devices the usual rules would place in the rooms, then places them |
 | | Connect the selected switches and lights | The switches turn these lights on; a click on a switch during a virtual visit does it |
-| | Plan preset, Legend of the devices in the plan | An electrical, plumbing or HVAC plan over faded furniture, or a plan without devices; and their legend |
-| | Check the systems, Panel schedule | Advice about the devices, and the breakers with their loads |
+| | Device properties... | The place, the cover plate, the circuit, the load and the notes of the selected devices, the lights of a switch, the size of a panel; a double click on a device in the plan shows them too. See [Circuits, panels and devices](#circuits-panels-and-devices) |
+| | Draw a run... | The tab **Runs** of the palette: the system, the size, where it runs and the status of a cable, a pipe or a duct, then **Draw in the plan** and click its points. It snaps to the devices, to the middle of the walls and to right angles (Shift frees them); a double-click or Enter ends it, Backspace removes its last point, Escape gives it up. A run selected in the plan shows a handle at each point: drag one to move it, drag a segment to add a point, Delete removes the one clicked last, a double-click on its line shows its properties and its points. Runs that share a wall are drawn side by side, each in its lane, in the order of their systems: click the line of the one you want, its handles are on that line. **Run properties...** and **Split the run here** are in the menu of the plan |
+| | Route the circuit of the selected device | The cables of a circuit from its panel, by `route_circuit` |
 | | Elevation of the selected wall... | A window on one side of the wall: devices dragged along it and up or down with their distances, added from a list and removed, studs and blocks added, moved and removed, a ruler along the floor and one for the heights. See [Elevation of a wall](#elevation-of-a-wall) |
 | | Studs in the plan | Draws the studs inside the walls at their size - as-built ones solid, assumed ones lighter - and the framing in the 3D view while **X-ray walls in the 3D view** is on. See [Studs of walls](#studs-of-walls) |
 | | Studs of the selected walls... | Spacing, first stud, end they are measured from, lumber, as built or assumed, and for one wall the list of its studs, with a drawing of the wall that follows what is typed |
 | | Stud tool: add, move and remove studs in the plan | A click on a wall adds a stud where it was found, dragging moves one, a right click or Delete removes it, Escape ends |
-| | Add a symbol... | On the selected wall at a distance from its start, or at the middle of the selected room, to move as a piece of furniture |
-| | Outlets along the walls of the selected rooms... | At a regular distance, leaving doors free |
+| | Circuits and panels... | The directory of each panel as the card of its door: its breakers, their circuits, their devices and their loads, to add, change, route, import and print |
+| | Highlight the circuit of the selected device | The plan keeps the colors of the devices and of the cables of its circuit over a halo and dims the other systems; Escape ends it |
+| | Plan preset, Legend of the devices in the plan | An electrical, low voltage, plumbing or HVAC plan over faded furniture, or a plan without devices; and the legend of the devices and of the lines of the runs |
+| | Lock the devices and the runs, X-ray walls in the 3D view | Keeps the pointer from moving them, and shows the cables, the pipes and the ducts through the walls |
+| | Check the systems, Panel schedule, Materials of the systems, Low voltage schedule | Advice about the devices and the runs, the breakers with their loads, the devices and the runs to buy, and the low voltage devices with their cables; each schedule with **Export as CSV...** |
 | **Plan** | Measure the selection | One piece: the free space on its four sides. Two items: the distance between them. More: the size they take together |
 | **3D view** | Sun and shadows... | The place, the date and the time of the sun with a calendar and sliders, its shadows and the false colors of the light ([Sun at a date and a time](VIEW_3D_NAVIGATION.md#sun-at-a-date-and-a-time)) |
 | **Tools** | Check the plan... | The defects of the plan, with a button that fixes the ones that can be |

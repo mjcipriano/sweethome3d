@@ -590,7 +590,22 @@ public class WallElevationEditorTest {
     release(215, 130);
     assertSame("The run under the pointer is selected", cable, this.canvas.getSelectedPiece());
     assertEquals(Arrays.asList(new Selectable [] {cable}), this.home.getSelectedItems());
+    // The corner of the cable dragged down in the wall is moved by modify_run, in one undo step
+    press(215, 230);
+    drag(215, 215);
+    drag(215, 200);
+    release(215, 200);
+    assertEquals(1, this.commands.size());
+    assertEquals("modify_run", this.commands.get(0).get("action"));
+    assertEquals(Integer.valueOf(2), ((Map<?, ?>)this.commands.get(0).get("move_point")).get("index"));
+    String movedRun = cable.getProperty("systemsRun");
+    assertTrue(movedRun, movedRun.contains("[215,0,200]") || movedRun.contains("[215.0,0.0,200.0]"));
+    this.homeController.undo();
+    assertTrue(cable.getProperty("systemsRun"), cable.getProperty("systemsRun").contains("230"));
+    assertFalse(cable.getProperty("systemsRun"), cable.getProperty("systemsRun").contains("200"));
+    this.commands.clear();
     // Without handler, the points of a run don't move
+    this.canvas.setRunPointHandler(null);
     press(215, 230);
     drag(215, 200);
     release(215, 200);

@@ -72,10 +72,11 @@ import com.eteks.sweethome3d.viewcontroller.HomeItemIds;
 import com.eteks.sweethome3d.viewcontroller.HomeSystems;
 
 /**
- * The palette of the devices of the building systems: the types of devices by system, with their
+ * The palette of the building systems. Its first tab lists the types of devices by system, with their
  * symbol and a search box, the look and the circuit of the ones to place, and a tool that places a
  * device on the wall under the pointer at each click in the plan, with its distances to the ends of
- * the wall and to the closest door while the pointer moves.
+ * the wall and to the closest door while the pointer moves. Its second tab chooses the system, the
+ * size and the height of a run - a cable, a pipe or a duct - and draws it in the plan point by point.
  * @author Sweet Home 3D
  */
 public class SystemsPalette extends JDialog {
@@ -84,6 +85,13 @@ public class SystemsPalette extends JDialog {
    */
   public interface CommandRunner {
     public String run(Map<String, Object> command);
+  }
+
+  /**
+   * Runs one command, or several ones as a single change that Edit &gt; Undo takes back at once.
+   */
+  public interface CommandsRunner extends CommandRunner {
+    public String run(List<Map<String, Object>> commands);
   }
 
   /** How far from the face of a wall the pointer still places a device on it. */
@@ -105,12 +113,49 @@ public class SystemsPalette extends JDialog {
   private final JToggleButton    placeButton = new JToggleButton("Place in the plan");
   private final JLabel           statusLabel = new JLabel(" ");
   private final Map<String, Icon> icons = new HashMap<String, Icon>();
+  // The tab of the runs
+  private static final String [] RUN_PLACES = {"ceiling", "floor", "height"};
+  private final javax.swing.JTabbedPane tabbedPane = new javax.swing.JTabbedPane();
+  private final JComboBox        runSystemComboBox = new JComboBox(HomeSystems.getRunSystems().toArray());
+  private final JComboBox        runSizeComboBox = new JComboBox();
+  private final JComboBox        runPlaceComboBox = new JComboBox(new String [] {"Over the ceiling", "In the floor", "At a height"});
+  private final JTextField       runHeightField = new JTextField(6);
+  private final JComboBox        runCircuitComboBox = new JComboBox();
+  private final JComboBox        runStatusComboBox = new JComboBox(new String [] {"as_built", "proposed", "assumed"});
+  private final JToggleButton    drawButton = new JToggleButton("Draw in the plan");
+  private final JLabel           runHintLabel = new JLabel(" ");
+  private PlanRunTool            runTool;
 
   private boolean           updatingList;
   private boolean           escapeTaken;
   private Object            planEscapeAction;
   private HomeSystems.Place place;
   private float []          point;
+  private Map<String, Object> onceOptions;
+  private Runnable            onceListener;
+
+  /**
+   * Lets the user place one device of a type with a click in the plan, then gives the pointer back.
+   * @param options  what <code>add_device</code> gets more than what this palette tells, as the amperes of a panel
+   * @param listener run once the device is placed, or <code>null</code>
+   */
+  public void placeOnce(String typeName, Map<String, Object> options, Runnable listener) {
+    this.searchField.setText("");
+    for (int i = 0; i < this.listModel.size(); i++) {
+      Object element = this.listModel.get(i);
+      if (element instanceof HomeSystems.DeviceType && ((HomeSystems.DeviceType)element).name.equals(typeName)) {
+        this.tabbedPane.setSelectedIndex(0);
+        this.list.setSelectedIndex(i);
+        this.list.ensureIndexIsVisible(i);
+        this.onceOptions = options;
+        this.onceListener = listener;
+        if (!this.placeButton.isSelected()) {
+          this.placeButton.doClick();
+        }
+        return;
+      }
+    }
+  }
 
   public SystemsPalette(Window owner, Home home, PlanComponent plan, CommandRunner runner) {
     this(owner, home, null, plan, runner);
@@ -122,7 +167,7 @@ public class SystemsPalette extends JDialog {
    */
   public SystemsPalette(Window owner, Home home, com.eteks.sweethome3d.model.UserPreferences preferences,
                         PlanComponent plan, CommandRunner runner) {
-    super(owner, "Devices of the building systems");
+    super(owner, "Building systems");
     this.preferences = preferences;
     this.home = home;
     this.plan = plan;
@@ -210,16 +255,27 @@ public class SystemsPalette extends JDialog {
     content.add(searchPanel, BorderLayout.NORTH);
     content.add(new JScrollPane(this.list), BorderLayout.CENTER);
     content.add(bottomPanel, BorderLayout.SOUTH);
-    setContentPane(content);
+    this.tabbedPane.addTab("Devices", content);
+    this.tabbedPane.addTab("Runs", createRunsPanel());
+    this.tabbedPane.addChangeListener(new javax.swing.event.ChangeListener() {
+        public void stateChanged(javax.swing.event.ChangeEvent ev) {
+          // The tool of a tab stops with it
+          stopPlacing();
+          stopDrawing();
+        }
+      });
+    setContentPane(this.tabbedPane);
     addWindowListener(new WindowAdapter() {
         @Override
         public void windowClosing(WindowEvent ev) {
           stopPlacing();
+          stopDrawing();
         }
 
         @Override
         public void windowClosed(WindowEvent ev) {
           stopPlacing();
+          stopDrawing();
         }
       });
     updateList();
@@ -238,6 +294,10 @@ public class SystemsPalette extends JDialog {
     circuits.addAll(HomeSystems.getCircuitNames(this.home));
     this.circuitComboBox.setModel(new DefaultComboBoxModel(circuits.toArray()));
     this.circuitComboBox.setSelectedItem(circuit != null ? circuit : "");
+    Object runCircuit = this.runCircuitComboBox.getEditor().getItem();
+    this.runCircuitComboBox.setModel(new DefaultComboBoxModel(circuits.toArray()));
+    this.runCircuitComboBox.setSelectedItem(runCircuit != null ? runCircuit : "");
+    updateRunOptions(false);
     setVisible(true);
     toFront();
   }
@@ -246,6 +306,8 @@ public class SystemsPalette extends JDialog {
    * Gives the pointer of the plan back to its modes.
    */
   public void stopPlacing() {
+    this.onceOptions = null;
+    this.onceListener = null;
     this.placeButton.setSelected(false);
     updateTool();
   }
@@ -299,10 +361,27 @@ public class SystemsPalette extends JDialog {
    * drawn in an other thread and the list is painted again once it's ready.
    */
   private java.awt.Image getThumbnail(final HomeSystems.DeviceType type) {
+    return getThumbnail(type.name, type.mount, this.preferences, this.list);
+  }
+
+  private static final java.util.Set<Component> THUMBNAIL_VIEWS =
+      java.util.Collections.newSetFromMap(new java.util.WeakHashMap<Component, Boolean>());
+
+  /**
+   * Returns the picture of the 3D model of a type of device if it's drawn already. Otherwise, it's
+   * drawn in an other thread and the components that asked for one are painted again once it's ready.
+   * @param mount wall, ceiling or floor
+   * @param view  the component that shows the picture
+   */
+  static java.awt.Image getThumbnail(final String typeName, final String mount,
+                                     final com.eteks.sweethome3d.model.UserPreferences preferences, Component view) {
     synchronized (THUMBNAILS) {
-      java.awt.Image thumbnail = THUMBNAILS.get(type.name);
-      if (thumbnail != null || !ASKED_THUMBNAILS.add(type.name)
-          || this.preferences == null || Boolean.getBoolean("com.eteks.sweethome3d.no3D")) {
+      java.awt.Image thumbnail = THUMBNAILS.get(typeName);
+      if (thumbnail == null && view != null) {
+        THUMBNAIL_VIEWS.add(view);
+      }
+      if (thumbnail != null || preferences == null || Boolean.getBoolean("com.eteks.sweethome3d.no3D")
+          || !ASKED_THUMBNAILS.add(typeName)) {
         return thumbnail;
       }
       if (thumbnailsExecutor == null) {
@@ -320,19 +399,23 @@ public class SystemsPalette extends JDialog {
         public void run() {
           java.awt.Image thumbnail = null;
           try {
-            thumbnail = createThumbnail(type.name, type.mount, THUMBNAIL_SIZE * 2, preferences);
+            thumbnail = createThumbnail(typeName, mount, THUMBNAIL_SIZE * 2, preferences);
           } catch (RuntimeException ex) {
             // The symbol of the plan stays alone
           } catch (LinkageError ex) {
             // No 3D here
           }
           if (thumbnail != null) {
+            final List<Component> views;
             synchronized (THUMBNAILS) {
-              THUMBNAILS.put(type.name, thumbnail);
+              THUMBNAILS.put(typeName, thumbnail);
+              views = new ArrayList<Component>(THUMBNAIL_VIEWS);
             }
             SwingUtilities.invokeLater(new Runnable() {
                 public void run() {
-                  list.repaint();
+                  for (Component component : views) {
+                    component.repaint();
+                  }
                 }
               });
           }
@@ -386,9 +469,244 @@ public class SystemsPalette extends JDialog {
   }
 
   private static String getSystemTitle(String system) {
-    String [] parts = system.split("\\.");
-    String trade = "hvac".equals(parts [0]) ? "HVAC" : Character.toUpperCase(parts [0].charAt(0)) + parts [0].substring(1);
-    return trade + (parts.length > 1 ? ": " + parts [1].replace('_', ' ') : "");
+    return HomeSystems.getLayerLabel(system);
+  }
+
+  // ---- The tab of the runs ----
+
+  private JPanel createRunsPanel() {
+    this.runSystemComboBox.setName("runSystem");
+    this.runSizeComboBox.setName("runSize");
+    this.runPlaceComboBox.setName("runPlace");
+    this.runHeightField.setName("runHeight");
+    this.runCircuitComboBox.setName("runCircuit");
+    this.runStatusComboBox.setName("runStatus");
+    this.drawButton.setName("drawRun");
+    this.runHintLabel.setName("runHint");
+    this.runSystemComboBox.setMaximumRowCount(18);
+    this.runSystemComboBox.setRenderer(RunPropertiesPanel.createSystemRenderer(this.home));
+    this.runSizeComboBox.setEditable(true);
+    this.runCircuitComboBox.setEditable(true);
+    this.runCircuitComboBox.setModel(new DefaultComboBoxModel(new Object [] {""}));
+    this.runStatusComboBox.setSelectedItem("as_built");
+    ActionListener optionsListener = new ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          updateRunOptions(ev.getSource() == runSystemComboBox);
+        }
+      };
+    this.runSystemComboBox.addActionListener(optionsListener);
+    this.runPlaceComboBox.addActionListener(optionsListener);
+    this.runSizeComboBox.addActionListener(optionsListener);
+    this.runStatusComboBox.addActionListener(optionsListener);
+    this.runCircuitComboBox.addActionListener(optionsListener);
+    this.runHeightField.getDocument().addDocumentListener(new DocumentListener() {
+        public void insertUpdate(DocumentEvent ev) {
+          updateRunTool();
+        }
+
+        public void removeUpdate(DocumentEvent ev) {
+          updateRunTool();
+        }
+
+        public void changedUpdate(DocumentEvent ev) {
+          updateRunTool();
+        }
+      });
+    this.drawButton.addActionListener(new ActionListener() {
+        public void actionPerformed(ActionEvent ev) {
+          if (drawButton.isSelected()) {
+            startDrawing();
+          } else {
+            stopDrawing();
+          }
+        }
+      });
+
+    JPanel form = new JPanel(new java.awt.GridBagLayout());
+    Object [][] rows = {{"System", this.runSystemComboBox}, {"Size", this.runSizeComboBox}, {"Where it runs", this.runPlaceComboBox},
+                        {"Height above the floor (cm)", this.runHeightField}, {"Circuit", this.runCircuitComboBox},
+                        {"Status", this.runStatusComboBox}};
+    for (int row = 0; row < rows.length; row++) {
+      form.add(new JLabel((String)rows [row][0]), new java.awt.GridBagConstraints(0, row, 1, 1, 0, 0,
+          java.awt.GridBagConstraints.LINE_START, java.awt.GridBagConstraints.NONE, new java.awt.Insets(0, 0, 6, 10), 0, 0));
+      form.add((Component)rows [row][1], new java.awt.GridBagConstraints(1, row, 1, 1, 1, 0,
+          java.awt.GridBagConstraints.LINE_START, java.awt.GridBagConstraints.HORIZONTAL, new java.awt.Insets(0, 0, 6, 0), 0, 0));
+    }
+    JLabel help = new JLabel("<html><body style='width: 290px'>"
+        + "<b>Drawing a run</b><br>"
+        + "Click its points in the plan, one after the other.<br>"
+        + "&bull; On a device, the run is attached to it.<br>"
+        + "&bull; In a wall, the run follows the middle of the wall.<br>"
+        + "&bull; It turns at right angles: hold Shift for any angle.<br>"
+        + "&bull; Double-click or Enter ends it, Backspace removes its last point, Escape gives it up.<br><br>"
+        + "<b>Changing a run</b><br>"
+        + "Select it in the plan with the arrow tool, then drag its square handles, or drag one of its segments "
+        + "to pull a new point out of it. Delete removes the handle clicked last. A double-click on its line "
+        + "shows its properties and the table of its points.</body></html>");
+    help.setVerticalAlignment(JLabel.TOP);
+    help.setFont(help.getFont().deriveFont(Font.PLAIN));
+    help.setForeground(new Color(0x505050));
+    this.runHintLabel.setFont(this.runHintLabel.getFont().deriveFont(Font.PLAIN));
+    this.runStatusComboBox.setRenderer(new DefaultListCellRenderer() {
+        @Override
+        public Component getListCellRendererComponent(JList list, Object value, int index, boolean selected, boolean focus) {
+          return super.getListCellRendererComponent(list, "as_built".equals(value) ? "As built: seen or measured"
+              : "proposed".equals(value) ? "Proposed: to be done" : "Assumed: where it may be", index, selected, focus);
+        }
+      });
+    help.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(0xD0D0D0)),
+        BorderFactory.createEmptyBorder(10, 0, 0, 0)));
+    this.runHintLabel.setVerticalAlignment(JLabel.TOP);
+    this.runHintLabel.setPreferredSize(new java.awt.Dimension(330, 62));
+    JPanel drawPanel = new JPanel(new BorderLayout(0, 6));
+    drawPanel.add(this.drawButton, BorderLayout.NORTH);
+    drawPanel.add(this.runHintLabel, BorderLayout.CENTER);
+    JPanel top = new JPanel(new BorderLayout(0, 10));
+    top.add(form, BorderLayout.NORTH);
+    top.add(help, BorderLayout.CENTER);
+    JPanel panel = new JPanel(new BorderLayout(0, 8));
+    panel.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+    panel.add(top, BorderLayout.CENTER);
+    panel.add(drawPanel, BorderLayout.SOUTH);
+    updateRunOptions(true);
+    return panel;
+  }
+
+  private String getRunSystem() {
+    return (String)this.runSystemComboBox.getSelectedItem();
+  }
+
+  /**
+   * Returns the height a run drawn at a height has by default: the one of the outlets, of the stubs and of the registers.
+   */
+  private static int getDefaultRunHeight(String system) {
+    return system.startsWith("plumbing.supply") ? 50 : system.startsWith("plumbing") ? 20 : 30;
+  }
+
+  private boolean updatingRunOptions;
+
+  /**
+   * Shows the sizes and the usual place of the system chosen, and gives the options to the tool.
+   */
+  private void updateRunOptions(boolean systemChanged) {
+    if (this.updatingRunOptions) {
+      return;
+    }
+    this.updatingRunOptions = true;
+    try {
+      String system = getRunSystem();
+      if (systemChanged) {
+        List<String> sizes = HomeSystems.getRunSizes(system);
+        this.runSizeComboBox.setModel(new DefaultComboBoxModel(sizes.toArray()));
+        this.runSizeComboBox.setSelectedItem(sizes.get(0));
+        this.runPlaceComboBox.setSelectedIndex("floor".equals(HomeSystems.getRunPlace(system)) ? 1 : 0);
+      }
+      String place = RUN_PLACES [this.runPlaceComboBox.getSelectedIndex()];
+      boolean custom = "height".equals(place);
+      if (!custom) {
+        this.runHeightField.setText(String.valueOf(Math.round(HomeSystems.getRunHeight(this.home, this.home.getSelectedLevel(), place))));
+      } else if (!this.runHeightField.isEnabled()) {
+        this.runHeightField.setText(String.valueOf(getDefaultRunHeight(system)));
+      }
+      this.runHeightField.setEnabled(custom);
+      this.runCircuitComboBox.setEnabled(system.startsWith("electrical"));
+      this.drawButton.setEnabled(this.plan != null);
+    } finally {
+      this.updatingRunOptions = false;
+    }
+    updateRunTool();
+    if (!this.drawButton.isSelected()) {
+      setRunHint("\"Draw in the plan\" draws a " + getRunKind() + " through the points you click.");
+    }
+  }
+
+  private String getRunKind() {
+    String system = getRunSystem();
+    return system.startsWith("hvac") ? "duct" : system.startsWith("plumbing") ? "pipe" : "cable";
+  }
+
+  private void setRunHint(String text) {
+    this.runHintLabel.setText("<html><body style='width: 290px'>" + text.replace("&", "&amp;").replace("<", "&lt;") + "</body></html>");
+  }
+
+  /**
+   * Gives the tool that draws the runs the options chosen.
+   */
+  private void updateRunTool() {
+    if (this.runTool == null || this.updatingRunOptions) {
+      return;
+    }
+    double height = getDefaultRunHeight(getRunSystem());
+    try {
+      height = Double.parseDouble(this.runHeightField.getText().trim().replace(',', '.'));
+    } catch (NumberFormatException ex) {
+      // Its usual height
+    }
+    Object size = this.runSizeComboBox.getEditor().getItem();
+    Object circuit = this.runCircuitComboBox.getEditor().getItem();
+    this.runTool.setOptions(getRunSystem(), size != null ? size.toString() : null,
+        RUN_PLACES [this.runPlaceComboBox.getSelectedIndex()], Math.max(-1000, Math.min(3000, height)),
+        (String)this.runStatusComboBox.getSelectedItem(),
+        this.runCircuitComboBox.isEnabled() && circuit != null ? circuit.toString() : null);
+  }
+
+  /**
+   * Shows the tab of the runs.
+   */
+  public void showRuns() {
+    this.tabbedPane.setSelectedIndex(1);
+  }
+
+  /**
+   * Gives the pointer of the plan to the tool that draws a run.
+   */
+  private void startDrawing() {
+    if (this.plan == null) {
+      return;
+    }
+    stopPlacing();
+    if (this.runTool == null) {
+      this.runTool = new PlanRunTool(this.home, this.plan, this.runner, new PlanRunTool.Listener() {
+          public void hintChanged(String hint) {
+            setRunHint(hint);
+          }
+
+          public void runDrawn(String answer) {
+            // The sentence about what was added
+            String result = "Nothing was drawn.";
+            for (String line : answer.split("\n")) {
+              if (line.startsWith("Added") || line.startsWith("Couldn't") || line.startsWith("Ignored")) {
+                result = line;
+                break;
+              }
+            }
+            int end = result.indexOf(". It is inside the walls");
+            setRunHint(result.substring(0, end > 0 ? end : result.length()).replace("Added the run ", "Drew the run ")
+                + ". Click to start an other one.");
+          }
+
+          public void stopAsked() {
+            stopDrawing();
+          }
+        });
+    }
+    this.drawButton.setSelected(true);
+    updateRunTool();
+    this.plan.setPointerTool(this.runTool);
+    setRunHint("Click where the " + getRunKind() + " starts: on a device to attach it, in a wall to follow it, or anywhere. "
+        + "Escape puts the tool away.");
+  }
+
+  /**
+   * Gives the pointer of the plan back to its modes if the tool that draws a run has it.
+   */
+  public void stopDrawing() {
+    this.drawButton.setSelected(false);
+    if (this.runTool != null && this.plan != null && this.plan.getPointerTool() == this.runTool) {
+      this.runTool.cancel();
+      this.plan.setPointerTool(null);
+      setRunHint("\"Draw in the plan\" draws a " + getRunKind() + " through the points you click.");
+    }
   }
 
   /**
@@ -475,7 +793,7 @@ public class SystemsPalette extends JDialog {
     }
     final HomeSystems.DeviceType type = getSelectedType();
     if (!this.placeButton.isSelected() || type == null) {
-      if (this.plan.getPointerTool() != null) {
+      if (this.plan.getPointerTool() != null && this.plan.getPointerTool() != this.runTool) {
         this.plan.setPointerTool(null);
       }
       if (this.escapeTaken) {
@@ -490,6 +808,7 @@ public class SystemsPalette extends JDialog {
               + ("wall".equals(type.mount) ? " on the wall under the pointer." : " where the pointer is."));
       return;
     }
+    stopDrawing();
     setStatus("Move over " + ("wall".equals(type.mount) ? "a wall" : "the plan") + " and click. Escape or the button stops.");
     if (!this.escapeTaken) {
       // Escape in the plan stops placing
@@ -599,6 +918,11 @@ public class SystemsPalette extends JDialog {
       command.put("circuit", circuit.toString().trim());
     }
     command.put("status", this.statusComboBox.getSelectedItem());
+    Runnable placedListener = this.onceListener;
+    boolean once = this.onceOptions != null;
+    if (once) {
+      command.putAll(this.onceOptions);
+    }
     String answer = this.runner.run(command);
     // The sentence about what was added
     String result = "Nothing was placed.";
@@ -610,6 +934,13 @@ public class SystemsPalette extends JDialog {
     }
     setStatus(result.replace("Added the ", "Placed the "));
     this.plan.systemsChanged();
+    if (once) {
+      // The one device that was asked is placed
+      stopPlacing();
+      if (placedListener != null && result.startsWith("Added")) {
+        placedListener.run();
+      }
+    }
   }
 
   /**
@@ -628,7 +959,8 @@ public class SystemsPalette extends JDialog {
     }
     Color color = this.place != null && this.place.inOpening ? new Color(0xC0392B)
         : "plumbing".equals(type.category) ? new Color(0x1F618D)
-        : "hvac".equals(type.category) ? new Color(0x1E8449) : new Color(0xA93226);
+        : "hvac".equals(type.category) ? new Color(0x1E8449)
+        : "lowvoltage".equals(type.category) ? new Color(0x6C3483) : new Color(0xA93226);
     AffineTransform transform = g2D.getTransform();
     g2D.translate(x, y);
     g2D.rotate(this.place != null ? this.place.angle : 0);

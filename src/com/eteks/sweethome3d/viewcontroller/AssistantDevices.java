@@ -35,7 +35,11 @@ import java.util.Map;
 final class AssistantDevices {
   /** The systems, each one a layer: a device has the tag of its system and the one of its trade. */
   static final List<String> SYSTEMS = Arrays.asList("electrical.power", "electrical.lighting", "electrical.low_voltage",
-      "electrical.panels", "plumbing.supply", "plumbing.dwv", "plumbing.gas", "hvac.supply", "hvac.return", "hvac.equipment");
+      "electrical.panels", "lowvoltage.data", "lowvoltage.phone", "lowvoltage.coax", "lowvoltage.fiber", "lowvoltage.security",
+      "lowvoltage.audio", "lowvoltage.control", "plumbing.supply", "plumbing.dwv", "plumbing.gas", "hvac.supply", "hvac.return",
+      "hvac.equipment");
+  /** The layer of the low voltage of the homes made before it had its own systems: still read, not given to new work. */
+  static final String OLD_LOW_VOLTAGE = "electrical.low_voltage";
 
   /** The colors of the cover plates. */
   static final List<String> PLATES = Arrays.asList("white", "ivory", "almond", "gray", "black", "brass", "nickel", "bronze", "stainless");
@@ -117,14 +121,16 @@ final class AssistantDevices {
    */
   static String getSystem(AssistantSymbols.Type type) {
     String name = type.name;
-    if (name.equals("panel")) {
+    if (AssistantSymbols.LOW_VOLTAGE.equals(type.category)) {
+      return getLowVoltageSystem(name);
+    } else if (name.equals("panel")) {
       return "electrical.panels";
     } else if (name.contains("outlet") || name.equals("junction_box")) {
       return "electrical.power";
     } else if (name.contains("switch") || name.contains("light") || name.equals("fan") || name.equals("exhaust_fan")) {
       return "electrical.lighting";
     } else if (AssistantSymbols.ELECTRICAL.equals(type.category)) {
-      return "electrical.low_voltage";
+      return "electrical.power";
     } else if (name.equals("gas_stub")) {
       return "plumbing.gas";
     } else if (name.contains("drain") || name.equals("toilet_rough") || name.equals("cleanout")) {
@@ -140,6 +146,112 @@ final class AssistantDevices {
     }
   }
 
+  // ---- Low voltage: data, phone, coax, fiber, security, audio and control ----
+
+  private static String getLowVoltageSystem(String name) {
+    if (name.equals("phone") || name.equals("demarc")) {
+      return "lowvoltage.phone";
+    } else if (name.equals("tv")) {
+      return "lowvoltage.coax";
+    } else if (name.equals("fiber") || name.equals("ont")) {
+      return "lowvoltage.fiber";
+    } else if (name.equals("keypad") || name.equals("motion_sensor") || name.equals("contact") || name.endsWith("camera")
+               || name.equals("smoke_detector")) {
+      return "lowvoltage.security";
+    } else if (name.endsWith("speaker") || name.equals("volume_control")) {
+      return "lowvoltage.audio";
+    } else if (name.equals("thermostat") || name.equals("doorbell") || name.equals("chime")) {
+      return "lowvoltage.control";
+    }
+    return "lowvoltage.data";
+  }
+
+  /**
+   * Returns the system of a device of a home: the one of its type, or the low voltage layer of the
+   * electrical trade for a device placed before low voltage had its own systems, which keeps it.
+   */
+  static String getSystem(com.eteks.sweethome3d.model.HomePieceOfFurniture piece, AssistantSymbols.Type type) {
+    if (AssistantSymbols.LOW_VOLTAGE.equals(type.category)
+        && HomeItemTags.getTags(piece).contains(OLD_LOW_VOLTAGE)) {
+      return OLD_LOW_VOLTAGE;
+    }
+    return getSystem(type);
+  }
+
+  /**
+   * Returns <code>true</code> if a system carries low voltage.
+   */
+  static boolean isLowVoltage(String system) {
+    return system != null && (system.startsWith("lowvoltage.") || system.startsWith(OLD_LOW_VOLTAGE));
+  }
+
+  /**
+   * Returns <code>true</code> if a type of device is counted on a circuit of a panel: the electrical ones,
+   * and the low voltage ones that homes fed from a circuit before they had their own systems.
+   */
+  static boolean isOnCircuit(AssistantSymbols.Type type) {
+    return AssistantSymbols.ELECTRICAL.equals(type.category)
+        || type.name.matches("smoke_detector|thermostat|doorbell|data|tv");
+  }
+
+  /**
+   * Returns the usual sizes of the runs of a system, the default one first.
+   */
+  static List<String> getRunSizes(String system) {
+    if ("lowvoltage.data".equals(system)) {
+      return Arrays.asList("Cat6", "Cat6A", "Cat5e");
+    } else if ("lowvoltage.phone".equals(system)) {
+      return Arrays.asList("Cat3 2-pair", "Cat3 4-pair");
+    } else if ("lowvoltage.coax".equals(system)) {
+      return Arrays.asList("RG6", "RG6 quad", "RG11");
+    } else if ("lowvoltage.fiber".equals(system)) {
+      return Arrays.asList("single-mode", "multimode OM3", "multimode OM4", "duplex LC");
+    } else if ("lowvoltage.security".equals(system)) {
+      return Arrays.asList("alarm 22/4", "alarm 22/2", "camera Cat6");
+    } else if ("lowvoltage.audio".equals(system)) {
+      return Arrays.asList("speaker 16/2", "speaker 14/2", "speaker 16/4");
+    } else if ("lowvoltage.control".equals(system)) {
+      return Arrays.asList("thermostat 18/5", "doorbell 18/2");
+    } else if (OLD_LOW_VOLTAGE.equals(system)) {
+      return Arrays.asList("Cat6", "RG6", "18/2");
+    } else if ("electrical.lighting".equals(system)) {
+      return Arrays.asList("14/2 NM", "14/3 NM", "12/2 NM");
+    } else if (system != null && system.startsWith("electrical")) {
+      return Arrays.asList("14/2 NM", "12/2 NM", "14/3 NM", "12/3 NM", "10/2 NM", "10/3 NM", "8/3 NM", "6/3 NM");
+    } else if ("plumbing.supply".equals(system)) {
+      return Arrays.asList("1/2 in PEX", "3/4 in PEX", "1 in PEX", "1/2 in copper", "3/4 in copper");
+    } else if ("plumbing.dwv".equals(system)) {
+      return Arrays.asList("2 in PVC", "1 1/2 in PVC", "3 in PVC", "4 in PVC", "2 in ABS", "3 in ABS");
+    } else if ("plumbing.gas".equals(system)) {
+      return Arrays.asList("1/2 in gas", "3/4 in gas", "1 in gas");
+    } else if ("hvac.return".equals(system)) {
+      return Arrays.asList("6 in duct", "10 in duct", "12 in duct", "14 in duct", "16 in duct");
+    }
+    return Arrays.asList("6 in duct", "4 in duct", "8 in duct", "10 in duct", "6 in flex", "8 in flex");
+  }
+
+  /**
+   * Returns {diameter in cm, color} of a low voltage cable.
+   */
+  static Object [] getLowVoltageCable(String system, String size) {
+    String text = size != null ? size.toLowerCase(Locale.ENGLISH) : "";
+    if ("lowvoltage.phone".equals(system)) {
+      return new Object [] {Double.valueOf(0.5), Integer.valueOf(0xD8D2C0)};
+    } else if ("lowvoltage.coax".equals(system)) {
+      return new Object [] {Double.valueOf(text.contains("11") ? 1 : 0.7), Integer.valueOf(text.contains("quad") ? 0x3A3A3A : 0x1E1E1E)};
+    } else if ("lowvoltage.fiber".equals(system)) {
+      // Yellow for single-mode, aqua for the multimode of 50 microns
+      return new Object [] {Double.valueOf(0.5), Integer.valueOf(text.contains("multi") || text.contains("om") ? 0x00B8C4 : 0xF2C200)};
+    } else if ("lowvoltage.security".equals(system)) {
+      return new Object [] {Double.valueOf(text.contains("cat") ? 0.6 : 0.5), Integer.valueOf(text.contains("cat") ? 0x2E6FD0 : 0xE9E9E4)};
+    } else if ("lowvoltage.audio".equals(system)) {
+      return new Object [] {Double.valueOf(text.contains("14") || text.contains("/4") ? 0.8 : 0.7), Integer.valueOf(0xB9B2A3)};
+    } else if ("lowvoltage.control".equals(system)) {
+      return new Object [] {Double.valueOf(0.5), Integer.valueOf(0x8B5A2B)};
+    }
+    return new Object [] {Double.valueOf(text.contains("6a") ? 0.75 : 0.6), Integer.valueOf(0x2E6FD0)};
+  }
+
   /**
    * Returns <code>true</code> if a type of symbol is a piece of equipment of the heating and the cooling.
    */
@@ -152,7 +264,7 @@ final class AssistantDevices {
    * Returns <code>true</code> if a type of symbol is a switch.
    */
   static boolean isSwitch(AssistantSymbols.Type type) {
-    return type.name.endsWith("switch");
+    return type.name.endsWith("switch") && !AssistantSymbols.LOW_VOLTAGE.equals(type.category);
   }
 
   /**
@@ -174,7 +286,8 @@ final class AssistantDevices {
    */
   static boolean hasPlate(AssistantSymbols.Type type) {
     return isSwitch(type) || isOutlet(type) && !type.name.equals("floor_outlet")
-        || type.name.equals("data") || type.name.equals("tv");
+        || type.name.equals("data") || type.name.equals("tv") || type.name.equals("phone") || type.name.equals("fiber")
+        || type.name.equals("volume_control");
   }
 
   /**
@@ -349,6 +462,27 @@ final class AssistantDevices {
         parts.add(disc(x, front + 0.6, middle, 0.9, 0.9, 0xC9A24A));
         parts.add(disc(x, front + 0.05, middle + 4.2, 0.55, 0.1, 0xB8B8B4));
         parts.add(disc(x, front + 0.05, middle - 4.2, 0.55, 0.1, 0xB8B8B4));
+      } else if ("phone".equals(name)) {
+        // A smaller jack with its tab at the bottom
+        parts.add(part("box", x, front + 0.2, middle - 0.7, 1.5, 0.4, 1.4, deviceColor));
+        parts.add(part("box", x, front + 0.42, middle - 0.4, 0.95, 0.05, 0.8, dark));
+        parts.add(part("box", x, front + 0.42, middle - 0.62, 0.4, 0.05, 0.25, dark));
+        parts.add(disc(x, front + 0.05, middle + 4.2, 0.55, 0.1, 0xB8B8B4));
+        parts.add(disc(x, front + 0.05, middle - 4.2, 0.55, 0.1, 0xB8B8B4));
+      } else if ("fiber".equals(name)) {
+        // A duplex LC adapter, two square ports side by side in a blue body
+        parts.add(part("box", x, front + 0.3, middle - 0.75, 2, 0.6, 1.5, 0x2F6FB5));
+        parts.add(part("box", x - 0.48, front + 0.62, middle - 0.4, 0.62, 0.05, 0.8, dark));
+        parts.add(part("box", x + 0.48, front + 0.62, middle - 0.4, 0.62, 0.05, 0.8, dark));
+        parts.add(disc(x, front + 0.05, middle + 4.2, 0.55, 0.1, 0xB8B8B4));
+        parts.add(disc(x, front + 0.05, middle - 4.2, 0.55, 0.1, 0xB8B8B4));
+      } else if ("volume_control".equals(name)) {
+        // A knob in the opening of a rocker
+        parts.add(part("box", x, front + 0.1, middle - 3.35, 3.3, 0.2, 6.7, deviceColor));
+        parts.add(disc(x, front + 0.75, middle, 2.4, 1.1, deviceColor));
+        parts.add(part("box", x, front + 1.32, middle + 0.45, 0.22, 0.05, 0.7, dark));
+        parts.add(disc(x, front + 0.05, middle + 4.2, 0.55, 0.1, plateColor == deviceColor ? 0xD9D8D2 : plateColor));
+        parts.add(disc(x, front + 0.05, middle - 4.2, 0.55, 0.1, plateColor == deviceColor ? 0xD9D8D2 : plateColor));
       } else if ("toggle".equals(style)) {
         parts.add(part("box", x, front + 0.08, middle - 1.2, 1.05, 0.16, 2.4, deviceColor));
         // The lever, up when the switch is on
