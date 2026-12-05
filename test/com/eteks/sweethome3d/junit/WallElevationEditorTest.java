@@ -78,9 +78,13 @@ public class WallElevationEditorTest {
   private WallElevationCanvas          canvas;
   private Wall                         wall;
   private String                       previousNo3D;
+  private java.util.Locale             previousLocale;
 
   @Before
   public void setUp() throws Exception {
+    // Lengths are written with the decimal separator of the default locale, which other tests may have changed
+    this.previousLocale = java.util.Locale.getDefault();
+    java.util.Locale.setDefault(java.util.Locale.US);
     this.previousNo3D = System.getProperty("com.eteks.sweethome3d.no3D");
     System.setProperty("com.eteks.sweethome3d.no3D", "true");
     this.home = new Home(250);
@@ -130,6 +134,7 @@ public class WallElevationEditorTest {
 
   @After
   public void tearDown() {
+    java.util.Locale.setDefault(this.previousLocale);
     this.editor.dispose();
     if (this.previousNo3D == null) {
       System.clearProperty("com.eteks.sweethome3d.no3D");
