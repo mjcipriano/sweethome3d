@@ -65,8 +65,29 @@ public final class AssistantHelp {
           + "window_schedule room_schedule schedule export_schedule add_symbol add_symbols symbol_schedule list_symbols "
           + "framing_estimate find_duplicates find_floating optimize_models"},
       {"Building systems: electrical, plumbing and HVAC devices", "add_device modify_device adopt_device add_panel connect "
-          + "set_device_state add_circuit import_directory system_schedule add_bath_accessory auto_layout_systems check_systems set_plan_preset add_run route_circuit list_devices modify_run split_run join_runs list_runs list_wall_items set_wall_studs list_wall_studs"},
+          + "set_device_state add_circuit import_directory system_schedule add_bath_accessory auto_layout_systems check_systems set_plan_preset add_run route_circuit reroute list_devices modify_run split_run join_runs list_runs migrate_low_voltage list_wall_items set_wall_studs list_wall_studs"},
       {"Undo groups and help", "begin_group help get_capabilities"}};
+
+  /** The commands that have no line of their own in the reference: each is told with another one. */
+  private static final String [][] ALIASES = {{"add_symbol", "add_device"}, {"modify_symbol", "modify_device"},
+      {"list_symbols", "list_devices"}, {"modify_circuit", "add_circuit"}, {"delete_circuit", "add_circuit"},
+      {"list_circuits", "add_circuit"}, {"route_run", "add_run"}, {"join_run", "join_runs"}, {"reroute_runs", "reroute"},
+      {"reroute_run", "reroute"}, {"connect_devices", "connect"}, {"add_accessory", "add_bath_accessory"},
+      {"remove_background_image", "set_background_image"}, {"end_group", "begin_group"}, {"ungroup", "group"}, {"unlock", "lock"},
+      {"lock_base_plan", "lock"}, {"unlock_base_plan", "lock"}, {"list_fence_styles", "add_fence"}, {"list_species", "add_tree"},
+      {"search_textures", "set_texture"}, {"remove_state", "rename_state"}};
+
+  /**
+   * Returns the names of the commands of the building systems that <code>help</code> lists in their group.
+   */
+  public static List<String> getBuildingSystemsCommands() {
+    for (String [] group : GROUPS) {
+      if (group [0].startsWith("Building systems")) {
+        return Arrays.asList(group [1].split(" "));
+      }
+    }
+    return new ArrayList<String>();
+  }
 
   /**
    * A command of the reference.
@@ -219,6 +240,18 @@ public final class AssistantHelp {
         found = entry;
       }
     }
+    String alias = null;
+    for (String [] other : ALIASES) {
+      if (found == null && other [0].equals(command)) {
+        // A command described with another one
+        for (Entry entry : entries) {
+          if (entry.name.equals(other [1])) {
+            found = entry;
+            alias = other [0];
+          }
+        }
+      }
+    }
     if (found == null) {
       // A command told about in the description of another one
       String result = search(entries, command);
@@ -230,7 +263,8 @@ public final class AssistantHelp {
       return result.startsWith("Nothing") ? "No command \"" + command + "\". {\"action\":\"help\"} lists the commands."
           : "\"" + command + "\" has no entry of its own. " + result;
     }
-    StringBuilder text = new StringBuilder(found.name + "\nSyntax: " + found.syntax);
+    StringBuilder text = new StringBuilder((alias != null ? alias + " is described with " + found.name + ", which takes the same keys"
+        + (alias.startsWith("list_") ? " (it lists what " + found.name + " made)" : "") + ".\n" : "") + found.name + "\nSyntax: " + found.syntax);
     if (found.description.length() > 0) {
       text.append("\n").append(found.description);
     }

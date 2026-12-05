@@ -1558,6 +1558,9 @@ public class HomeMCPHandler {
         + "electrical, plumbing or hvac (the devices of that trade over faded furniture, with their switch legs and "
         + "their circuits), everything",
         "architectural", "electrical", "plumbing", "hvac", "everything"));
+    imageProperties.put("highlight_circuit", property("string", "The name of a circuit to check in the plan, as the plan "
+        + "window highlights one: its devices are ringed and its runs drawn in full, the other devices and runs dimmed. "
+        + "For this picture only; with the electrical preset if the home shows no device"));
     imageProperties.put("systems_legend", property("boolean",
         "true to draw the legend of the devices shown - their symbol, what they are and their count - at the right of the picture"));
     imageProperties.put("studs", property("boolean",
@@ -2545,10 +2548,60 @@ public class HomeMCPHandler {
     if (presetGiven && HomeSystems.getPreset((String)arguments.get("preset")) == null) {
       return toolResult("\"preset\" is one of " + HomeSystems.getPresets() + ".", true);
     }
+    // The circuit that is highlighted, for this picture only
+    String highlightedCircuit = string(arguments, "highlight_circuit") != null ? string(arguments, "highlight_circuit").trim() : null;
+    String highlightText = "";
+    String homeHighlight = this.home.getProperty(HomeSystems.HIGHLIGHT_PROPERTY);
+    String highlightPreset = null;
+    if (highlightedCircuit != null) {
+      int highlightedDevices = 0;
+      int highlightedRuns = 0;
+      int otherLevels = 0;
+      Level drawnLevel = level != null ? level : this.home.getSelectedLevel();
+      List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>(HomeSystems.getDevices(this.home));
+      for (HomePieceOfFurniture piece : this.home.getFurniture()) {
+        if (HomeSystems.isRun(piece)) {
+          pieces.add(piece);
+        }
+      }
+      for (HomePieceOfFurniture piece : pieces) {
+        if (HomeCircuits.isOnCircuit(this.home, piece, highlightedCircuit)) {
+          if (piece.getLevel() != null && drawnLevel != null && piece.getLevel() != drawnLevel) {
+            otherLevels++;
+          } else if (HomeSystems.isRun(piece)) {
+            highlightedRuns++;
+          } else {
+            highlightedDevices++;
+          }
+        }
+      }
+      if (highlightedDevices + highlightedRuns + otherLevels == 0) {
+        List<String> names = new ArrayList<String>();
+        for (HomeCircuits.Circuit circuit : HomeCircuits.getCircuits(this.home)) {
+          names.add(circuit.name);
+        }
+        return toolResult("No device and no run is on the circuit \"" + highlightedCircuit + "\". Circuits: " + names + ".", true);
+      }
+      String shownPreset = presetGiven ? HomeSystems.getPreset((String)arguments.get("preset")) : HomeSystems.getPreset(homePreset);
+      if (!presetGiven && "architectural".equals(shownPreset)) {
+        // A plan that shows no device shows no circuit
+        highlightPreset = "electrical";
+      }
+      highlightText = " The circuit \"" + highlightedCircuit + "\" is highlighted as in the plan window: " + highlightedDevices
+          + (highlightedDevices == 1 ? " device" : " devices") + " ringed and " + highlightedRuns
+          + (highlightedRuns == 1 ? " run" : " runs") + " drawn in full on this level, the other devices and runs dimmed"
+          + (otherLevels > 0 ? "; " + otherLevels + " more of its devices and runs are on other levels (\"level\" draws them)" : "")
+          + (highlightPreset != null ? "; drawn with the electrical preset, as the home shows no device" : "") + ".";
+    }
     byte [] image;
     try {
       if (presetGiven) {
         this.home.setProperty(HomeSystems.PRESET_PROPERTY, HomeSystems.getPreset((String)arguments.get("preset")));
+      } else if (highlightPreset != null) {
+        this.home.setProperty(HomeSystems.PRESET_PROPERTY, highlightPreset);
+      }
+      if (highlightedCircuit != null) {
+        this.home.setProperty(HomeSystems.HIGHLIGHT_PROPERTY, highlightedCircuit);
       }
       if (studsGiven) {
         this.home.setProperty(HomeWallStuds.SHOWN_PROPERTY, bool(arguments, "studs", false) ? "true" : null);
@@ -2571,8 +2624,11 @@ public class HomeMCPHandler {
       if (studsGiven) {
         this.home.setProperty(HomeWallStuds.SHOWN_PROPERTY, homeStuds);
       }
-      if (presetGiven) {
+      if (presetGiven || highlightPreset != null) {
         this.home.setProperty(HomeSystems.PRESET_PROPERTY, homePreset);
+      }
+      if (highlightedCircuit != null) {
+        this.home.setProperty(HomeSystems.HIGHLIGHT_PROPERTY, homeHighlight);
       }
       if (legendGiven) {
         this.home.setProperty(HomeSystems.LEGEND_PROPERTY, homeLegend);
@@ -2599,6 +2655,7 @@ public class HomeMCPHandler {
         }
       }
     }
+    overlayText += highlightText;
     Map<String, Object> result = imageResult(image);
     if (overlayText.length() > 0 && area == null) {
       ((List<Object>)result.get("content")).add(textContent(overlayText.trim()));
@@ -3107,7 +3164,7 @@ public class HomeMCPHandler {
         + (inspection.getCeilingElevation() > inspection.getFloorElevation()
             ? ", its ceiling expected " + Math.round(inspection.getCeilingElevation() - inspection.getFloorElevation()) + " cm above its floor"
             : "")
-        + ". " + (rendererText != null ? rendererText + ". " : "");
+        + ". " + (inspection.getNote() != null ? inspection.getNote() + ". " : "") + (rendererText != null ? rendererText + ". " : "");
     SunStudyView view = this.sunStudyView;
     byte [] sheet = view != null ? view.createContactSheet(images, inspection.getCaptions(), 3) : null;
     Map<String, Object> result;

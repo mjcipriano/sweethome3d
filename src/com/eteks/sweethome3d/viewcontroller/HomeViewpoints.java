@@ -654,10 +654,12 @@ public class HomeViewpoints {
     private final Pose []   poses;
     private final String [] captions;
     private final String [] descriptions;
+    private final String    note;
 
     private RoomInspection(float x, float y, float floorElevation, float eyeElevation, float ceilingElevation,
-                           Pose [] poses, String [] captions, String [] descriptions) {
+                           Pose [] poses, String [] captions, String [] descriptions, String note) {
       this.descriptions = descriptions;
+      this.note = note;
       this.x = x;
       this.y = y;
       this.floorElevation = floorElevation;
@@ -673,6 +675,14 @@ public class HomeViewpoints {
 
     public float getY() {
       return this.y;
+    }
+
+    /**
+     * Returns what to tell about the place of the camera - the furniture it was moved out of, or the one
+     * it couldn't leave - or <code>null</code>.
+     */
+    public String getNote() {
+      return this.note;
     }
 
     public float getFloorElevation() {
@@ -728,6 +738,41 @@ public class HomeViewpoints {
     float [] place = getMiddlePlace(room, places);
     float floorElevation = room.getLevel() != null ? room.getLevel().getElevation() : 0;
     List<HomeRoofs.Roof> roofs = HomeRoofs.get(home);
+    // Out of the furniture that stands at the height of the eyes, as the stairs of a stairwell: from inside
+    // a piece, a picture shows nothing but that piece
+    String note = null;
+    List<HomePieceOfFurniture> obstacles = getObstacles(home, room, getEyeElevation(home, roofs, room, place [0], place [1]));
+    if (!obstacles.isEmpty()) {
+      HomePieceOfFurniture around = getObstacleAt(obstacles, place [0], place [1], OBSTACLE_MARGIN);
+      List<float []> freePlaces = new ArrayList<float []>();
+      for (float [] other : places) {
+        if (getObstacleAt(obstacles, other [0], other [1], OBSTACLE_MARGIN) == null) {
+          // As far from the furniture as from the walls
+          double clearance = other [2];
+          for (HomePieceOfFurniture obstacle : obstacles) {
+            float [][] outline = obstacle.getPoints();
+            for (int i = 0; i < outline.length; i++) {
+              float [] start = outline [i];
+              float [] end = outline [(i + 1) % outline.length];
+              clearance = Math.min(clearance, java.awt.geom.Line2D.ptSegDist(start [0], start [1], end [0], end [1], other [0], other [1]));
+            }
+          }
+          freePlaces.add(new float [] {other [0], other [1], (float)clearance});
+        }
+      }
+      if (around != null && !freePlaces.isEmpty()) {
+        places = freePlaces;
+        place = getMiddlePlace(room, places);
+        note = "The camera stands at x " + Math.round(place [0]) + ", y " + Math.round(place [1]) + ", out of " + describe(around)
+            + " which stands in the middle of the room";
+      } else if (around != null) {
+        note = "No place of the room is out of " + describe(around) + ": the camera stands in it, and \"hide_ids\":[\""
+            + HomeItemIds.getId(around) + "\"] leaves it out of the pictures";
+      } else {
+        // The other points of view stay out of the furniture too
+        places = freePlaces;
+      }
+    }
     float eyeElevation = getEyeElevation(home, roofs, room, place [0], place [1]);
     float ceilingElevation = getCeilingElevation(home, roofs, room, place [0], place [1], floorElevation);
     // The height the pictures should reach: the ceiling when it's known, otherwise the top of the walls
@@ -787,7 +832,71 @@ public class HomeViewpoints {
     captions [5] = "From a corner";
     descriptions [5] = "from a corner of the room";
     return new RoomInspection(place [0], place [1], floorElevation, eyeElevation,
-        Float.isNaN(ceilingElevation) ? floorElevation : ceilingElevation, poses, captions, descriptions);
+        Float.isNaN(ceilingElevation) ? floorElevation : ceilingElevation, poses, captions, descriptions, note);
+  }
+
+  /** A camera stays this far from the furniture it can't stand in. */
+  private static final float OBSTACLE_MARGIN = 15;
+
+  private static String describe(HomePieceOfFurniture piece) {
+    String id = HomeItemIds.getId(piece);
+    return (id != null ? id + " " : "") + "\"" + piece.getName() + "\"";
+  }
+
+  /**
+   * Returns the furniture in a room that a camera at the elevation of the eyes would be inside of:
+   * the pieces of any level that stand from under the eyes to over them, as stairs, a wardrobe or a
+   * column, without the doors, the windows, and the devices and the runs of the building systems.
+   */
+  private static List<HomePieceOfFurniture> getObstacles(Home home, Room room, float eyeElevation) {
+    List<HomePieceOfFurniture> obstacles = new ArrayList<HomePieceOfFurniture>();
+    java.awt.geom.GeneralPath path = new java.awt.geom.GeneralPath();
+    float [][] points = room.getPoints();
+    for (int i = 0; i < points.length; i++) {
+      if (i == 0) {
+        path.moveTo(points [i][0], points [i][1]);
+      } else {
+        path.lineTo(points [i][0], points [i][1]);
+      }
+    }
+    path.closePath();
+    java.awt.geom.Area roomArea = new java.awt.geom.Area(path);
+    for (HomePieceOfFurniture piece : home.getFurniture()) {
+      if (!piece.isVisible() || piece.isDoorOrWindow() || HomeSystems.isDevice(piece) || HomeSystems.isRun(piece)
+          || piece.getLevel() != null && !piece.getLevel().isViewable()) {
+        continue;
+      }
+      float bottom = (piece.getLevel() != null ? piece.getLevel().getElevation() : 0) + piece.getElevation();
+      if (bottom > eyeElevation - 20 || bottom + piece.getHeight() < eyeElevation + 5) {
+        // Over the eyes, or under them as a table
+        continue;
+      }
+      java.awt.geom.GeneralPath outline = new java.awt.geom.GeneralPath();
+      float [][] piecePoints = piece.getPoints();
+      for (int i = 0; i < piecePoints.length; i++) {
+        if (i == 0) {
+          outline.moveTo(piecePoints [i][0], piecePoints [i][1]);
+        } else {
+          outline.lineTo(piecePoints [i][0], piecePoints [i][1]);
+        }
+      }
+      outline.closePath();
+      java.awt.geom.Area area = new java.awt.geom.Area(outline);
+      area.intersect(roomArea);
+      if (!area.isEmpty()) {
+        obstacles.add(piece);
+      }
+    }
+    return obstacles;
+  }
+
+  private static HomePieceOfFurniture getObstacleAt(List<HomePieceOfFurniture> obstacles, float x, float y, float margin) {
+    for (HomePieceOfFurniture obstacle : obstacles) {
+      if (obstacle.containsPoint(x, y, margin)) {
+        return obstacle;
+      }
+    }
+    return null;
   }
 
   /**

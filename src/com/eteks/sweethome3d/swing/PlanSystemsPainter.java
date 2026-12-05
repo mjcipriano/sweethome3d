@@ -242,6 +242,80 @@ final class PlanSystemsPainter {
     g.dispose();
   }
 
+  /** The longest name written beside a device in the plan. */
+  static final int MAX_LABEL_LENGTH = 24;
+
+  /**
+   * Returns the name written beside a device in the plan: the part of a long name before its first
+   * parenthesis or comma, of {@value #MAX_LABEL_LENGTH} characters at most, as "Main panel" for
+   * "Main panel (GE PowerMark Plus load center, 40 spaces, laundry room)". The whole name stays in
+   * the lists, the schedules and the tip of the piece.
+   */
+  static String getShortName(String name) {
+    String text = name.trim();
+    if (text.length() <= MAX_LABEL_LENGTH) {
+      return text;
+    }
+    int cut = text.length();
+    for (char separator : new char [] {'(', ',', '\n', ';'}) {
+      int index = text.indexOf(separator);
+      if (index >= 3 && index < cut) {
+        cut = index;
+      }
+    }
+    text = text.substring(0, cut).trim();
+    if (text.endsWith("-") || text.endsWith(":")) {
+      text = text.substring(0, text.length() - 1).trim();
+    }
+    if (text.length() > MAX_LABEL_LENGTH) {
+      // At the end of a word
+      int space = text.lastIndexOf(' ', MAX_LABEL_LENGTH - 1);
+      text = text.substring(0, space >= MAX_LABEL_LENGTH / 2 ? space : MAX_LABEL_LENGTH - 1).trim() + "\u2026";
+    }
+    return text;
+  }
+
+  /**
+   * Returns where to write the name of a device so that it covers no name of a room and no name of
+   * another device: its own place if it's free, otherwise the closest free place around the device,
+   * or <code>null</code> if there's none.
+   * @param bounds   the rectangle of the name written at the point (0, 0)
+   * @param x        where the name is written now
+   * @param reach    half the size of the device, with the gap between it and its name
+   * @param occupied the rectangles of the names that are written already
+   * @return the point where to write the name
+   */
+  static float [] getFreeLabelPlace(Rectangle2D bounds, float x, float y, float deviceX, float deviceY, float reach,
+                                    List<Rectangle2D> occupied) {
+    float width = (float)bounds.getWidth();
+    float height = (float)bounds.getHeight();
+    float sideX = reach + width / 2 + height * 0.3f;
+    // Under the device, over it, at its sides, then farther
+    float [][] places = {{x, y}, {deviceX, deviceY + reach + height}, {deviceX, deviceY - reach - height * 0.3f},
+        {deviceX + sideX, deviceY + height * 0.3f}, {deviceX - sideX, deviceY + height * 0.3f},
+        {deviceX + sideX, deviceY + reach + height}, {deviceX - sideX, deviceY + reach + height},
+        {deviceX + sideX, deviceY - reach - height * 0.3f}, {deviceX - sideX, deviceY - reach - height * 0.3f},
+        {deviceX, deviceY + reach + height * 2.3f}, {deviceX, deviceY - reach - height * 1.6f},
+        {deviceX + sideX, deviceY + reach + height * 2.3f}, {deviceX - sideX, deviceY + reach + height * 2.3f},
+        {deviceX + sideX, deviceY - reach - height * 1.6f}, {deviceX - sideX, deviceY - reach - height * 1.6f}};
+    float margin = height * 0.15f;
+    for (float [] place : places) {
+      Rectangle2D label = new Rectangle2D.Double(bounds.getX() + place [0] - margin, bounds.getY() + place [1] - margin,
+          bounds.getWidth() + 2 * margin, bounds.getHeight() + 2 * margin);
+      boolean free = true;
+      for (Rectangle2D other : occupied) {
+        if (other.intersects(label)) {
+          free = false;
+          break;
+        }
+      }
+      if (free) {
+        return place;
+      }
+    }
+    return null;
+  }
+
   /**
    * Returns the devices of a level that a plan with a preset shows.
    */

@@ -1761,7 +1761,7 @@ public class AssistantCommandExecutor {
   }
 
   /** The commands that run their own dry run and list what they would do. */
-  private static final List<String> DRY_RUN_ACTIONS = Arrays.asList("auto_layout_systems", "import_directory");
+  private static final List<String> DRY_RUN_ACTIONS = Arrays.asList("auto_layout_systems", "import_directory", "migrate_low_voltage");
   private static final List<String> DELETE_KEYS = Arrays.asList("action", "id", "ids", "target", "where", "names",
       "dry_run", "confirm", "comment", "note", "reason");
   /** A delete by <code>where</code> or <code>names</code> of more items than this asks to be confirmed. */

@@ -52,6 +52,10 @@ public final class HomeWallElevation {
   private static final int LINE_COLOR = 0xFF202020;
   private static final int RULER_COLOR = 0xFF4A4A4A;
   private static final int GUIDE_COLOR = 0xFF4F7CAC;
+  /** A part of a run shorter than this in the elevation is a point: a cable that goes through the thickness of the wall. */
+  private static final double MINIMUM_RUN_PART = 1;
+  /** A point of a run farther than this from the middle of a wall is at one of its sides. */
+  private static final double CROSSING_SIDE = 1;
 
   /**
    * What an elevation draws.
@@ -169,8 +173,10 @@ public final class HomeWallElevation {
     }
 
     /**
-     * Returns the parts of a run that are in the wall: each one is {distance of its first point, its
-     * height, its index among the points of the run, distance of its second point, its height, its index}.
+     * Returns the parts of a run that are in the wall: each one is {distance of its first end, its
+     * height, its index among the points of the run, distance of its second end, its height, its index,
+     * then the distance and the height of the two points of the run it lies between}. An end cut at
+     * the floor or at the top of the wall has the index -1: the point of the run is under or over it.
      */
     public List<double []> getSegments() {
       return this.segments;
@@ -406,6 +412,31 @@ public final class HomeWallElevation {
   }
 
   /**
+   * Returns the part of a segment of the elevation between two heights as {distance of its first end,
+   * its height, distance of its second end, its height, 1 if the first end was cut or 0, 1 if the second
+   * one was cut or 0}, or <code>null</code> if the segment is over or under these heights.
+   * @param start {distance along the wall, distance from its axis, height}
+   */
+  private static double [] clipToHeights(double [] start, double [] end, double low, double high) {
+    if (Math.max(start [2], end [2]) < low || Math.min(start [2], end [2]) > high) {
+      return null;
+    }
+    double [] part = {start [0], start [2], end [0], end [2], 0, 0};
+    for (int i = 0; i < 2; i++) {
+      double height = part [2 * i + 1];
+      double limit = height < low ? low : height > high ? high : height;
+      if (limit != height) {
+        double otherHeight = i == 0 ? end [2] : start [2];
+        double ratio = (limit - height) / (otherHeight - height);
+        part [2 * i] += ((i == 0 ? end [0] : start [0]) - part [2 * i]) * ratio;
+        part [2 * i + 1] = limit;
+        part [4 + i] = 1;
+      }
+    }
+    return part;
+  }
+
+  /**
    * Returns the distance from the left end of the drawing of a point of the wall.
    * Seen from its left side, the start of a wall is at the right.
    */
@@ -634,6 +665,10 @@ public final class HomeWallElevation {
       }
       text.append(asBuiltCount == count && count > 0 ? "." : ". " + (layout != null ? "The assumed studs are" : "It is")
           + " the layout of the framing estimate, not a survey: check with a stud finder before drilling.");
+      String boxes = HomeWallStuds.describeBoxes(this.home, this.wall);
+      if (boxes.length() > 0) {
+        text.append(boxes.substring(1)).append('.');
+      }
     }
 
     // Doors and windows
@@ -696,11 +731,17 @@ public final class HomeWallElevation {
         Item item = null;
         boolean crosses = false;
         int index = -1;
+        // The last point at a side of the wall, out of its middle, and whether the run was in the wall since
+        double [] sidePoint = null;
+        boolean inWallSinceSide = false;
+        List<Item> crossingItems = new ArrayList<Item>();
+        List<String> crossingTexts = new ArrayList<String>();
         for (Object value : (List<?>)run.get("points")) {
           index++;
           if (!(value instanceof List) || ((List<?>)value).size() < 3 || !(((List<?>)value).get(0) instanceof Number)
               || !(((List<?>)value).get(1) instanceof Number) || !(((List<?>)value).get(2) instanceof Number)) {
             previous = null;
+            sidePoint = null;
             continue;
           }
           double x = ((Number)((List<?>)value).get(0)).doubleValue() - this.wall.getXStart();
@@ -710,36 +751,82 @@ public final class HomeWallElevation {
           if (previous != null) {
             boolean previousInside = Math.abs(previous [1]) <= reach && previous [0] >= -5 && previous [0] <= this.length + 5;
             boolean inside = Math.abs(point [1]) <= reach && point [0] >= -5 && point [0] <= this.length + 5;
-            if (previousInside && inside && point [2] < top + 5 && previous [2] > -5) {
-              shapes.add(shape("line", new float [] {getX(previous [0]), getY(previous [2]), getX(point [0]), getY(point [2])},
+            // The part of a segment in the wall that is between its floor and its top: a cable that goes up
+            // from a panel or a switch has no length in the plan, and goes on over the top of the wall
+            double [] part = previousInside && inside ? clipToHeights(previous, point, -5, top + 5) : null;
+            if (part != null && Math.hypot(part [2] - part [0], part [3] - part [1]) >= MINIMUM_RUN_PART) {
+              shapes.add(shape("line", new float [] {getX(part [0]), getY(part [1]), getX(part [2]), getY(part [3])},
                   null, color, 3, null));
               if (item == null) {
-                item = new Item(Item.Kind.RUN, piece, null, previous [0], point [0], previous [2], point [2], false);
+                item = new Item(Item.Kind.RUN, piece, null, part [0], part [2], part [1], part [3], false);
               }
-              item.segments.add(new double [] {previous [0], previous [2], previousIndex, point [0], point [2], index});
-            } else if (previous [1] * point [1] < 0 && !(previousInside && inside)) {
-              // Through the wall
-              double ratio = previous [1] / (previous [1] - point [1]);
-              double offset = previous [0] + (point [0] - previous [0]) * ratio;
-              double crossHeight = previous [2] + (point [2] - previous [2]) * ratio;
+              // An end cut at the floor or at the top of the wall isn't a point of the run
+              item.segments.add(new double [] {part [0], part [1], part [4] == 0 ? previousIndex : -1,
+                  part [2], part [3], part [5] == 0 ? index : -1, previous [0], previous [2], point [0], point [2]});
+              inWallSinceSide = true;
+            }
+          }
+          if (Math.abs(point [1]) > CROSSING_SIDE) {
+            if (sidePoint != null && previous != null && sidePoint [1] * point [1] < 0 && !inWallSinceSide) {
+              // Through the wall: from one of its sides to the other one, without a part along it
+              double offset = previous [0];
+              double crossHeight = previous [2];
+              if (previous [1] * point [1] < 0) {
+                double ratio = previous [1] / (previous [1] - point [1]);
+                offset = previous [0] + (point [0] - previous [0]) * ratio;
+                crossHeight = previous [2] + (point [2] - previous [2]) * ratio;
+              }
               if (offset >= 0 && offset <= this.length && crossHeight >= -5 && crossHeight <= top + 5) {
                 shapes.add(shape("circle", new float [] {getX(offset), getY(crossHeight), getX(offset) + 5, getY(crossHeight)},
                     0xFFFFFFFF, color, 2.5f, null));
-                this.items.add(new Item(Item.Kind.CROSSING, piece, null, offset, offset, crossHeight, crossHeight, false));
-                text.append(' ').append(HomeItemIds.getId(piece)).append(" \"").append(piece.getName()).append("\" goes through the wall at ")
-                    .append(format(getAbscissa(offset))).append(" cm, ").append(format(crossHeight)).append(" cm high (circle).");
-                crosses = true;
+                crossingItems.add(new Item(Item.Kind.CROSSING, piece, null, offset, offset, crossHeight, crossHeight, false));
+                crossingTexts.add(" " + HomeItemIds.getId(piece) + " \"" + piece.getName() + "\" goes through the wall at "
+                    + format(getAbscissa(offset)) + " cm, " + format(crossHeight) + " cm high (circle).");
               }
             }
+            sidePoint = point;
+            inWallSinceSide = false;
           }
           previous = point;
           previousIndex = index;
+        }
+        for (int i = 0; i < crossingItems.size(); i++) {
+          // A run in the wall isn't told again where it leaves it, at the same place
+          Item crossing = crossingItems.get(i);
+          boolean atRun = false;
+          if (item != null) {
+            for (double [] segment : item.segments) {
+              atRun |= java.awt.geom.Line2D.ptSegDist(segment [0], segment [1], segment [3], segment [4],
+                  crossing.getOffset(), crossing.getHeight()) < 5;
+            }
+          }
+          if (!atRun) {
+            this.items.add(crossing);
+            text.append(crossingTexts.get(i));
+            crosses = true;
+          }
         }
         if (item != null) {
           this.items.add(item);
           runsInWall++;
           text.append(' ').append(HomeItemIds.getId(piece)).append(" \"").append(piece.getName()).append("\" runs in the wall")
-              .append(layer != null ? " (" + layer + ")" : "").append('.');
+              .append(layer != null ? " (" + layer + ")" : "");
+          boolean vertical = true;
+          for (double [] segment : item.segments) {
+            vertical &= Math.abs(segment [3] - segment [0]) < 0.5;
+          }
+          if (vertical) {
+            // Where to keep the drill away from
+            double low = Double.MAX_VALUE;
+            double high = -Double.MAX_VALUE;
+            for (double [] segment : item.segments) {
+              low = Math.min(low, Math.min(segment [1], segment [4]));
+              high = Math.max(high, Math.max(segment [1], segment [4]));
+            }
+            text.append(", straight up at ").append(format(getAbscissa(item.segments.get(0) [0]))).append(" cm, from ")
+                .append(format(Math.max(0, low))).append(" to ").append(format(Math.min(top, high))).append(" cm high");
+          }
+          text.append('.');
         }
         if (crosses) {
           crossings++;

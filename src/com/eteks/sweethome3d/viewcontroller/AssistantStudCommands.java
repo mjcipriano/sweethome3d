@@ -87,14 +87,19 @@ class AssistantStudCommands {
         + "with set_plan_preset \"studs\":true - as-built ones solid, assumed ones outlined - and the 3D view shows the framing "
         + "through X-ray walls; add_device \"snap\":\"studs\", framing_estimate, get_elevation_image and get_3d_image \"studs\":true "
         + "use the stored layout. Round walls have no studs. A stud at each end of a wall, king studs at the sides of each door "
-        + "and window, their header and their sill are always computed)\n"
+        + "and window, their header and their sill are always computed. A box recessed in the wall that doesn't fit beside a "
+        + "stud - a panel, a media_panel, any device wider than 30 cm as a manifold or a return grille - is framed the same "
+        + "way: the assumed studs behind it are cut, with a stud at each of its sides, a block over it and one under it. A stud "
+        + "that was measured is never cut: where one stands behind such a box, the box isn't framed and device_on_stud tells it)\n"
         + "  {\"action\":\"list_wall_studs\",\"ids\":[\"W1\"]}  (the studs of walls: status, spacing, offset, count and the "
-        + "position of each stud in cm from the start of its wall. Without ids, the walls that have a stored layout; \"all\":true "
-        + "for every wall. Changes nothing)\n"
+        + "position of each stud in cm from the start of its wall, the boxes that are framed as openings, and the devices whose "
+        + "box overlaps a stud (device_on_stud, with the stud and by how much). Without ids, the walls that have a stored "
+        + "layout; \"all\":true for every wall. Changes nothing)\n"
         + "  {\"action\":\"list_wall_items\",\"wall\":\"W1\",\"side\":\"left|right\"}  (what is on and in one side of a wall, "
         + "the text of get_elevation_image and of the window Elevation of the selected wall: its devices with their id, type, "
-        + "offset and height, its doors and windows, its studs and blocks, the runs in it with their points and the ones that "
-        + "go through it. Offsets are in cm from the start point of the wall, as add_device and modify_device take them with "
+        + "offset and height, its doors and windows, its studs and blocks, the boxes framed as openings and the ones that overlap a stud, the runs in it with their points "
+        + "as (offset, height) - a cable that goes straight up from a panel, a switch or an outlet too, with its own heights "
+        + "where it goes on past the top of the wall - and the ones that go through it from one side to the other. Offsets are in cm from the start point of the wall, as add_device and modify_device take them with "
         + "\"wall\", \"side\", \"offset\" and \"height\" (\"from\":\"end\" measures \"offset\" from the end point); heights "
         + "are above the floor, to the middle of each item. Without \"side\", the side of \"room\":\"R#\", or the one with the "
         + "most devices. Changes nothing)\n";
@@ -431,16 +436,23 @@ class AssistantStudCommands {
         case RUN :
           StringBuilder points = new StringBuilder();
           double [] last = null;
+          boolean vertical = true;
+          boolean pastWall = false;
           for (double [] segment : drawn.getSegments()) {
-            if (last == null || Math.abs(last [3] - segment [0]) > 0.01 || Math.abs(last [4] - segment [1]) > 0.01) {
-              points.append(points.length() > 0 ? "; " : "").append('(').append(format(segment [0])).append(", ")
-                  .append(format(segment [1])).append(')');
+            // The points of the run, with their own height where they are over the top of the wall or under its floor
+            if (last == null || Math.abs(last [8] - segment [6]) > 0.01 || Math.abs(last [9] - segment [7]) > 0.01) {
+              points.append(points.length() > 0 ? "; " : "").append('(').append(format(segment [6])).append(", ")
+                  .append(format(segment [7])).append(')');
             }
-            points.append(" > (").append(format(segment [3])).append(", ").append(format(segment [4])).append(')');
+            points.append(" > (").append(format(segment [8])).append(", ").append(format(segment [9])).append(')');
+            vertical &= Math.abs(segment [8] - segment [6]) < 0.5;
+            pastWall |= segment [2] < 0 || segment [5] < 0;
             last = segment;
           }
           runs.add(this.executor.getId(piece) + " \"" + piece.getName() + "\"" + (HomeSystems.getLayer(piece) != null
-              ? " " + HomeSystems.getLayer(piece) : "") + ": " + points);
+              ? " " + HomeSystems.getLayer(piece) : "") + ": " + points
+              + (vertical ? ", straight up in the wall at offset " + format(drawn.getSegments().get(0) [6]) : "")
+              + (pastWall ? " (it goes on past the " + format(elevation.getTopAt(drawn.getOffset())) + " cm of the wall)" : ""));
           break;
         case CROSSING :
           crossings.add(this.executor.getId(piece) + " \"" + piece.getName() + "\"" + (HomeSystems.getLayer(piece) != null
@@ -467,6 +479,13 @@ class AssistantStudCommands {
         text.append("\nStuds as built: ").append(join(asBuiltStuds));
       }
       appendItems(text, "Blocking", blocks, "none");
+      // The boxes that are framed, and the ones a stud stands behind
+      String boxes = HomeWallStuds.describeBoxes(this.home, wall);
+      if (boxes.length() > 0) {
+        for (String line : boxes.substring(2).split("\\. (?=The box of |\\[device_on_stud\\])")) {
+          text.append(line.startsWith("[device_on_stud]") ? "\nWarning: " : "\n").append(line);
+        }
+      }
     } else {
       text.append("\nStuds: none, the wall is too small to be framed");
     }

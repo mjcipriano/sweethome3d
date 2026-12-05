@@ -51,7 +51,8 @@ final class AssistantRunCommands {
   static final String FIXED_KEY = "fixed";
 
   private static final List<String> MODIFY_RUN_KEYS = Arrays.asList("action", "id", "ids", "size", "system", "status", "circuit",
-      "temperature", "temp", "from", "to", "points", "move_point", "insert_point", "remove_point", "height");
+      "temperature", "temp", "from", "to", "points", "move_point", "insert_point", "remove_point", "height", "keep_route");
+  private static final List<String> MIGRATE_KEYS = Arrays.asList("action", "dry_run");
   private static final List<String> SPLIT_RUN_KEYS = Arrays.asList("action", "id", "at", "point");
   private static final List<String> JOIN_RUNS_KEYS = Arrays.asList("action", "ids", "id", "with", "tolerance");
   private static final List<String> LIST_RUNS_KEYS = Arrays.asList("action", "system", "circuit", "status", "where", "room", "level");
@@ -84,8 +85,13 @@ final class AssistantRunCommands {
         + "device, false detaches it - and its path. The points are numbered from 1 as describe_item and list_runs tell them: "
         + "\"move_point\" moves one, with the coordinates given only; \"insert_point\" adds one after a point, at the height of "
         + "that point unless given; \"remove_point\" removes one, or several with a list; \"height\" puts every point at one "
-        + "height above the floor; \"points\" replaces them all. Each of move_point and insert_point may be a list. A run whose "
-        + "points were edited becomes as_built unless \"status\" tells otherwise, and isn't routed again when a device moves. "
+        + "height above the floor; \"points\" replaces them all. Each of move_point and insert_point may be a list: in one command, every "
+        + "\"index\", \"after\" and number of remove_point is the number the point has BEFORE the command, as describe_item "
+        + "lists them, whatever the command adds or removes before it; the points are numbered again after it. A run whose "
+        + "points were edited becomes as_built unless \"status\" tells otherwise, and isn't routed again when a device moves: "
+        + "\"keep_route\":false lets it follow its devices again (with \"status\":\"assumed\"), \"keep_route\":true keeps "
+        + "any run where it is, and reroute routes it again at once. The answer tells a part that goes back over the one "
+        + "before it (run_doubles_back) and, for a drain, a part that rises toward its outlet (drain_uphill). "
         + "Its model, its length, its name and its tags follow, and it keeps its id)\n"
         + "  {\"action\":\"split_run\",\"id\":\"F60\",\"at\":250}  (cuts a run in two at \"at\" cm from its start along its way, or "
         + "at its point \"point\":3: the first part keeps the id and the start, the second one is a new run with the end; both "
@@ -97,7 +103,15 @@ final class AssistantRunCommands {
         + "runs with their id, system, size, length, ends, status and count of points; every filter is optional: \"system\" is a "
         + "trade or one of its systems, \"where\" a room the run goes through or a level. describe_item on a run lists its "
         + "points with their numbers. system_schedule with \"type\":\"low_voltage\" lists the low voltage devices by room with "
-        + "the cable each one has, its size, its length and where it goes)\n";
+        + "the cable each one has, its size, its length and where it goes; a smoke detector on a circuit of a panel or fed by "
+        + "a power cable is listed \"120 V, interconnect\", and power cables aren't listed as low voltage runs)\n"
+        + "  {\"action\":\"migrate_low_voltage\",\"dry_run\":true}  (moves what a home made before low voltage had its own "
+        + "systems keeps on electrical.low_voltage: each device to the system of its type - a thermostat to lowvoltage.control, "
+        + "a data outlet to lowvoltage.data, a smoke detector to lowvoltage.security - and each run to the system of its size - "
+        + "Cat6 to lowvoltage.data, RG6 to lowvoltage.coax, 18/5 to lowvoltage.control, 22/4 to lowvoltage.security, 16/2 to "
+        + "lowvoltage.audio; a run whose size tells no system is left and listed. One change for undo; \"dry_run\":true lists "
+        + "what would move and changes nothing. Nothing is moved when a home is opened. modify_device with \"system\" moves "
+        + "one device, modify_run with \"system\" one run)\n";
   }
 
   /**
@@ -113,6 +127,8 @@ final class AssistantRunCommands {
         joinRuns(command, tally, notes);
       } else if ("list_runs".equals(action)) {
         listRuns(command, notes);
+      } else if ("migrate_low_voltage".equals(action)) {
+        migrateLowVoltage(command, tally, notes);
       } else {
         return false;
       }
@@ -222,7 +238,7 @@ final class AssistantRunCommands {
     }
     return new Object [] {piece.getModel(), piece.getIcon(), piece.getPlanIcon(), piece.getWidth(), piece.getDepth(),
                           piece.getHeight(), piece.getX(), piece.getY(), piece.getElevation(), piece.getName(),
-                          piece.getDescription(), properties};
+                          piece.getDescription(), properties, piece.getLevel()};
   }
 
   private static void setState(HomePieceOfFurniture piece, Object [] state) {
@@ -241,6 +257,10 @@ final class AssistantRunCommands {
     for (int i = 0; i < properties.length; i++) {
       piece.setProperty(RUN_PROPERTIES [i], properties [i]);
     }
+    if (piece.getLevel() != state [12]) {
+      // A run routed again from its other end is on the level of that end
+      piece.setLevel((Level)state [12]);
+    }
   }
 
   /**
@@ -248,7 +268,7 @@ final class AssistantRunCommands {
    * an undoable way. The piece keeps its id, the name its user gave it and the tags that aren't the ones
    * of its system.
    */
-  private void replace(final HomePieceOfFurniture piece, HomePieceOfFurniture built) {
+  void replace(final HomePieceOfFurniture piece, HomePieceOfFurniture built) {
     final Object [] before = getState(piece);
     Map<?, ?> oldRun = AssistantDeviceCommands.getRun(piece);
     String oldSize = oldRun != null ? getText(oldRun, "size") : null;
@@ -313,7 +333,8 @@ final class AssistantRunCommands {
     }
     if (fixed) {
       builtRun.put(FIXED_KEY, Boolean.TRUE);
-    } else if (run.get("command") instanceof Map) {
+    }
+    if (run.get("command") instanceof Map) {
       // What it was routed with, with what changed since
       Map<String, Object> parameters = copy((Map<?, ?>)run.get("command"));
       for (String key : new String [] {"system", "size", "circuit", "status"}) {
@@ -397,12 +418,16 @@ final class AssistantRunCommands {
           + "\"system\", \"status\" and \"circuit\" change several runs)");
     }
     boolean any = path;
-    for (String key : new String [] {"size", "system", "status", "circuit", "temperature", "temp", "height"}) {
+    for (String key : new String [] {"size", "system", "status", "circuit", "temperature", "temp", "height", "keep_route"}) {
       any |= command.has(key);
     }
     if (!any) {
       throw new IOException("give what changes: \"size\", \"system\", \"status\", \"circuit\", \"from\", \"to\", \"points\", "
-          + "\"move_point\", \"insert_point\", \"remove_point\" or \"height\"");
+          + "\"move_point\", \"insert_point\", \"remove_point\", \"height\" or \"keep_route\"");
+    }
+    if (command.has("keep_route") && !(command.getParameters().get("keep_route") instanceof Boolean)) {
+      throw new IOException("\"keep_route\" is true or false: false lets a run whose points were edited be routed again "
+          + "when its device moves, true keeps it where it is");
     }
     // Every run is checked and built before the first one changes
     List<HomePieceOfFurniture> builtRuns = new ArrayList<HomePieceOfFurniture>();
@@ -419,11 +444,20 @@ final class AssistantRunCommands {
       tally [4]++;
       Map<?, ?> run = AssistantDeviceCommands.getRun(piece);
       double length = AssistantDeviceCommands.getRunLength(piece);
+      // What its new path gets from check_systems, told at once
+      List<String> checks = new ArrayList<String>();
+      for (String problem : getDeviceCommands().getRunCheck(piece)) {
+        if (problem.startsWith("[drain_uphill]") || problem.startsWith("[run_doubles_back]")) {
+          checks.add(problem);
+        }
+      }
       notes.add("Modified the run " + describe(piece) + " (" + run.get("system") + "): " + done.get(i) + ". It is "
           + format(length / 100) + " m long" + (Math.abs(length - oldLength) >= 1 ? " (it was " + format(oldLength / 100) + " m)" : "")
           + ", " + run.get("status")
           + (Boolean.TRUE.equals(run.get(FIXED_KEY)) && done.get(i).contains("point")
-              ? ". Its points were edited: it stays where it is when a device moves, and isn't routed again" : ""));
+              ? ". Its points were edited: it stays where it is when a device moves, and isn't routed again (\"keep_route\":false "
+                  + "lets it follow its devices, and reroute routes it again now)" : "")
+          + (checks.isEmpty() ? "" : ". To look at: " + AssistantDeviceCommands.join(checks, "; ")));
     }
   }
 
@@ -457,9 +491,13 @@ final class AssistantRunCommands {
       edited = true;
       changes.add("its path goes through the " + points.size() + " points given");
     }
+    // In move_point, insert_point and remove_point, every number is the one a point has before the command,
+    // whatever the count of points the command adds or removes before it
+    int count = points.size();
+    List<String> moveChanges = new ArrayList<String>();
     if (command.has("move_point")) {
       for (Map<?, ?> move : getMaps(parameters.get("move_point"), "move_point")) {
-        int index = getIndex(move.get("index"), points.size(), "index");
+        int index = getIndex(move.get("index"), count, "index");
         double [] point = points.get(index).clone();
         String [] keys = {"x", "y", "height"};
         boolean moved = false;
@@ -474,14 +512,16 @@ final class AssistantRunCommands {
         }
         checkPoint(point);
         points.set(index, point);
-        edited = true;
-        changes.add("point " + (index + 1) + " moved to " + formatPoint(point));
+        moveChanges.add("point " + (index + 1) + " moved to " + formatPoint(point));
       }
     }
+    // The points added after each point, -1 for the ones before the first point
+    Map<Integer, List<double []>> inserted = new TreeMap<Integer, List<double []>>();
+    int insertedCount = 0;
     if (command.has("insert_point")) {
       for (Map<?, ?> insert : getMaps(parameters.get("insert_point"), "insert_point")) {
-        int after = insert.get("after") != null ? getIndex(insert.get("after"), points.size(), "after")
-            : insert.get("index") != null ? getIndex(insert.get("index"), points.size() + 1, "index") - 1 : -2;
+        int after = insert.get("after") != null ? getIndex(insert.get("after"), count, "after")
+            : insert.get("index") != null ? getIndex(insert.get("index"), count + 1, "index") - 1 : -2;
         if (after < -1 || insert.get("x") == null || insert.get("y") == null) {
           throw new IOException("\"insert_point\" gives \"after\", the number of the point it comes after, \"x\" and \"y\"");
         }
@@ -489,34 +529,59 @@ final class AssistantRunCommands {
                            insert.get("height") != null ? getNumber(insert.get("height"), "\"height\"")
                                : points.get(Math.max(0, after)) [2]};
         checkPoint(point);
-        if (points.size() >= 200) {
-          throw new IOException("a run has 200 points at most");
+        if (inserted.get(Integer.valueOf(after)) == null) {
+          inserted.put(Integer.valueOf(after), new ArrayList<double []>());
         }
-        points.add(after + 1, point);
-        edited = true;
-        changes.add("point " + (after + 2) + " added at " + formatPoint(point));
+        inserted.get(Integer.valueOf(after)).add(point);
+        insertedCount++;
       }
     }
+    List<Integer> removedIndexes = new ArrayList<Integer>();
     if (command.has("remove_point")) {
       Object value = parameters.get("remove_point");
-      List<Integer> indexes = new ArrayList<Integer>();
       for (Object item : value instanceof List ? (List<?>)value : Collections.singletonList(value)) {
-        Integer index = Integer.valueOf(getIndex(item, points.size(), "remove_point"));
-        if (!indexes.contains(index)) {
-          indexes.add(index);
+        Integer index = Integer.valueOf(getIndex(item, count, "remove_point"));
+        if (!removedIndexes.contains(index)) {
+          removedIndexes.add(index);
         }
       }
-      if (points.size() - indexes.size() < 2) {
+      Collections.sort(removedIndexes);
+    }
+    if (!moveChanges.isEmpty() || insertedCount > 0 || !removedIndexes.isEmpty()) {
+      if (count + insertedCount - removedIndexes.size() < 2) {
         throw new IOException("a run keeps two points at least: delete removes it");
+      } else if (count + insertedCount - removedIndexes.size() > 200) {
+        throw new IOException("a run has 200 points at most");
       }
-      Collections.sort(indexes);
-      List<String> removed = new ArrayList<String>();
-      for (int i = indexes.size() - 1; i >= 0; i--) {
-        points.remove(indexes.get(i).intValue());
-        removed.add(0, String.valueOf(indexes.get(i).intValue() + 1));
+      List<double []> newPoints = new ArrayList<double []>();
+      List<String> insertChanges = new ArrayList<String>();
+      for (int i = -1; i < count; i++) {
+        if (i >= 0 && !removedIndexes.contains(Integer.valueOf(i))) {
+          newPoints.add(points.get(i));
+        }
+        if (inserted.get(Integer.valueOf(i)) != null) {
+          for (double [] point : inserted.get(Integer.valueOf(i))) {
+            newPoints.add(point);
+            insertChanges.add("point " + newPoints.size() + " added at " + formatPoint(point)
+                + (insertedCount + removedIndexes.size() > 1 ? (i < 0 ? ", before the point 1 it had" : ", after the point " + (i + 1) + " it had") : ""));
+          }
+        }
       }
+      points = newPoints;
       edited = true;
-      changes.add((removed.size() == 1 ? "point " : "points ") + AssistantDeviceCommands.join(removed, ", ") + " removed");
+      changes.addAll(moveChanges);
+      changes.addAll(insertChanges);
+      if (!removedIndexes.isEmpty()) {
+        List<String> removed = new ArrayList<String>();
+        for (Integer index : removedIndexes) {
+          removed.add(String.valueOf(index.intValue() + 1));
+        }
+        changes.add((removed.size() == 1 ? "point " : "points ") + AssistantDeviceCommands.join(removed, ", ") + " removed");
+      }
+      if (moveChanges.size() + insertedCount + removedIndexes.size() > 1 && insertedCount + removedIndexes.size() > 0) {
+        changes.add("the numbers given are the ones its " + count + " points had before this command, and it has "
+            + points.size() + " points now, numbered again from 1");
+      }
     }
     if (command.has("height")) {
       double height = getNumber(parameters.get("height"), "\"height\"");
@@ -617,14 +682,25 @@ final class AssistantRunCommands {
       }
       changes.add(change);
     }
-    if (edited && status == null && !"as_built".equals(run.get("status"))) {
+    boolean fixed = edited || Boolean.TRUE.equals(run.get(FIXED_KEY));
+    if (command.has("keep_route")) {
+      boolean keepRoute = Boolean.TRUE.equals(parameters.get("keep_route"));
+      if (keepRoute != Boolean.TRUE.equals(run.get(FIXED_KEY)) || edited && !keepRoute) {
+        changes.add(keepRoute ? "it stays where it is when a device moves"
+            : "assumed".equals(run.get("status")) ? "it is routed again when one of its devices moves, and keeps its points until then"
+            : "its points aren't kept from routing any more, but it is " + run.get("status") + ": only an assumed run follows its "
+                + "devices (\"status\":\"assumed\"), and reroute routes it now");
+      }
+      fixed = keepRoute;
+    }
+    if (edited && fixed && status == null && !"as_built".equals(run.get("status"))) {
       run.put("status", "as_built");
       changes.add("status as_built, as its points were edited (\"status\":\"assumed\" or \"proposed\" keeps the one it had)");
     }
     if (changes.isEmpty()) {
       changes.add("nothing changed");
     }
-    return build(piece.getLevel(), run, points, edited || Boolean.TRUE.equals(run.get(FIXED_KEY)));
+    return build(piece.getLevel(), run, points, fixed);
   }
 
   private static List<String> getRunSystems() {
@@ -810,6 +886,163 @@ final class AssistantRunCommands {
         + format(AssistantDeviceCommands.getRunLength(a) / 100) + " m now (" + run.get("system") + ", " + run.get("size") + ", "
         + run.get("status") + "), and " + removed + " was removed"
         + (distances [best] > 0.5 ? ". Their ends were " + format(distances [best]) + " cm apart: a segment joins them" : ""));
+  }
+
+  // ---- migrate_low_voltage ----
+
+  /**
+   * Returns the low voltage system of a cable from its size, as <code>lowvoltage.data</code> for Cat6,
+   * or <code>null</code> if its size tells none.
+   */
+  static String getLowVoltageSystem(String size) {
+    String text = size != null ? size.trim().toLowerCase(Locale.ENGLISH) : "";
+    if (text.contains("camera") || text.contains("alarm") || text.matches(".*\\b22/\\d.*")) {
+      return "lowvoltage.security";
+    } else if (text.contains("cat3") || text.contains("cat 3") || text.contains("phone")) {
+      return "lowvoltage.phone";
+    } else if (text.matches(".*\\bcat ?\\d.*") || text.contains("ethernet") || text.contains("utp")) {
+      return "lowvoltage.data";
+    } else if (text.matches(".*\\brg ?-?\\d.*") || text.contains("coax")) {
+      return "lowvoltage.coax";
+    } else if (text.contains("fiber") || text.contains("mode") || text.contains("om3") || text.contains("om4") || text.contains(" lc")) {
+      return "lowvoltage.fiber";
+    } else if (text.contains("speaker") || text.matches(".*\\b1[46]/[24].*")) {
+      return "lowvoltage.audio";
+    } else if (text.contains("thermostat") || text.contains("doorbell") || text.contains("bell") || text.matches(".*\\b18/\\d.*")) {
+      return "lowvoltage.control";
+    }
+    return null;
+  }
+
+  /**
+   * Moves the devices and the runs of the low voltage layer of the electrical trade, as the homes made
+   * before low voltage had its own systems have them, to the system of their type or of their size.
+   */
+  private void migrateLowVoltage(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
+    this.executor.warnUnknownKeys(command, MIGRATE_KEYS);
+    boolean dryRun = command.getBoolean("dry_run", false);
+    List<HomePieceOfFurniture> pieces = getAllPieces();
+    final List<HomePieceOfFurniture> devices = new ArrayList<HomePieceOfFurniture>();
+    final List<String> oldTags = new ArrayList<String>();
+    final List<String> newTags = new ArrayList<String>();
+    List<String> movedDevices = new ArrayList<String>();
+    List<String> movedRuns = new ArrayList<String>();
+    List<String> left = new ArrayList<String>();
+    List<String> hardWired = new ArrayList<String>();
+    List<HomePieceOfFurniture> runs = new ArrayList<HomePieceOfFurniture>();
+    List<HomePieceOfFurniture> builtRuns = new ArrayList<HomePieceOfFurniture>();
+    for (HomePieceOfFurniture piece : pieces) {
+      Map<?, ?> oldRun = AssistantDeviceCommands.getRun(piece);
+      if (oldRun != null) {
+        if (!AssistantDevices.OLD_LOW_VOLTAGE.equals(oldRun.get("system"))) {
+          continue;
+        }
+        String system = getLowVoltageSystem(getText(oldRun, "size"));
+        if (system == null) {
+          left.add(describe(piece) + " (a run of size \"" + oldRun.get("size") + "\", which tells no system: modify_run with "
+              + "\"system\" gives it one)");
+          continue;
+        }
+        Map<String, Object> run = copy(oldRun);
+        run.put("system", system);
+        runs.add(piece);
+        builtRuns.add(build(piece.getLevel(), run, AssistantDeviceCommands.getRunPoints(run), Boolean.TRUE.equals(run.get(FIXED_KEY))));
+        movedRuns.add(describe(piece) + " (" + oldRun.get("size") + ") to " + system);
+        continue;
+      }
+      AssistantSymbols.Type type = AssistantDeviceCommands.getType(piece);
+      List<String> tags = HomeItemTags.getTags(piece);
+      if (type == null || !tags.contains(AssistantDevices.OLD_LOW_VOLTAGE)) {
+        continue;
+      }
+      if (!AssistantSymbols.LOW_VOLTAGE.equals(type.category)) {
+        left.add(describe(piece) + " (a " + type.name + ", which isn't a low voltage device: it keeps the tag "
+            + AssistantDevices.OLD_LOW_VOLTAGE + ")");
+        continue;
+      }
+      String system = AssistantDevices.getSystem(type);
+      String feed = getDeviceCommands().getPowerFeed(piece, pieces);
+      if (feed != null) {
+        hardWired.add(this.executor.getId(piece) + " (" + feed + ")");
+      }
+      devices.add(piece);
+      oldTags.add(piece.getProperty(HomeItemTags.TAGS_PROPERTY));
+      tags.remove(AssistantDevices.OLD_LOW_VOLTAGE);
+      tags.remove(AssistantSymbols.ELECTRICAL);
+      tags.remove(system);
+      tags.remove(type.category);
+      tags.add(0, system);
+      tags.add(0, type.category);
+      newTags.add(HomeItemTags.formatTags(tags));
+      movedDevices.add(describe(piece) + " (" + type.name + ") to " + system);
+    }
+    StringBuilder text = new StringBuilder();
+    if (movedDevices.isEmpty() && movedRuns.isEmpty()) {
+      text.append("Nothing to move: no device and no run that has a size of low voltage is on " + AssistantDevices.OLD_LOW_VOLTAGE);
+    } else {
+      text.append(dryRun ? "Would move" : "Moved").append(" from ").append(AssistantDevices.OLD_LOW_VOLTAGE)
+          .append(" to the low voltage systems, ").append(dryRun ? "by the type of each device and the size of each run (\"dry_run\": nothing is changed)"
+              : "by the type of each device and the size of each run, as one change that undo reverts").append(": ")
+          .append(movedDevices.size()).append(movedDevices.size() == 1 ? " device" : " devices").append(" and ")
+          .append(movedRuns.size()).append(movedRuns.size() == 1 ? " run" : " runs");
+      for (String line : movedDevices) {
+        text.append("\n- ").append(line);
+      }
+      for (String line : movedRuns) {
+        text.append("\n- ").append(line);
+      }
+    }
+    if (!left.isEmpty()) {
+      text.append("\nLeft on ").append(AssistantDevices.OLD_LOW_VOLTAGE).append(": ").append(AssistantDeviceCommands.join(left, "; "));
+    }
+    if (!hardWired.isEmpty()) {
+      text.append("\nOn the power: ").append(AssistantDeviceCommands.join(hardWired, ", ")).append(hardWired.size() == 1
+          ? " is a smoke alarm" : " are smoke alarms").append(" wired at 120 V: system_schedule with \"type\":\"low_voltage\" lists "
+          + (hardWired.size() == 1 ? "it" : "them") + " as \"120 V, interconnect\", and "
+          + (hardWired.size() == 1 ? "it stays" : "they stay") + " counted with the devices of the circuit");
+    }
+    if (!dryRun && (!devices.isEmpty() || !runs.isEmpty())) {
+      // One change for undo
+      this.executor.beginTurnUpdate();
+      this.homeController.getUndoableEditSupport().beginUpdate();
+      try {
+        for (int i = 0; i < devices.size(); i++) {
+          devices.get(i).setProperty(HomeItemTags.TAGS_PROPERTY, newTags.get(i));
+        }
+        if (!devices.isEmpty()) {
+          this.homeController.getUndoableEditSupport().postEdit(new AbstractUndoableEdit() {
+              @Override
+              public void undo() {
+                super.undo();
+                for (int i = 0; i < devices.size(); i++) {
+                  devices.get(i).setProperty(HomeItemTags.TAGS_PROPERTY, oldTags.get(i));
+                }
+              }
+
+              @Override
+              public void redo() {
+                super.redo();
+                for (int i = 0; i < devices.size(); i++) {
+                  devices.get(i).setProperty(HomeItemTags.TAGS_PROPERTY, newTags.get(i));
+                }
+              }
+
+              @Override
+              public String getPresentationName() {
+                return "AI assistant edit";
+              }
+            });
+        }
+        for (int i = 0; i < runs.size(); i++) {
+          replace(runs.get(i), builtRuns.get(i));
+        }
+      } finally {
+        this.homeController.getUndoableEditSupport().endUpdate();
+      }
+      tally [4] += devices.size() + runs.size();
+      HomeItemTags.showTagsColumn(this.home);
+    }
+    notes.add(text.toString());
   }
 
   // ---- list_runs and describe_item ----
@@ -1104,6 +1337,7 @@ final class AssistantRunCommands {
     Map<String, double []> homeRuns = new LinkedHashMap<String, double []>();
     int devices = 0;
     int withoutRun = 0;
+    int hardWired = 0;
     double total = 0;
     for (HomePieceOfFurniture device : getDeviceCommands().getDevices()) {
       AssistantSymbols.Type type = AssistantDeviceCommands.getType(device);
@@ -1114,7 +1348,9 @@ final class AssistantRunCommands {
       List<String []> deviceRows = new ArrayList<String []>();
       for (HomePieceOfFurniture piece : pieces) {
         Map<?, ?> run = AssistantDeviceCommands.getRun(piece);
-        if (run == null || !device.getId().equals(run.get("from")) && !device.getId().equals(run.get("to"))) {
+        if (run == null || !device.getId().equals(run.get("from")) && !device.getId().equals(run.get("to"))
+            || !AssistantDevices.isLowVoltage(getText(run, "system"))) {
+          // A power cable, as the one of a smoke alarm wired at 120 V, isn't a low voltage run
           continue;
         }
         double length = AssistantDeviceCommands.getRunLength(piece);
@@ -1141,9 +1377,20 @@ final class AssistantRunCommands {
         continue;
       }
       devices++;
+      // A smoke alarm on a circuit of a panel or at the end of a power cable is wired at 120 V
+      String feed = getDeviceCommands().getPowerFeed(device, pieces);
+      if (feed != null) {
+        hardWired++;
+        for (String [] row : deviceRows) {
+          row [3] = "120 V, interconnect; " + row [3];
+        }
+      }
       if (deviceRows.isEmpty()) {
-        withoutRun++;
-        deviceRows.add(new String [] {null, type.label, this.executor.getId(device), AssistantDevices.getSystem(device, type), "-", "-", "-", "-"});
+        if (feed == null) {
+          withoutRun++;
+        }
+        deviceRows.add(new String [] {null, type.label, this.executor.getId(device),
+            feed != null ? "120 V, interconnect" : AssistantDevices.getSystem(device, type), "-", "-", "-", feed != null ? feed : "-"});
       }
       Room room = getDeviceCommands().getRoom(device);
       String roomName = getDeviceCommands().getRoomName(room);
@@ -1163,6 +1410,11 @@ final class AssistantRunCommands {
     table.remarks.add(devices + (devices == 1 ? " low voltage device, " : " low voltage devices, ") + format(total / 100)
         + " m of cable" + (withoutRun > 0 ? "; " + withoutRun + (withoutRun == 1 ? " has" : " have") + " no cable yet (add_run "
             + "from it, without \"to\" to go home to the media panel)" : ""));
+    if (hardWired > 0) {
+      table.remarks.add(hardWired + (hardWired == 1 ? " smoke alarm is" : " smoke alarms are") + " wired at 120 V (\"120 V, interconnect\"): on a "
+          + "circuit of a panel or fed by a power cable, counted with the devices of that circuit in the panel schedule; "
+          + "power cables aren't listed here but in the materials");
+    }
     for (Map.Entry<String, double []> entry : homeRuns.entrySet()) {
       table.remarks.add("Media panel " + entry.getKey() + ": " + (int)entry.getValue() [0]
           + ((int)entry.getValue() [0] == 1 ? " cable comes home, " : " cables come home, ") + format(entry.getValue() [1] / 100) + " m");

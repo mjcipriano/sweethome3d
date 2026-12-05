@@ -564,6 +564,15 @@ plan is drawn enlarged, black on white, up to 6 times the default scale.
 | `area` | `{"x","y","width","height"}` in centimeters |
 | `target` | Ids (`R1`, `F3`...), or `building` for the walls without the garden |
 | `max_size` | Largest side in pixels (default 1000, at most 2000) |
+| `highlight_circuit` | The name of a circuit: its devices are ringed and its runs drawn in full, the other devices and runs dimmed, as the plan window highlights a circuit. For this picture only; with the `electrical` preset if the home shows no device |
+
+In a plan that shows the devices of a trade, a long name of a device is
+written short - the part before its first parenthesis or comma, 24
+characters at most, as `Main panel` for `Main panel (GE PowerMark Plus load
+center, 40 spaces)` - and a name that would cover the name of a room or of
+another device is written at a free place beside its device, or left out
+under 75 % of scale when there is none. The piece keeps its whole name, which
+a selected device shows.
 
 | `{"level":"Ground floor","target":"building"}` | `{"level":"First floor","target":"building"}` |
 | --- | --- |
@@ -871,6 +880,13 @@ across a hallway, that picture is taken from the place of the room the
 farthest from that side instead, along the hallway: the answer says from
 where. The camera of the corner stands 45 cm at least from the sides when the
 room is wide enough, never in a wall, at a place that sees the middle.
+
+The camera also stays out of the furniture that stands at the height of the
+eyes - the stairs of a stairwell, a wardrobe, a column: when the middle of
+the room is in such a piece, the pictures are taken from the place the
+farthest from the walls and from that piece, and the answer says so. When a
+piece leaves no place in the room, the answer names it, to leave it out with
+`hide_ids`.
 
 The answer gives the camera of each picture, to ask `get_3d_image` for one
 of them with `identify` or `labels`. In a room whose ceiling is hidden, the

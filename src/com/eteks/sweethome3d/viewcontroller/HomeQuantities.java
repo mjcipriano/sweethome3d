@@ -71,6 +71,8 @@ final class HomeQuantities {
     /** The mean height of the wall. */
     final double        height;
     final List<Opening> openings = new ArrayList<Opening>();
+    /** The boxes of the devices that stand on the wall: their place along it and their heights. They aren't openings. */
+    final List<Opening> boxes = new ArrayList<Opening>();
 
     WallQuantity(Wall wall, double length, double height) {
       this.wall = wall;
@@ -151,6 +153,29 @@ final class HomeQuantities {
     collectDoorsAndWindows(home.getFurniture(), openings);
     for (HomePieceOfFurniture piece : openings) {
       addOpening(piece);
+    }
+    // The devices of the building systems on each wall
+    for (HomePieceOfFurniture device : HomeSystems.getDevices(home)) {
+      String [] host = HomeWallElevation.getHost(device);
+      if (host == null) {
+        continue;
+      }
+      for (WallQuantity quantity : this.wallQuantities) {
+        if (quantity.wall.getId().equals(host [0]) && isStraight(quantity.wall)) {
+          try {
+            double offset = Double.parseDouble(host [2]);
+            double width = HomeWallStuds.getBoxWidth(device);
+            double bottom = device.getElevation();
+            double top = device.getElevation() + device.getHeight();
+            if (offset >= 0 && offset <= quantity.length && top > bottom) {
+              quantity.boxes.add(new Opening(device, offset - width / 2, offset + width / 2, width, bottom, top));
+            }
+          } catch (NumberFormatException ex) {
+            // Not on the wall
+          }
+          break;
+        }
+      }
     }
   }
 

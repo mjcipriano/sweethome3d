@@ -100,6 +100,9 @@ public final class HomeSystems {
   /**
    * Returns <code>true</code> if a piece is a device of a building system.
    */
+  /** The property of a home set, for the time of a picture, to the circuit that the plan highlights. */
+  public static final String HIGHLIGHT_PROPERTY = "systemsHighlightedCircuit";
+
   public static boolean isDevice(HomePieceOfFurniture piece) {
     return piece.getProperty(AssistantScheduleCommands.SYMBOL_TYPE_PROPERTY) != null && getType(piece) != null;
   }
@@ -154,6 +157,9 @@ public final class HomeSystems {
       return AssistantSymbols.HVAC.equals(type.category) || "thermostat".equals(type.name) || "exhaust_fan".equals(type.name);
     } else if ("electrical".equals(preset) && AssistantDevices.OLD_LOW_VOLTAGE.equals(AssistantDevices.getSystem(piece, type))) {
       // A device of the low voltage layer of the electrical trade, as the homes made before had them
+      return true;
+    } else if ("electrical".equals(preset) && "smoke_detector".equals(type.name) && getCircuit(piece) != null) {
+      // A smoke alarm wired on a circuit of a panel is a 120 V device too
       return true;
     }
     return preset.equals(type.category);
