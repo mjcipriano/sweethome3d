@@ -84,6 +84,9 @@ UTF-8/ASCII.
   `swing/DevicePropertiesPanel` (model: `viewcontroller/HomeCircuits`), the
   circuit the plan highlights, and `viewcontroller/HomeRunLanes`, which draws
   the runs of the same wall side by side.
+  "Elevation of a wall" covers the window that edits the devices, the studs
+  and the blocks of one side of a wall (`swing/WallElevationEditor`, drawn
+  by `viewcontroller/HomeWallElevation` as `get_elevation_image` is).
 - `docs/GAME_MODE.md`: Tools > Game mode... - the home played as a video game
   in the browser (walk, jump, climb, fly, doors, breaking), and its physics.
 - `docs/REVIEW_NOTES.md`: notes pinned to walls, furniture and rooms while

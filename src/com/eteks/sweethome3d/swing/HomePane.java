@@ -4745,6 +4745,8 @@ public class HomePane extends JRootPane implements HomeView {
       addActionToPopupMenu(ActionType.JOIN_WALLS, planViewPopup);
       addActionToPopupMenu(ActionType.REVERSE_WALL_DIRECTION, planViewPopup);
       addActionToPopupMenu(ActionType.SPLIT_WALL, planViewPopup);
+      // What is on and in the selected wall, edited in elevation
+      planViewPopup.add(planViewPopupTools.createWallElevationItem());
       addActionToPopupMenu(ActionType.MODIFY_ROOM, planViewPopup);
       JMenuItem addRoomPointMenuItem = addActionToPopupMenu(ActionType.ADD_ROOM_POINT, planViewPopup);
       JMenuItem deleteRoomPointMenuItem = addActionToPopupMenu(ActionType.DELETE_ROOM_POINT, planViewPopup);
@@ -7465,9 +7467,10 @@ public class HomePane extends JRootPane implements HomeView {
       Integer stroke = (Integer)shape [3];
       float width = shape [4] != null ? ((Float)shape [4]).floatValue() : 1;
       String text = (String)shape [5];
-      if (kind.equals("text") || kind.equals("label")) {
+      if (kind.equals("text") || kind.equals("label") || kind.equals("rlabel")) {
+        // Centered on its point, at its right or at its left
         int textWidth = metrics.stringWidth(text);
-        float x = kind.equals("text") ? points [0] - textWidth / 2f : points [0];
+        float x = kind.equals("text") ? points [0] - textWidth / 2f : kind.equals("rlabel") ? points [0] - textWidth : points [0];
         float y = points [1] + metrics.getAscent() / 2f - 1;
         // White around the letters, to be read over any color
         g2D.setColor(new Color(255, 255, 255, 220));
@@ -7493,13 +7496,15 @@ public class HomePane extends JRootPane implements HomeView {
         }
         drawn = path;
       }
-      if (fill != null && !kind.equals("line")) {
+      if (fill != null && !kind.equals("line") && !kind.equals("dashed")) {
         g2D.setColor(new Color(fill.intValue(), true));
         g2D.fill(drawn);
       }
       if (stroke != null) {
         g2D.setColor(new Color(stroke.intValue(), true));
-        g2D.setStroke(new java.awt.BasicStroke(width, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
+        g2D.setStroke(kind.equals("dashed")
+            ? new java.awt.BasicStroke(width, java.awt.BasicStroke.CAP_BUTT, java.awt.BasicStroke.JOIN_ROUND, 1, new float [] {5, 4}, 0)
+            : new java.awt.BasicStroke(width, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
         g2D.draw(drawn);
       }
     }

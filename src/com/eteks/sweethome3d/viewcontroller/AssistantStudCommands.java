@@ -29,6 +29,7 @@ import java.util.Map;
 import javax.swing.undo.AbstractUndoableEdit;
 
 import com.eteks.sweethome3d.model.Home;
+import com.eteks.sweethome3d.model.HomePieceOfFurniture;
 import com.eteks.sweethome3d.model.Selectable;
 import com.eteks.sweethome3d.model.Wall;
 
@@ -41,6 +42,7 @@ class AssistantStudCommands {
   private static final List<String> SET_KEYS = Arrays.asList("action", "id", "ids", "target", "where", "wall", "all", "spacing",
       "offset", "from", "size", "studs", "add", "remove", "blocking", "status", "source", "reset", "unit");
   private static final List<String> LIST_KEYS = Arrays.asList("action", "id", "ids", "target", "where", "wall", "all");
+  private static final List<String> LIST_ITEMS_KEYS = Arrays.asList("action", "id", "wall", "side", "room");
   /** A stud to remove is the one closer than this to the position given. */
   private static final double REMOVE_TOLERANCE = 2.5;
 
@@ -60,6 +62,8 @@ class AssistantStudCommands {
         setWallStuds(command, tally, notes);
       } else if ("list_wall_studs".equals(action)) {
         listWallStuds(command, notes);
+      } else if ("list_wall_items".equals(action)) {
+        listWallItems(command, notes);
       } else {
         return false;
       }
@@ -86,7 +90,14 @@ class AssistantStudCommands {
         + "and window, their header and their sill are always computed)\n"
         + "  {\"action\":\"list_wall_studs\",\"ids\":[\"W1\"]}  (the studs of walls: status, spacing, offset, count and the "
         + "position of each stud in cm from the start of its wall. Without ids, the walls that have a stored layout; \"all\":true "
-        + "for every wall. Changes nothing)\n";
+        + "for every wall. Changes nothing)\n"
+        + "  {\"action\":\"list_wall_items\",\"wall\":\"W1\",\"side\":\"left|right\"}  (what is on and in one side of a wall, "
+        + "the text of get_elevation_image and of the window Elevation of the selected wall: its devices with their id, type, "
+        + "offset and height, its doors and windows, its studs and blocks, the runs in it with their points and the ones that "
+        + "go through it. Offsets are in cm from the start point of the wall, as add_device and modify_device take them with "
+        + "\"wall\", \"side\", \"offset\" and \"height\" (\"from\":\"end\" measures \"offset\" from the end point); heights "
+        + "are above the floor, to the middle of each item. Without \"side\", the side of \"room\":\"R#\", or the one with the "
+        + "most devices. Changes nothing)\n";
   }
 
   private static String format(double value) {
@@ -342,6 +353,141 @@ class AssistantStudCommands {
       text.append("\nThe plan doesn't draw the studs: {\"action\":\"set_plan_preset\",\"studs\":true} shows them");
     }
     notes.add(text.toString());
+  }
+
+  /**
+   * Lists what is on and in a side of a wall: the text of its elevation.
+   */
+  private void listWallItems(AssistantCommand command, List<String> notes) throws IOException {
+    this.executor.warnUnknownKeys(command, LIST_ITEMS_KEYS);
+    String wallId = command.getString("wall") != null ? command.getString("wall") : command.getString("id");
+    if (wallId == null) {
+      throw new IOException("give the wall: \"wall\":\"W#\"");
+    }
+    Object item = HomeItemIds.find(this.home, wallId.trim());
+    if (!(item instanceof Wall) || !this.home.getWalls().contains(item)) {
+      throw new IOException("no wall " + wallId.trim());
+    }
+    Wall wall = (Wall)item;
+    if (wall.getLength() < 1 || wall.getArcExtent() != null && wall.getArcExtent().floatValue() != 0) {
+      throw new IOException("a round wall has no elevation: describe_item lists what is on it");
+    }
+    com.eteks.sweethome3d.model.Room room = null;
+    if (command.getString("room") != null) {
+      Object roomItem = HomeItemIds.find(this.home, command.getString("room").trim());
+      if (!(roomItem instanceof com.eteks.sweethome3d.model.Room)) {
+        throw new IOException("\"room\" is the id of the room the wall is seen from, as R3");
+      }
+      room = (com.eteks.sweethome3d.model.Room)roomItem;
+    }
+    boolean left;
+    if (command.getString("side") != null) {
+      String side = command.getString("side").trim().toLowerCase(Locale.ENGLISH);
+      if (!side.equals("left") && !side.equals("right")) {
+        throw new IOException("\"side\" is left or right: the side of the wall seen from its start to its end");
+      }
+      left = side.equals("left");
+    } else {
+      left = HomeWallElevation.getFace(this.home, wall, room);
+    }
+    // What the elevation draws, from the code that draws it
+    HomeWallElevation elevation = new HomeWallElevation(this.home, wall, left);
+    HomeWallElevation.Options options = new HomeWallElevation.Options();
+    options.studs = HomeWallStuds.isFramed(this.home, wall);
+    elevation.draw(1200, 700, options, new ArrayList<Object []>());
+    List<String> devices = new ArrayList<String>();
+    List<String> openings = new ArrayList<String>();
+    List<String> studs = new ArrayList<String>();
+    List<String> asBuiltStuds = new ArrayList<String>();
+    List<String> blocks = new ArrayList<String>();
+    List<String> runs = new ArrayList<String>();
+    List<String> crossings = new ArrayList<String>();
+    for (HomeWallElevation.Item drawn : elevation.getItems()) {
+      HomePieceOfFurniture piece = drawn.getPiece();
+      switch (drawn.getKind()) {
+        case DEVICE :
+          Map<String, String> facts = HomeWallElevation.getDeviceFacts(piece);
+          devices.add(this.executor.getId(piece) + " " + HomeSystems.getTypeName(piece) + " \"" + piece.getName() + "\": offset "
+              + format(drawn.getOffset()) + ", height " + format(drawn.getHeight()) + ", " + format(piece.getWidth()) + " x "
+              + format(piece.getHeight()) + " cm" + (facts.get("circuit") != null ? ", circuit " + facts.get("circuit") : "")
+              + (facts.get("status") != null ? ", " + facts.get("status") : "")
+              + (drawn.isOtherSide() ? ", on the other side of the wall (" + (left ? "right" : "left") + ")" : ""));
+          break;
+        case OPENING :
+          openings.add(this.executor.getId(piece) + " \"" + piece.getName() + "\": offset " + format(drawn.getStart()) + " to "
+              + format(drawn.getEnd()) + ", from " + format(drawn.getBottom()) + " to " + format(drawn.getTop()) + " cm high");
+          break;
+        case STUD :
+          if (drawn.getMember().isFullStud()) {
+            studs.add(format(drawn.getOffset()));
+            if (drawn.getMember().isAsBuilt()) {
+              asBuiltStuds.add(format(drawn.getOffset()));
+            }
+          }
+          break;
+        case BLOCK :
+          blocks.add("offset " + format(drawn.getStart()) + " to " + format(drawn.getEnd()) + ", height " + format(drawn.getHeight()));
+          break;
+        case RUN :
+          StringBuilder points = new StringBuilder();
+          double [] last = null;
+          for (double [] segment : drawn.getSegments()) {
+            if (last == null || Math.abs(last [3] - segment [0]) > 0.01 || Math.abs(last [4] - segment [1]) > 0.01) {
+              points.append(points.length() > 0 ? "; " : "").append('(').append(format(segment [0])).append(", ")
+                  .append(format(segment [1])).append(')');
+            }
+            points.append(" > (").append(format(segment [3])).append(", ").append(format(segment [4])).append(')');
+            last = segment;
+          }
+          runs.add(this.executor.getId(piece) + " \"" + piece.getName() + "\"" + (HomeSystems.getLayer(piece) != null
+              ? " " + HomeSystems.getLayer(piece) : "") + ": " + points);
+          break;
+        case CROSSING :
+          crossings.add(this.executor.getId(piece) + " \"" + piece.getName() + "\"" + (HomeSystems.getLayer(piece) != null
+              ? " " + HomeSystems.getLayer(piece) : "") + ": offset " + format(drawn.getOffset()) + ", height " + format(drawn.getHeight()));
+          break;
+      }
+    }
+    com.eteks.sweethome3d.model.Room faced = HomeWallElevation.getRoom(this.home, wall, left);
+    StringBuilder text = new StringBuilder("What is on and in the " + (left ? "left" : "right") + " side of the wall "
+        + this.executor.getId(wall) + (faced != null ? ", the side of the room " + this.executor.getId(faced)
+            + (faced.getName() != null ? " \"" + faced.getName() + "\"" : "") : "") + ". The wall is " + format(wall.getLength())
+        + " cm long, " + format(elevation.getTopAt(0)) + " cm high at its start" + (Math.abs(elevation.getTopAt(wall.getLength())
+            - elevation.getTopAt(0)) > 0.05 ? " and " + format(elevation.getTopAt(wall.getLength())) + " at its end" : "")
+        + ". Offsets are in cm from its start point (" + format(wall.getXStart()) + ", " + format(wall.getYStart()) + "), the "
+        + (left ? "right" : "left") + " end of get_elevation_image for this side; heights are above the floor, to the middle of "
+        + "each item. add_device and modify_device take \"wall\", \"side\", \"offset\" and \"height\" in the same way.");
+    appendItems(text, "Devices", devices, "none");
+    appendItems(text, "Doors and windows", openings, "none");
+    if (options.studs) {
+      text.append("\nStuds (").append(studs.size()).append(", ").append(asBuiltStuds.size() == studs.size() ? "all as built"
+          : asBuiltStuds.isEmpty() ? "all assumed: check with a stud finder before drilling"
+          : asBuiltStuds.size() + " as built, the other ones assumed").append("), offsets of their centers: ").append(join(studs));
+      if (!asBuiltStuds.isEmpty() && asBuiltStuds.size() < studs.size()) {
+        text.append("\nStuds as built: ").append(join(asBuiltStuds));
+      }
+      appendItems(text, "Blocking", blocks, "none");
+    } else {
+      text.append("\nStuds: none, the wall is too small to be framed");
+    }
+    appendItems(text, "Runs in the wall, with their points as (offset, height)", runs, "none");
+    appendItems(text, "Runs through the wall", crossings, "none");
+    notes.add(text.toString());
+  }
+
+  private static void appendItems(StringBuilder text, String title, List<String> items, String none) {
+    text.append('\n').append(title).append(" (").append(items.size()).append(')').append(items.isEmpty() ? ": " + none : ":");
+    for (String item : items) {
+      text.append("\n- ").append(item);
+    }
+  }
+
+  private static String join(List<String> items) {
+    StringBuilder text = new StringBuilder();
+    for (String item : items) {
+      text.append(text.length() > 0 ? ", " : "").append(item);
+    }
+    return text.toString();
   }
 
   /**

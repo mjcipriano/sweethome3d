@@ -352,18 +352,7 @@ public class WallStudsTool implements PlanComponent.DragPointerTool {
     if (!this.home.getWalls().contains(wall)) {
       return false;
     }
-    HomeItemIds.ensureIds(this.home);
-    HomeWallStuds.Layout layout = HomeWallStuds.getLayout(wall, HomeWallStuds.DEFAULT_SPACING);
-    double length = wall.getLength();
-    Map<String, Object> command = new LinkedHashMap<String, Object>();
-    command.put("action", "set_wall_studs");
-    command.put("wall", HomeItemIds.getId(wall));
-    if (removed != null) {
-      command.put("remove", Arrays.asList(Double.valueOf(layout.toStart(removed.doubleValue(), length))));
-    }
-    if (added != null) {
-      command.put("add", Arrays.asList(Double.valueOf(layout.toStart(added.doubleValue(), length))));
-    }
+    Map<String, Object> command = createCommand(this.home, wall, removed, added);
     String before = wall.getProperty(HomeWallStuds.STUDS_PROPERTY);
     String answer = this.runner.run(command);
     String after = wall.getProperty(HomeWallStuds.STUDS_PROPERTY);
@@ -386,6 +375,26 @@ public class WallStudsTool implements PlanComponent.DragPointerTool {
     this.cache.update();
     this.plan.repaint();
     return changed;
+  }
+
+  /**
+   * Returns the command that removes a stud of a wall and adds one, at distances from its start
+   * point: the one of this tool and of the elevation of a wall.
+   */
+  static Map<String, Object> createCommand(Home home, Wall wall, Double removed, Double added) {
+    HomeItemIds.ensureIds(home);
+    HomeWallStuds.Layout layout = HomeWallStuds.getLayout(wall, HomeWallStuds.DEFAULT_SPACING);
+    double length = wall.getLength();
+    Map<String, Object> command = new LinkedHashMap<String, Object>();
+    command.put("action", "set_wall_studs");
+    command.put("wall", HomeItemIds.getId(wall));
+    if (removed != null) {
+      command.put("remove", Arrays.asList(Double.valueOf(layout.toStart(removed.doubleValue(), length))));
+    }
+    if (added != null) {
+      command.put("add", Arrays.asList(Double.valueOf(layout.toStart(added.doubleValue(), length))));
+    }
+    return command;
   }
 
   /**

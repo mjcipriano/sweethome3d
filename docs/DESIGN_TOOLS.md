@@ -235,6 +235,75 @@ devices and runs of the plan. The list **Highlight in the plan** of the
 window of the circuits does the same. Escape in the plan, **No circuit** in
 that list, or the menu item without a circuit selected, ends it. It is a
 state of the plan: it isn't saved with the home and isn't a step of Undo.
+## Elevation of a wall
+
+**Plan > Building systems > Elevation of the selected wall...** - also in
+the menu of the right button of the plan - opens a window on one side of the
+selected wall, where what is on the wall and in it is seen and edited: its
+doors and windows, the devices of the building systems as symbols at their
+size and height, the runs in the wall in the color of their system, the
+studs (as-built ones solid, assumed ones outlined), the plates, the headers
+and the blocks. A ruler along the floor gives the distance from the left end
+of the drawing and one at the side the height above the floor, both in the
+unit of the preferences; a band and a dashed line mark the usual heights of
+outlets (30 to 45 cm) and of switches (122 cm, 48 in).
+
+- **The wall.** *Side A* and *Side B* show the left and the right side of the
+  wall, each named by the room it faces. The arrows go to the next and to the
+  previous wall around that room. The window follows the wall selected in the
+  plan; *Pin this wall* keeps the wall shown. A change made in the plan, by
+  an MCP client or by Edit > Undo shows at once.
+- **The view.** The wheel zooms around the pointer, *Fit* shows the whole
+  wall, dragging the background pans. The rulers stay in the window when the
+  wall is larger than it. *Studs*, *Runs*, *Devices*, *Dimensions* and
+  *Usual heights* choose what is drawn.
+- **Select.** A click selects a device, a run, a stud or a block; a device
+  or a run is selected in the plan and the 3D view too. Dragging a device
+  moves it along the wall and up or down, by half a centimeter: it stops at
+  the usual heights and at the height of the other devices, under or above
+  them, and beside the closest stud with *Snap to studs*. Its distances to
+  the two ends of the wall, its height, the closest stud and the closest
+  door or window follow it. A double click opens its properties: type,
+  label, distance from the left end, height, cover plate, switch, gangs,
+  circuit, status and notes. Delete removes the selected device, stud or
+  block.
+- **Add device.** The button lists the types of devices that go on a wall by
+  system, with their symbol and a search box; a click in the wall then places
+  one on the side shown. Escape cancels.
+- **Stud.** As the stud tool of the plan: a click in the wall adds an
+  as-built stud, dragging moves one, a right click or Delete removes it. The
+  studs at the ends of the wall and beside its openings stay.
+- **Blocking.** Dragging from one stud to another adds a block at the height
+  of the pointer in each space between studs that the drag crosses; a click
+  adds one. A right click removes a block.
+- **Measure.** Shift and a drag between two points gives the distance along
+  the wall, the difference of height and the distance between them, without
+  changing the home.
+
+The line at the bottom of the window tells what the pointer does with the
+tool it has. Each action is one step of Edit > Undo, whose keys work in
+this window too, and a locked device isn't dragged. An action runs the command an
+MCP client would send - `modify_device`, `add_device`, `delete`,
+`set_wall_studs` - and `get_elevation_image` with `"wall"` returns the same
+drawing, `list_wall_items` the same things as text
+([Elevation of a wall](MCP_COMMANDS.md#elevation-of-a-wall)).
+
+A run selected in this window shows a handle at each of its points that is
+in the wall: dragging one moves that point along the wall and up or down, by
+`modify_run`, as dragging it in the plan does. The run is then as built and
+is no longer routed again.
+
+Not there: a point of a run isn't added or removed in this window (the plan
+does it), a device isn't moved to the other side of the wall or to another
+wall by dragging, and round walls have no elevation.
+
+`viewcontroller/HomeWallElevation` draws the wall for the window and for the
+picture, and tells what it drew and where (`getItems`);
+`swing/WallElevationEditor` is the window, `swing/WallElevationCanvas` its
+drawing with the gestures, `swing/WallElevationDeviceForm` the properties of
+a device (`WallElevationEditorTest`). `WallElevationCanvas.RunPointHandler`
+gives the command that moves a point of a run; the window installs the one
+that calls `modify_run`.
 
 ## Implementation
 
@@ -272,6 +341,7 @@ from the menus. Each item runs one change that **Edit > Undo** reverts.
 | | Device properties... | The place, the cover plate, the circuit, the load and the notes of the selected devices, the lights of a switch, the size of a panel; a double click on a device in the plan shows them too. See [Circuits, panels and devices](#circuits-panels-and-devices) |
 | | Draw a run... | The tab **Runs** of the palette: the system, the size, where it runs and the status of a cable, a pipe or a duct, then **Draw in the plan** and click its points. It snaps to the devices, to the middle of the walls and to right angles (Shift frees them); a double-click or Enter ends it, Backspace removes its last point, Escape gives it up. A run selected in the plan shows a handle at each point: drag one to move it, drag a segment to add a point, Delete removes the one clicked last, a double-click on its line shows its properties and its points. Runs that share a wall are drawn side by side, each in its lane, in the order of their systems: click the line of the one you want, its handles are on that line. **Run properties...** and **Split the run here** are in the menu of the plan |
 | | Route the circuit of the selected device | The cables of a circuit from its panel, by `route_circuit` |
+| | Elevation of the selected wall... | A window on one side of the wall: devices dragged along it and up or down with their distances, added from a list and removed, studs and blocks added, moved and removed, a ruler along the floor and one for the heights. See [Elevation of a wall](#elevation-of-a-wall) |
 | | Studs in the plan | Draws the studs inside the walls at their size - as-built ones solid, assumed ones lighter - and the framing in the 3D view while **X-ray walls in the 3D view** is on. See [Studs of walls](#studs-of-walls) |
 | | Studs of the selected walls... | Spacing, first stud, end they are measured from, lumber, as built or assumed, and for one wall the list of its studs, with a drawing of the wall that follows what is typed |
 | | Stud tool: add, move and remove studs in the plan | A click on a wall adds a stud where it was found, dragging moves one, a right click or Delete removes it, Escape ends |

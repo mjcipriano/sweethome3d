@@ -65,7 +65,7 @@ public final class AssistantHelp {
           + "window_schedule room_schedule schedule export_schedule add_symbol add_symbols symbol_schedule list_symbols "
           + "framing_estimate find_duplicates find_floating optimize_models"},
       {"Building systems: electrical, plumbing and HVAC devices", "add_device modify_device adopt_device add_panel connect "
-          + "set_device_state add_circuit import_directory system_schedule add_bath_accessory auto_layout_systems check_systems set_plan_preset add_run route_circuit list_devices modify_run split_run join_runs list_runs set_wall_studs list_wall_studs"},
+          + "set_device_state add_circuit import_directory system_schedule add_bath_accessory auto_layout_systems check_systems set_plan_preset add_run route_circuit list_devices modify_run split_run join_runs list_runs list_wall_items set_wall_studs list_wall_studs"},
       {"Undo groups and help", "begin_group help get_capabilities"}};
 
   /**

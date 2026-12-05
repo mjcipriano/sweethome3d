@@ -571,18 +571,28 @@ public class HomeWallStudsTest {
     String text = elevation.draw(1000, 600, true, HomeWallStuds.DEFAULT_SPACING, shapes);
     assertTrue(text, text.contains("Studs: 6 drawn, the layout stored with the wall (as built)"));
     assertTrue(text, text.contains("at 1.9, 110, 150, 190, 230, 398.1 cm from the left end"));
-    // A line of the drawing stands at each stud
-    int lines = 0;
+    // A rectangle of the drawing stands at each stud, from the bottom plate to the top plates
+    int rectangles = 0;
     for (Object [] shape : shapes) {
       float [] points = (float [])shape [1];
-      if ("line".equals(shape [0]) && points [0] == points [2]
-          && Math.abs(elevation.getOffsetAt(points [0]) - 150) < 0.5) {
-        lines++;
+      if ("polygon".equals(shape [0]) && points.length == 8
+          && Math.abs(elevation.getOffsetAt(points [0]) - (150 - 1.9)) < 0.1
+          && Math.abs(elevation.getOffsetAt(points [2]) - (150 + 1.9)) < 0.1) {
+        rectangles++;
         assertEquals(3.8, elevation.getHeightAt(points [1]), 0.5);
-        assertEquals(250 - 7.6, elevation.getHeightAt(points [3]), 0.5);
+        assertEquals(250 - 7.6, elevation.getHeightAt(points [5]), 0.5);
       }
     }
-    assertEquals(1, lines);
+    assertEquals(1, rectangles);
+    // The drawing tells where it put it
+    int studs = 0;
+    for (HomeWallElevation.Item item : elevation.getItems()) {
+      if (item.getKind() == HomeWallElevation.Item.Kind.STUD && Math.abs(item.getOffset() - 150) < 0.1) {
+        studs++;
+        assertTrue(item.getMember().isAsBuilt());
+      }
+    }
+    assertEquals(1, studs);
     // A point of the drawing gives back its place in the wall
     assertEquals(123, elevation.getOffsetAt(elevation.getXAt(123)), 1E-3);
     assertEquals(87, elevation.getHeightAt(elevation.getYAt(87)), 1E-3);
