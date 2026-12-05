@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.51.1](https://github.com/mjcipriano/sweethome3d/compare/v7.51.0...v7.51.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* cables that go up in a wall, studs behind a panel, old low voltage and lists of run points ([c2bdc82](https://github.com/mjcipriano/sweethome3d/commit/c2bdc828bf44abdf5519ab646788db10c715419e)), closes [#335](https://github.com/mjcipriano/sweethome3d/issues/335)
+* the acceptance run of 7.51.0 - cables that go up in a wall, studs around a panel, old low-voltage devices, point lists of modify_run ([15094d7](https://github.com/mjcipriano/sweethome3d/commit/15094d799646b6dbca98ccb9241d0509dd2df6a1))
+
 ## [7.51.0](https://github.com/mjcipriano/sweethome3d/compare/v7.50.0...v7.51.0) (2026-12-05)
 
 
