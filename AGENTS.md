@@ -79,7 +79,11 @@ UTF-8/ASCII.
   symbols, schedules, furnishing a room, doors, the sun, measures). Its
   section "Studs of walls" covers the studs kept with each wall
   (`viewcontroller/HomeWallStuds`), drawn in the plan and behind X-ray walls
-  in the 3D view, their form and the stud tool of the plan.
+  in the 3D view, their form and the stud tool of the plan. Its section
+  "Circuits, panels and devices" covers `swing/CircuitDirectoryPanel` and
+  `swing/DevicePropertiesPanel` (model: `viewcontroller/HomeCircuits`), the
+  circuit the plan highlights, and `viewcontroller/HomeRunLanes`, which draws
+  the runs of the same wall side by side.
 - `docs/GAME_MODE.md`: Tools > Game mode... - the home played as a video game
   in the browser (walk, jump, climb, fly, doors, breaking), and its physics.
 - `docs/REVIEW_NOTES.md`: notes pinned to walls, furniture and rooms while

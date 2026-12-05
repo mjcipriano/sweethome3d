@@ -712,6 +712,123 @@ public final class HomeSystems {
   }
 
   /**
+   * Returns <code>true</code> if a piece is a light that a switch may turn on: a light or a fan of the
+   * building systems, or a lamp of the furniture.
+   */
+  public static boolean isLight(HomePieceOfFurniture piece) {
+    AssistantSymbols.Type type = getType(piece);
+    return type != null ? AssistantDevices.isLight(type) : piece instanceof com.eteks.sweethome3d.model.HomeLight;
+  }
+
+  /**
+   * Returns the circuit of a run, or <code>null</code>.
+   */
+  public static String getRunCircuit(HomePieceOfFurniture piece) {
+    Map<?, ?> run = AssistantDeviceCommands.getRun(piece);
+    return run != null && run.get("circuit") != null ? run.get("circuit").toString() : null;
+  }
+
+  /**
+   * What a device is, for a view that shows and changes it.
+   */
+  public static final class Device {
+    public String  typeName;
+    public String  typeLabel;
+    /** electrical, lowvoltage, plumbing or hvac. */
+    public String  category;
+    /** wall, ceiling or floor. */
+    public String  mount;
+    /** The wall it stands on, or <code>null</code>. */
+    public Wall    wall;
+    public boolean left;
+    /** The distance in cm from the start of its wall to its center. */
+    public double  offset;
+    /** As modify_device takes it: its center on a wall, its top under a ceiling, its bottom otherwise. */
+    public double  height;
+    public boolean hasPlate;
+    public boolean hasStyles;
+    public String  plate;
+    public String  style;
+    public int     gang = 1;
+    public boolean onCircuit;
+    public String  circuit;
+    /** The load given to it in VA, or <code>null</code> if it counts for the usual one of its type. */
+    public Double  load;
+    public double  defaultLoad;
+    /** <code>null</code>, true or load. */
+    public String  gfci;
+    public String  status;
+    public String  source;
+    public String  notes;
+    public boolean isSwitch;
+    public boolean on;
+    public boolean isPanel;
+    public String  panelAmps;
+    public String  panelSpaces;
+  }
+
+  /**
+   * Returns what a piece that is a device tells about it, or <code>null</code> if it isn't one.
+   */
+  public static Device getDevice(Home home, HomePieceOfFurniture piece) {
+    AssistantSymbols.Type type = getType(piece);
+    if (type == null) {
+      return null;
+    }
+    Device device = new Device();
+    device.typeName = type.name;
+    device.typeLabel = type.label;
+    device.category = type.category;
+    device.mount = type.mount == AssistantSymbols.WALL ? "wall" : type.mount == AssistantSymbols.CEILING ? "ceiling" : "floor";
+    String host = piece.getProperty(AssistantDeviceCommands.HOST_PROPERTY);
+    if (host != null && home != null) {
+      String [] parts = host.split(";");
+      for (Wall wall : home.getWalls()) {
+        if (wall.getId().equals(parts [0])) {
+          device.wall = wall;
+        }
+      }
+      try {
+        device.left = parts.length > 1 && "left".equals(parts [1]);
+        device.offset = parts.length > 2 ? Double.parseDouble(parts [2]) : 0;
+      } catch (NumberFormatException ex) {
+        device.wall = null;
+      }
+    }
+    device.height = type.mount == AssistantSymbols.WALL ? piece.getElevation() + piece.getHeight() / 2
+        : type.mount == AssistantSymbols.CEILING ? piece.getElevation() + piece.getHeight() : piece.getElevation();
+    device.hasPlate = AssistantDevices.hasPlate(type);
+    device.hasStyles = AssistantDevices.isSwitch(type);
+    device.plate = piece.getProperty(AssistantDeviceCommands.PLATE_PROPERTY);
+    device.style = piece.getProperty(AssistantDeviceCommands.STYLE_PROPERTY);
+    try {
+      device.gang = piece.getProperty(AssistantDeviceCommands.GANG_PROPERTY) != null
+          ? Integer.parseInt(piece.getProperty(AssistantDeviceCommands.GANG_PROPERTY)) : 1;
+    } catch (NumberFormatException ex) {
+      device.gang = 1;
+    }
+    device.onCircuit = AssistantDevices.isOnCircuit(type) && !"panel".equals(type.name);
+    device.circuit = getCircuit(piece);
+    try {
+      device.load = piece.getProperty(AssistantDeviceCommands.LOAD_PROPERTY) != null
+          ? Double.valueOf(piece.getProperty(AssistantDeviceCommands.LOAD_PROPERTY)) : null;
+    } catch (NumberFormatException ex) {
+      device.load = null;
+    }
+    device.defaultLoad = AssistantDevices.getDefaultLoad(type, device.gang);
+    device.gfci = piece.getProperty(AssistantDeviceCommands.GFCI_PROPERTY);
+    device.status = piece.getProperty(AssistantDeviceCommands.STATUS_PROPERTY);
+    device.source = piece.getProperty(AssistantDeviceCommands.SOURCE_PROPERTY);
+    device.notes = piece.getProperty(AssistantDeviceCommands.NOTES_PROPERTY);
+    device.isSwitch = AssistantDevices.isSwitch(type);
+    device.on = "on".equals(piece.getProperty(AssistantDeviceCommands.STATE_PROPERTY));
+    device.isPanel = "panel".equals(type.name);
+    device.panelAmps = piece.getProperty(AssistantDeviceCommands.PANEL_AMPS_PROPERTY);
+    device.panelSpaces = piece.getProperty(AssistantDeviceCommands.PANEL_SPACES_PROPERTY);
+    return device;
+  }
+
+  /**
    * Returns the names of the circuits of a home: the ones <code>add_circuit</code> defined, then the
    * ones its devices name.
    */

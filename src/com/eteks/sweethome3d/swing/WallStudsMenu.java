@@ -95,11 +95,13 @@ public final class WallStudsMenu {
       });
     menu.addSeparator();
     menu.add(showItem);
-    menu.add(new JMenuItem(new AbstractAction(FORM_ITEM) {
+    JMenuItem formItem = new JMenuItem(new AbstractAction(FORM_ITEM) {
         public void actionPerformed(ActionEvent ev) {
           showForm(parent, home, runner);
         }
-      }));
+      });
+    formItem.setToolTipText("Spacing, first stud and lumber of the studs of the selected walls, and the list of the studs of one wall.");
+    menu.add(formItem);
     menu.add(toolItem);
     menu.addMenuListener(new MenuListener() {
         public void menuSelected(MenuEvent ev) {

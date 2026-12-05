@@ -135,7 +135,8 @@ final class AssistantDeviceCommands {
         + "show_layer and select_layer take. add_symbol is the same command)\n"
         + "  {\"action\":\"modify_device\",\"ids\":[\"F12\"],\"offset\":150,\"height\":110,\"side\":\"right\",\"wall\":\"W4\",\"gang\":2,"
         + "\"style\":\"rocker\",\"plate\":\"brass\",\"type\":\"gfci_outlet\",\"circuit\":\"B-12\",\"status\":\"proposed\",\"load\":N}  "
-        + "(moves a device along its wall or to another one, or changes its look, its type, its circuit and what is kept about it. "
+        + "(moves a device along its wall or to another one, or changes its look, its type, its circuit and what is kept about it; "
+        + "\"load\":false gives it back the usual load of its type. "
         + "\"x\" and \"y\" move it as add_device places it: on the wall beside the point, or under the ceiling there; the "
         + "command fails if no wall is in reach. The assumed runs that end at a device that moves are routed again with the "
         + "options they had, unless \"reroute\":false)\n"
@@ -918,7 +919,10 @@ final class AssistantDeviceCommands {
       piece.setProperty(GFCI_PROPERTY, text.equals("false") ? null : text.equals("true") ? "true" : "load");
     }
     String loadKey = command.has("load") ? "load" : command.has("watts") ? "watts" : null;
-    if (loadKey != null) {
+    if (loadKey != null && (command.getParameters().get(loadKey) == null || Boolean.FALSE.equals(command.getParameters().get(loadKey)))) {
+      // The usual load of its type again
+      piece.setProperty(LOAD_PROPERTY, null);
+    } else if (loadKey != null) {
       double load = command.getDouble(loadKey, Double.NaN);
       if (!(load >= 0 && load <= 100000)) {
         throw new IOException("\"load\" is the load of the device on its circuit in volt-amperes (watts), from 0 to 100000");

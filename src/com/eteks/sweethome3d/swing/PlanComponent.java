@@ -3283,6 +3283,33 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     return this.itemEditor;
   }
 
+  private String highlightedCircuit;
+
+  /**
+   * Sets the circuit this plan highlights: its devices and its cables keep their colors over a halo, and
+   * the other devices and runs are dimmed. It's a state of this view: it isn't saved with the home and
+   * isn't a change to undo. Escape ends it.
+   * @param circuit the name of a circuit, or <code>null</code> to draw every system as usual
+   */
+  public void setHighlightedCircuit(String circuit) {
+    String oldCircuit = this.highlightedCircuit;
+    if (circuit != null && circuit.trim().length() == 0) {
+      circuit = null;
+    }
+    if (circuit == null ? oldCircuit != null : !circuit.equals(oldCircuit)) {
+      this.highlightedCircuit = circuit;
+      repaint();
+      firePropertyChange("highlightedCircuit", oldCircuit, circuit);
+    }
+  }
+
+  /**
+   * Returns the name of the circuit this plan highlights, or <code>null</code>.
+   */
+  public String getHighlightedCircuit() {
+    return this.highlightedCircuit;
+  }
+
   @Override
   protected boolean processKeyBinding(KeyStroke keyStroke, KeyEvent ev, int condition, boolean pressed) {
     // The tool that takes the pointer, or the handles of the selected item, get the keys they use first
@@ -3290,6 +3317,12 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     if (pressed && condition == WHEN_FOCUSED && tool instanceof DragPointerTool
         && ((DragPointerTool)tool).keyPressed(ev.getKeyCode())) {
       repaint();
+      return true;
+    }
+    if (pressed && condition == WHEN_FOCUSED && this.highlightedCircuit != null && this.pointerTool == null
+        && ev.getKeyCode() == KeyEvent.VK_ESCAPE) {
+      // Escape ends the highlight of a circuit
+      setHighlightedCircuit(null);
       return true;
     }
     return super.processKeyBinding(keyStroke, ev, condition, pressed);
@@ -3630,7 +3663,34 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     this.enlargedDevices = paintMode != PaintMode.CLIPBOARD
         ? PlanSystemsPainter.getEnlargedDevices(shownDevices, selectedItems, planScale)
         : null;
+    // The circuit that is highlighted on screen: the other devices and runs are dimmed
+    String highlightedCircuit = paintMode == PaintMode.PAINT ? this.highlightedCircuit : null;
+    List<HomePieceOfFurniture> linkedDevices = shownDevices;
     try {
+      if (highlightedCircuit != null) {
+        List<HomePieceOfFurniture> dimmedFurniture = new ArrayList<HomePieceOfFurniture>();
+        List<HomePieceOfFurniture> otherFurniture = new ArrayList<HomePieceOfFurniture>();
+        linkedDevices = new ArrayList<HomePieceOfFurniture>();
+        for (HomePieceOfFurniture piece : drawnFurniture) {
+          if (!HomeSystems.isDevice(piece)) {
+            otherFurniture.add(piece);
+          } else if (com.eteks.sweethome3d.viewcontroller.HomeCircuits.isOnCircuit(this.home, piece, highlightedCircuit)) {
+            otherFurniture.add(piece);
+            if (shownDevices.contains(piece)) {
+              linkedDevices.add(piece);
+            }
+          } else {
+            dimmedFurniture.add(piece);
+          }
+        }
+        Composite composite = g2D.getComposite();
+        g2D.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, PlanSystemsPainter.DIMMED_ALPHA));
+        paintFurniture(g2D, dimmedFurniture, selectedItems, level,
+            planScale, backgroundColor, foregroundColor, getFurnitureOutlineColor(), paintMode, true);
+        g2D.setComposite(composite);
+        PlanSystemsPainter.paintDeviceHalos(g2D, linkedDevices, this.enlargedDevices, planScale);
+        drawnFurniture = otherFurniture;
+      }
       paintFurniture(g2D, drawnFurniture, selectedItems, level,
           planScale, backgroundColor, foregroundColor, getFurnitureOutlineColor(), paintMode, true);
     } finally {
@@ -3639,8 +3699,8 @@ public class PlanComponent extends JComponent implements PlanView, Scrollable, P
     if (paintMode != PaintMode.CLIPBOARD) {
       paintCutOuts(g2D, this.home.getFurniture(), level, planScale, foregroundColor);
       // The switch legs, the circuits and the legend of the devices
-      PlanSystemsPainter.paintRuns(g2D, this.home, level, systemsPreset, planScale);
-      PlanSystemsPainter.paintLinks(g2D, this.home, shownDevices, planScale);
+      PlanSystemsPainter.paintRuns(g2D, this.home, level, systemsPreset, planScale, highlightedCircuit);
+      PlanSystemsPainter.paintLinks(g2D, this.home, linkedDevices, planScale);
       if (this.home.getProperty(HomeSystems.LEGEND_PROPERTY) != null) {
         List<String> shownRunSystems = PlanSystemsPainter.getShownRunSystems(this.home, level, systemsPreset);
         PlanSystemsPainter.paintLegend(g2D, this.home, shownDevices, shownRunSystems,

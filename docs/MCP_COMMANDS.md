@@ -2733,6 +2733,8 @@ homes are devices.
   `offset`; a device of a ceiling goes under the ceiling at that point. If no
   wall is in reach the command fails and the device stays where it was.
 - `add_device` and `modify_device` list the keys they didn't read.
+- `modify_device` with `"load":false` gives a device back the usual load of
+  its type.
 - `"snap":"studs"` puts a device of a wall beside the closest stud, as a box
   nailed to its side: a stud of the layout stored by `set_wall_studs`
   ([Studs of walls](#studs-of-walls)), and the answer tells whether it is as
@@ -3040,6 +3042,31 @@ one.
   in the 3D view*).
 - *Rough-in of the selected rooms*: shows what `auto_layout_systems` would
   place, then places it if you accept.
+- *Device properties*, and a double click on a device in the plan: its name,
+  its wall, its side, its distance from an end of the wall and its height,
+  its cover plate, its circuit, its load, its status, its source and its
+  notes; the lights of a switch and whether it is on; the main breaker and
+  the spaces of a panel. With several devices selected, what they share. It
+  runs `modify_device` and `set_device_state` as one step of Undo.
+- *Circuits and panels*, and a double click on a panel: the directory of a
+  panel as the card of its door, odd spaces at the left and even ones at the
+  right, with the free ones. Each breaker shows its circuit, its description,
+  its amperes, its poles, its protection, the count of its devices and its
+  load in VA and in percent of the breaker, marked over 80 %.
+  - Typing in a free space adds a circuit (`add_circuit`); the cells of a
+    circuit change it (`modify_circuit`), *Delete* removes it
+    (`delete_circuit`).
+  - Selecting a circuit selects its devices and its cables and highlights it
+    in the plan. *Assign selected devices* then puts on it the devices
+    selected in the plan, and *Route this circuit* runs `route_circuit`.
+  - *Import a directory* takes lines as `1  Kitchen counter 20A` or the
+    `entries` of `import_directory`, shows its dry run, then applies it.
+  - *Print / copy* is the text of `system_schedule` with `"type":"directory"`,
+    its two halves in line.
+  - *Add a panel* asks its amperes and its spaces, then one click on a wall.
+- *Highlight the circuit of the selected device*: the plan keeps the colors of
+  the devices and of the cables of the circuit over a halo and dims the other
+  systems, until Escape. It is a state of the plan, not saved with the home.
 - *Connect the selected switches and lights*, *Plan preset*, *Legend of the
   devices in the plan*, *Check the systems*, *Panel schedule*, *Materials of
   the systems* and *Low voltage schedule*.

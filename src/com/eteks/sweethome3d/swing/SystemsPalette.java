@@ -87,6 +87,13 @@ public class SystemsPalette extends JDialog {
     public String run(Map<String, Object> command);
   }
 
+  /**
+   * Runs one command, or several ones as a single change that Edit &gt; Undo takes back at once.
+   */
+  public interface CommandsRunner extends CommandRunner {
+    public String run(List<Map<String, Object>> commands);
+  }
+
   /** How far from the face of a wall the pointer still places a device on it. */
   private static final float WALL_REACH = 60;
 
@@ -124,6 +131,31 @@ public class SystemsPalette extends JDialog {
   private Object            planEscapeAction;
   private HomeSystems.Place place;
   private float []          point;
+  private Map<String, Object> onceOptions;
+  private Runnable            onceListener;
+
+  /**
+   * Lets the user place one device of a type with a click in the plan, then gives the pointer back.
+   * @param options  what <code>add_device</code> gets more than what this palette tells, as the amperes of a panel
+   * @param listener run once the device is placed, or <code>null</code>
+   */
+  public void placeOnce(String typeName, Map<String, Object> options, Runnable listener) {
+    this.searchField.setText("");
+    for (int i = 0; i < this.listModel.size(); i++) {
+      Object element = this.listModel.get(i);
+      if (element instanceof HomeSystems.DeviceType && ((HomeSystems.DeviceType)element).name.equals(typeName)) {
+        this.tabbedPane.setSelectedIndex(0);
+        this.list.setSelectedIndex(i);
+        this.list.ensureIndexIsVisible(i);
+        this.onceOptions = options;
+        this.onceListener = listener;
+        if (!this.placeButton.isSelected()) {
+          this.placeButton.doClick();
+        }
+        return;
+      }
+    }
+  }
 
   public SystemsPalette(Window owner, Home home, PlanComponent plan, CommandRunner runner) {
     this(owner, home, null, plan, runner);
@@ -274,6 +306,8 @@ public class SystemsPalette extends JDialog {
    * Gives the pointer of the plan back to its modes.
    */
   public void stopPlacing() {
+    this.onceOptions = null;
+    this.onceListener = null;
     this.placeButton.setSelected(false);
     updateTool();
   }
@@ -327,10 +361,27 @@ public class SystemsPalette extends JDialog {
    * drawn in an other thread and the list is painted again once it's ready.
    */
   private java.awt.Image getThumbnail(final HomeSystems.DeviceType type) {
+    return getThumbnail(type.name, type.mount, this.preferences, this.list);
+  }
+
+  private static final java.util.Set<Component> THUMBNAIL_VIEWS =
+      java.util.Collections.newSetFromMap(new java.util.WeakHashMap<Component, Boolean>());
+
+  /**
+   * Returns the picture of the 3D model of a type of device if it's drawn already. Otherwise, it's
+   * drawn in an other thread and the components that asked for one are painted again once it's ready.
+   * @param mount wall, ceiling or floor
+   * @param view  the component that shows the picture
+   */
+  static java.awt.Image getThumbnail(final String typeName, final String mount,
+                                     final com.eteks.sweethome3d.model.UserPreferences preferences, Component view) {
     synchronized (THUMBNAILS) {
-      java.awt.Image thumbnail = THUMBNAILS.get(type.name);
-      if (thumbnail != null || !ASKED_THUMBNAILS.add(type.name)
-          || this.preferences == null || Boolean.getBoolean("com.eteks.sweethome3d.no3D")) {
+      java.awt.Image thumbnail = THUMBNAILS.get(typeName);
+      if (thumbnail == null && view != null) {
+        THUMBNAIL_VIEWS.add(view);
+      }
+      if (thumbnail != null || preferences == null || Boolean.getBoolean("com.eteks.sweethome3d.no3D")
+          || !ASKED_THUMBNAILS.add(typeName)) {
         return thumbnail;
       }
       if (thumbnailsExecutor == null) {
@@ -348,19 +399,23 @@ public class SystemsPalette extends JDialog {
         public void run() {
           java.awt.Image thumbnail = null;
           try {
-            thumbnail = createThumbnail(type.name, type.mount, THUMBNAIL_SIZE * 2, preferences);
+            thumbnail = createThumbnail(typeName, mount, THUMBNAIL_SIZE * 2, preferences);
           } catch (RuntimeException ex) {
             // The symbol of the plan stays alone
           } catch (LinkageError ex) {
             // No 3D here
           }
           if (thumbnail != null) {
+            final List<Component> views;
             synchronized (THUMBNAILS) {
-              THUMBNAILS.put(type.name, thumbnail);
+              THUMBNAILS.put(typeName, thumbnail);
+              views = new ArrayList<Component>(THUMBNAIL_VIEWS);
             }
             SwingUtilities.invokeLater(new Runnable() {
                 public void run() {
-                  list.repaint();
+                  for (Component component : views) {
+                    component.repaint();
+                  }
                 }
               });
           }
@@ -863,6 +918,11 @@ public class SystemsPalette extends JDialog {
       command.put("circuit", circuit.toString().trim());
     }
     command.put("status", this.statusComboBox.getSelectedItem());
+    Runnable placedListener = this.onceListener;
+    boolean once = this.onceOptions != null;
+    if (once) {
+      command.putAll(this.onceOptions);
+    }
     String answer = this.runner.run(command);
     // The sentence about what was added
     String result = "Nothing was placed.";
@@ -874,6 +934,13 @@ public class SystemsPalette extends JDialog {
     }
     setStatus(result.replace("Added the ", "Placed the "));
     this.plan.systemsChanged();
+    if (once) {
+      // The one device that was asked is placed
+      stopPlacing();
+      if (placedListener != null && result.startsWith("Added")) {
+        placedListener.run();
+      }
+    }
   }
 
   /**

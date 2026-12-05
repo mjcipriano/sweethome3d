@@ -200,6 +200,46 @@ public class PlanRunEditor implements PlanComponent.DragPointerTool {
     return Math.abs(point1 [0] - point2 [0]) + Math.abs(point1 [1] - point2 [1]) < 0.5f;
   }
 
+  /**
+   * Shows the properties of devices of the building systems.
+   */
+  public interface DeviceListener {
+    public void showProperties(List<HomePieceOfFurniture> devices);
+  }
+
+  private DeviceListener deviceListener;
+
+  /**
+   * Sets what a double click on a device of a building system shows in place of the properties of a
+   * piece of furniture, or <code>null</code> to leave it to the plan.
+   */
+  public void setDeviceListener(DeviceListener deviceListener) {
+    this.deviceListener = deviceListener;
+  }
+
+  /**
+   * Returns the selected devices if they are all devices and one of them is at a point of the plan,
+   * otherwise an empty list.
+   */
+  private List<HomePieceOfFurniture> getSelectedDevicesAt(float x, float y) {
+    List<HomePieceOfFurniture> devices = new ArrayList<HomePieceOfFurniture>();
+    boolean atPoint = false;
+    float margin = 3 * getUnit();
+    for (Selectable item : this.home.getSelectedItems()) {
+      if (!(item instanceof HomePieceOfFurniture) || !HomeSystems.isDevice((HomePieceOfFurniture)item)
+          || HomeSystems.isRun((HomePieceOfFurniture)item)) {
+        return new ArrayList<HomePieceOfFurniture>();
+      }
+      HomePieceOfFurniture device = (HomePieceOfFurniture)item;
+      devices.add(device);
+      // A device may be drawn larger than it is
+      atPoint |= device.isAtLevel(this.home.getSelectedLevel())
+          && (device.containsPoint(x, y, margin)
+              || Math.hypot(device.getX() - x, device.getY() - y) <= PlanSystemsPainter.MIN_SYMBOL_SIZE / 2 * getUnit());
+    }
+    return atPoint ? devices : new ArrayList<HomePieceOfFurniture>();
+  }
+
   // ---- The pointer ----
 
   public void pointerPressed(float x, float y) {
@@ -212,6 +252,18 @@ public class PlanRunEditor implements PlanComponent.DragPointerTool {
     this.dragSnap = null;
     this.moved = false;
     final HomePieceOfFurniture run = getSelectedRun();
+    if (run == null && clickCount >= 2 && !shiftDown && isSelectionMode() && this.deviceListener != null) {
+      // A double click on a selected device of a building system shows its own properties
+      final List<HomePieceOfFurniture> devices = getSelectedDevicesAt(x, y);
+      if (!devices.isEmpty()) {
+        SwingUtilities.invokeLater(new Runnable() {
+            public void run() {
+              deviceListener.showProperties(devices);
+            }
+          });
+        return true;
+      }
+    }
     if (run == null || shiftDown || !isSelectionMode()) {
       this.selectedPoint = -1;
       return false;

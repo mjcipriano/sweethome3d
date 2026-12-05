@@ -284,6 +284,35 @@ final class PlanSystemsPainter {
    * a double line.
    */
   static void paintRuns(Graphics2D g2D, Home home, Level level, String preset, float planScale) {
+    paintRuns(g2D, home, level, preset, planScale, null);
+  }
+
+  /** How much of the devices and of the runs out of the highlighted circuit shows. */
+  static final float DIMMED_ALPHA = 0.22f;
+  private static final Color HALO_COLOR = new Color(255, 196, 0, 170);
+
+  /**
+   * Paints a halo under the devices of the circuit that is highlighted.
+   * @param enlargedDevices the devices drawn larger than they are with their factor, or <code>null</code>
+   */
+  static void paintDeviceHalos(Graphics2D g2D, List<HomePieceOfFurniture> devices, Map<HomePieceOfFurniture, Float> enlargedDevices,
+                               float planScale) {
+    Graphics2D g = (Graphics2D)g2D.create();
+    g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+    g.setColor(HALO_COLOR);
+    for (HomePieceOfFurniture device : devices) {
+      Float factor = enlargedDevices != null ? enlargedDevices.get(device) : null;
+      double size = Math.max(device.getWidth(), device.getDepth()) * (factor != null ? factor.floatValue() : 1) + 12 / planScale;
+      g.fill(new java.awt.geom.Ellipse2D.Double(device.getX() - size / 2, device.getY() - size / 2, size, size));
+    }
+    g.dispose();
+  }
+
+  /**
+   * Paints the runs of a level, the ones of an other circuit than <code>highlightedCircuit</code> dimmed
+   * and its own ones over a halo, if it isn't <code>null</code>.
+   */
+  static void paintRuns(Graphics2D g2D, Home home, Level level, String preset, float planScale, String highlightedCircuit) {
     Graphics2D g = (Graphics2D)g2D.create();
     List<HomePieceOfFurniture> pieces = new ArrayList<HomePieceOfFurniture>(home.getFurniture());
     // The runs of the same wall side by side, each in its lane
@@ -296,6 +325,17 @@ final class PlanSystemsPainter {
         g.draw(getRunPath(lanes.getPath(piece)));
       }
     }
+    java.awt.Composite composite = g.getComposite();
+    java.awt.Composite dimmedComposite = java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, DIMMED_ALPHA);
+    if (highlightedCircuit != null) {
+      g.setColor(HALO_COLOR);
+      g.setStroke(new BasicStroke(9 / planScale, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+      for (HomePieceOfFurniture piece : pieces) {
+        if (HomeSystems.isRun(piece) && lanes.getPath(piece) != null && highlightedCircuit.equalsIgnoreCase(HomeSystems.getRunCircuit(piece))) {
+          g.draw(getRunPath(lanes.getPath(piece)));
+        }
+      }
+    }
     for (HomePieceOfFurniture piece : pieces) {
       if (!HomeSystems.isRun(piece) || !piece.isVisible() || !piece.isAtLevel(level)) {
         continue;
@@ -305,6 +345,8 @@ final class PlanSystemsPainter {
         continue;
       }
       String system = HomeSystems.getRunSystem(piece);
+      g.setComposite(highlightedCircuit != null && !highlightedCircuit.equalsIgnoreCase(HomeSystems.getRunCircuit(piece))
+          ? dimmedComposite : composite);
       paintRun(g, home, piece, system, getRunPath(points), 1 / planScale);
     }
     g.dispose();
