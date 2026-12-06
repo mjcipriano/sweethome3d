@@ -467,6 +467,7 @@ final class HomeOpenDefects {
       if (piece.isVisible() && isViewable(piece.getLevel())
           && (piece.isDoorOrWindow() || piece.getStaircaseCutOutShape() != null
               || piece.getProperty(AssistantRailingCommands.RAILING_PROPERTY) != null
+              || piece.getProperty(AssistantStairCommands.PART_PROPERTY) != null
               || piece.getProperty(AssistantFenceCommands.FENCE_PROPERTY) != null)
           && piece.getGroundElevation() <= floor + 110 && piece.getGroundElevation() + piece.getHeight() >= floor + 20) {
         for (float reach = -5; reach <= WALL_REACH; reach += 5) {

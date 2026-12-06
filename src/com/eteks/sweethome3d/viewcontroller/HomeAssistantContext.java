@@ -927,6 +927,7 @@ public class HomeAssistantContext {
         + "slabs, walls and furniture of the upper level)\n"
         + AssistantWallFinishCommands.getReference()
         + AssistantRailingCommands.getReference()
+        + AssistantStairCommands.getReference()
         + AssistantStateCommands.getReference()
         + AssistantVisitCommands.getReference()
         + AssistantWallSplitCommands.getReference()
@@ -971,7 +972,8 @@ public class HomeAssistantContext {
         + "railing_unsupported (a railing of which a third at least stands over no floor, wall top nor piece at the height of "
         + "its foot), door_above_floor (a door more than 5 cm above the floors, the slabs or the ground at both of its sides), "
         + "room_wall_gap (a side of a room that runs along a wall and stops 2.5 to 8 cm short of its face, as along a slanted "
-        + "wall: no floor is drawn in the wedge), stair_headroom (steps of stairs made by add_stairs with less than 203.2 cm "
+        + "wall: no floor is drawn in the wedge), stairs_top_mismatch (stairs whose top tread, found in their model, is more than 2 cm "
+        + "above or below the floor of the level they reach, as stairs one riser too tall: fix_home rescales their height), stair_headroom (steps of stairs made by add_stairs with less than 203.2 cm "
         + "under a floor that their opening leaves closed; set_cutout with \"mode\":\"headroom\" opens it), cutout_empty "
         + "(info: stairs 150 cm high or more under rooms whose opening cuts no floor and no ceiling), downspout_off_wall (a roof with "
         + "gutters and an overhang built by a version that put its downspouts under the corners of the overhang), dormer_open_below "

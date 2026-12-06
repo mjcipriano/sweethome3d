@@ -98,7 +98,9 @@ class AssistantSceneCommands {
         + "metal reflect it blurred; \"tint\":\"#C9A24A\" colors a metal (brass, copper, bronze) or a glass, \"reflectivity\" and "
         + "\"roughness\" from 0 to 1 set it by hand; without \"material\", the finish goes to every material of the piece, as for a "
         + "mirror made of one box. The parts of create_furniture take \"finish\" and \"tint\" too. \"opacity\" from 0.05 to 1 with a color makes a material "
-        + "translucent, as sheer curtains or a glass shade. With \"material\", recolors ONE material of the model "
+        + "translucent, as sheer curtains or a glass shade; \"visible\":false (or \"opacity\":0) hides a material, which is then "
+        + "drawn by no view, photo nor export and isn't identified in pictures, as the rods of a model replaced by a railing: "
+        + "\"visible\":true shows it again. With \"material\", recolors ONE material of the model "
         + "of a piece and leaves the others: the fabric of a sofa without its legs. \"texture\":\"<texture name>\" instead of color, "
         + "\"shininess\":0-100, \"reset\":true to give back the look of the model; material may be a part of the name)\n";
   }
@@ -682,6 +684,7 @@ class AssistantSceneCommands {
         HomeMaterial material = find(materials, names.get(i));
         if (material != null) {
           text.append(material.getTexture() != null ? " (texture " + material.getTexture().getName() + ")"
+              : material.getColor() != null && (material.getColor() >>> 24) == 0 ? " (hidden)"
               : material.getColor() != null ? String.format(" (#%06X", material.getColor() & 0xFFFFFF)
                   + ((material.getColor() >>> 24) > 0 && (material.getColor() >>> 24) < 255
                       ? String.format(Locale.US, ", opacity %.2f", (material.getColor() >>> 24) / 255f) : "") + ")"
@@ -714,6 +717,7 @@ class AssistantSceneCommands {
         HomeMaterial material = find(materials, names.get(i));
         if (material != null) {
           text.append(material.getTexture() != null ? " (texture " + material.getTexture().getName() + ")"
+              : material.getColor() != null && (material.getColor() >>> 24) == 0 ? " (hidden)"
               : material.getColor() != null ? String.format(" (#%06X)", material.getColor() & 0xFFFFFF) : " (changed)");
         }
       }
@@ -790,10 +794,15 @@ class AssistantSceneCommands {
         ? Float.valueOf((float)Math.max(0, Math.min(100, command.getDouble("shininess", 0))) / 100) : null;
     Integer alpha = null;
     final Integer givenAlpha;
-    if (command.has("opacity")) {
+    // A material that isn't drawn at all: "visible":false, or an opacity of 0
+    Boolean shown = command.has("visible") ? Boolean.valueOf(command.getBoolean("visible", true)) : null;
+    if (command.has("opacity") && command.getDouble("opacity", 1) == 0) {
+      shown = Boolean.FALSE;
+    } else if (command.has("opacity")) {
       double opacity = command.getDouble("opacity", 1);
       if (!(opacity >= 0.05 && opacity <= 1)) {
-        throw new IOException("the \"opacity\" of a material is between 0.05 (almost invisible) and 1 (opaque)");
+        throw new IOException("the \"opacity\" of a material is 0 (hidden, as \"visible\":false), or between 0.05 "
+            + "(almost invisible) and 1 (opaque)");
       } else if (texture != null) {
         throw new IOException("a translucent material has a \"color\", not a \"texture\"");
       }
@@ -835,8 +844,9 @@ class AssistantSceneCommands {
       }
     }
     List<String> kept = new ArrayList<String>();
-    if (!reset && color == null && texture == null && shininess == null && alpha == null) {
-      throw new IOException("give a \"color\", a \"texture\", a \"shininess\", an \"opacity\" or a \"finish\" for the material");
+    if (!reset && color == null && texture == null && shininess == null && alpha == null && shown == null) {
+      throw new IOException("give a \"color\", a \"texture\", a \"shininess\", an \"opacity\", a \"finish\" "
+          + "or \"visible\":false for the material");
     }
     final List<HomePieceOfFurniture> changed = new ArrayList<HomePieceOfFurniture>();
     final List<Object []> newStates = new ArrayList<Object []>();
@@ -882,6 +892,27 @@ class AssistantSceneCommands {
       }
       for (Integer match : matches) {
         HomeMaterial old = materials [match.intValue()];
+        if (shown != null && !reset) {
+          boolean hidden = old != null && old.getColor() != null && (old.getColor().intValue() >>> 24) == 0;
+          if (!shown.booleanValue()) {
+            // As the choice Invisible of the materials of a piece: a color with no opacity at all
+            materials [match.intValue()] = new HomeMaterial(names.get(match.intValue()),
+                Integer.valueOf(color != null ? color.intValue() & 0xFFFFFF
+                    : old != null && old.getColor() != null ? old.getColor().intValue() & 0xFFFFFF : 0),
+                null, old != null ? old.getShininess() : null);
+            continue;
+          } else if (hidden && color == null && texture == null) {
+            // Back with the color it had, or as the model draws it
+            materials [match.intValue()] = (old.getColor().intValue() & 0xFFFFFF) != 0
+                ? new HomeMaterial(names.get(match.intValue()), Integer.valueOf(old.getColor().intValue() | 0xFF000000),
+                    null, old.getShininess())
+                : null;
+            continue;
+          } else if (color == null && texture == null && shininess == null && alpha == null) {
+            // Already shown
+            continue;
+          }
+        }
         if (old == null && finish != null && color == null && texture == null && !reset
             && (piece.getTexture() != null || piece.getColor() != null)) {
           // The color or the texture of the whole piece is the one of each of its materials
@@ -963,9 +994,16 @@ class AssistantSceneCommands {
         }
       }, redo);
     tally [4] += changed.size();
-    StringBuilder text = new StringBuilder(reset ? "Gave back the materials of the model of " : "Changed the material of ");
+    StringBuilder text = new StringBuilder(reset ? "Gave back the materials of the model of "
+        : shown != null && !shown.booleanValue() ? "Hid the material of "
+        : shown != null && color == null && texture == null && shininess == null && alpha == null ? "Showed again the material of "
+        : "Changed the material of ");
     for (int i = 0; i < done.size(); i++) {
       text.append(i > 0 ? ", " : "").append(done.get(i));
+    }
+    if (shown != null && !shown.booleanValue() && !reset) {
+      text.append(": it isn't drawn in the 3D view, in photos nor in exports, and get_3d_image doesn't identify it. "
+          + "\"visible\":true shows it again");
     }
     if (finish != null) {
       text.append(": ").append("custom".equals(finish) ? "a finish" : finish.replace('_', ' ')).append(" (reflectivity ")

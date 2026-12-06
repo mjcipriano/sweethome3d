@@ -126,6 +126,8 @@ public class HomeDiagnostics {
     ROOM_WALL_GAP(false),
     /** Steps of stairs have too little height under a floor that their opening leaves closed. */
     STAIR_HEADROOM(false),
+    /** The top tread of stairs isn't at the floor of the level they reach. */
+    STAIRS_TOP_MISMATCH(true),
     /** The opening of a piece cuts no floor and no ceiling. */
     CUTOUT_EMPTY(false),
     /** The downspouts of a roof built by an earlier version stand off its walls. */

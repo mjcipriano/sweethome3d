@@ -61,7 +61,7 @@ public class AssistantCommandExecutor {
       "panels", "hardware", "hardware_color", "casing", "type", "open", "leaves", "glass", "side");
   private static final List<String> MODIFY_FURNITURE_KEYS = java.util.Arrays.asList("action", "id", "ids", "target", "names", "where",
       "x", "y", "dx", "dy", "angle", "by", "pitch", "roll", "width", "depth", "height", "elevation", "on_terrain", "offset",
-      "align_to_slope", "max_tilt",
+      "align_to_slope", "max_tilt", "railing",
       "color", "texture", "visible", "name", "tags", "add_tags", "remove_tags", "level",
       "panels", "hardware", "hardware_color", "casing", "type", "open", "leaves", "glass", "side");
   /** The most commands a file of commands may hold. */
@@ -160,6 +160,15 @@ public class AssistantCommandExecutor {
     }
 
     /**
+     * Returns the triangles of the shapes of <code>model</code>, turned by <code>modelRotation</code>,
+     * in the box of the model.
+     */
+    default List<ModelPart> getParts(com.eteks.sweethome3d.model.Content model, float [][] modelRotation)
+        throws java.io.IOException {
+      throw new java.io.IOException("the shapes of 3D models can't be read here");
+    }
+
+    /**
      * Returns the hinges and the rails of <code>model</code>, with the angle or the distance
      * its transformations give to each of them.
      */
@@ -179,6 +188,27 @@ public class AssistantCommandExecutor {
                               com.eteks.sweethome3d.model.Transformation [] currentTransformations,
                               Map<String, Float> joints) throws java.io.IOException {
       throw new java.io.IOException("the hinges of 3D models can't be read here");
+    }
+  }
+
+  /**
+   * The triangles of a shape of a model.
+   */
+  public static class ModelPart {
+    /** The name of the shape, or <code>null</code>. */
+    public String   name;
+    /** The name of the material of the shape, or <code>null</code>. */
+    public String   material;
+    /**
+     * The corners of its triangles, 9 numbers each: across, up and toward the front of the model,
+     * in the box of the model which goes from -0.5 to 0.5 in each direction.
+     */
+    public float [] triangles;
+
+    public ModelPart(String name, String material, float [] triangles) {
+      this.name = name;
+      this.material = material;
+      this.triangles = triangles;
     }
   }
 
@@ -247,6 +277,7 @@ public class AssistantCommandExecutor {
   private final AssistantStudCommands studCommands;
   private final AssistantCutOutCommands cutOutCommands;
   private final AssistantRailingCommands   railingCommands;
+  private final AssistantStairCommands     stairCommands;
   private final AssistantStateCommands     stateCommands;
   private final AssistantVisitCommands     visitCommands;
   // Remarks of the commands of a turn about the items they designate
@@ -289,6 +320,7 @@ public class AssistantCommandExecutor {
     this.studCommands = new AssistantStudCommands(home, homeController, this);
     this.cutOutCommands = new AssistantCutOutCommands(home, homeController, this);
     this.railingCommands = new AssistantRailingCommands(home, homeController, this);
+    this.stairCommands = new AssistantStairCommands(home, homeController, this);
     this.stateCommands = new AssistantStateCommands(home, homeController, this);
     this.visitCommands = new AssistantVisitCommands(home, homeController, this);
   }
@@ -436,6 +468,7 @@ public class AssistantCommandExecutor {
     List<HomeDiagnostics.Issue> issues = HomeDiagnostics.check(this.home, this.home.getFurniture(),
         new ArrayList<Wall>(this.home.getWalls()), this.home.getRooms());
     issues.addAll(this.fenceCommands.check());
+    issues.addAll(this.stairCommands.check());
     issues.addAll(this.wallFinishCommands.check());
     int minSeverity = HomeDiagnostics.parseSeverity(options.get("min_severity") != null
         ? options.get("min_severity").toString() : null);
@@ -689,6 +722,10 @@ public class AssistantCommandExecutor {
     return this.runCommands;
   }
 
+  AssistantStairCommands getStairCommands() {
+    return this.stairCommands;
+  }
+
   AssistantTrimCommands getTrimCommands() {
     return this.trimCommands;
   }
@@ -854,6 +891,7 @@ public class AssistantCommandExecutor {
     this.turnUpdateBegun = false;
     this.turnUnresolvedIds = new ArrayList<String>();
     this.turnWarnings = new ArrayList<String>();
+    AssistantStairCommands.beginTurn();
     try {
       int applied = 0;
       List<String> results = new ArrayList<String>();
@@ -919,6 +957,8 @@ public class AssistantCommandExecutor {
       this.cutOutCommands.syncRoofHoles(tally, notes);
       // The moldings that follow their walls, and the blinds and curtains that follow their window
       this.trimCommands.sync(tally, notes);
+      // The railings and the runners that stay with their stairs
+      this.stairCommands.sync(tally, notes);
       // The outlets, the switches and the other devices that follow their wall
       this.deviceCommands.sync(tally, notes);
       if (commands.size() > 1 && anyIssue) {
@@ -968,6 +1008,7 @@ public class AssistantCommandExecutor {
         notes.add(created);
       }
     } finally {
+      AssistantStairCommands.endTurn();
       if (this.turnUpdateBegun) {
         this.homeController.getUndoableEditSupport().endUpdate();
       }
@@ -1433,6 +1474,7 @@ public class AssistantCommandExecutor {
                && !this.sceneCommands.apply(action, command, tally, notes)
                && !this.wallFinishCommands.apply(action, command, tally, notes)
                && !this.railingCommands.apply(action, command, tally, notes)
+               && !this.stairCommands.apply(action, command, tally, notes)
                && !this.stateCommands.apply(action, command, tally, notes)
                && !this.visitCommands.apply(action, command, tally, notes)
                && !this.wallSplitCommands.apply(action, command, tally, notes)
@@ -2579,6 +2621,15 @@ public class AssistantCommandExecutor {
         List<String> keys = new ArrayList<String>(parameters.keySet());
         keys.remove("ids");
         warn("modify_furniture: " + keys + " changed nothing (a piece that can't be resized or colored, or a value out of range)");
+      }
+    }
+    // The railing of stairs, once they have their size and their place
+    if (command.has("railing")) {
+      for (Selectable item : targets) {
+        if (this.stairCommands.setRailing((HomePieceOfFurniture)item, command.getParameters().get("railing"), tally, notes)
+            && !done.contains("railing")) {
+          done.add("railing");
+        }
       }
     }
     // After the size of the doors changed
