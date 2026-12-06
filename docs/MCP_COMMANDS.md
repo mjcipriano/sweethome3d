@@ -235,7 +235,7 @@ before the stairs; the answer gives the floor size the stairs take.
 | --- | --- |
 | `add_furniture` | A catalog piece by its **exact** name: `name`, `x`, `y`, `angle`, `width`, `depth`, `height`, `elevation`. Also `color`, `tags`, `level`, `name_override` (the name it shows instead of the catalog name), `"mirrored":true`, and `"on_terrain":true` with `offset`. Without `elevation`, a piece put outdoors where a terrain is stands on it. A key that isn't one of these is reported |
 | `modify_furniture` | Changes furniture in one command: place, angle, size, elevation, color, name, tags, level, visibility. See [below](#one-command-to-change-furniture) |
-| `add_door_or_window` | A catalog door or window: `name`, `x`, `y`, `angle`. Give a point of the center line of the wall and the direction of the wall as the angle. It goes to the level of the wall at that point when the selected level has no wall there (the closest level, if walls of several are there), or to `level`; the answer names that level, and says when no wall is at the point. `panels` (`six`, `four`, `two`, `shaker`, `flush`) gives a door whose leaf swings a model built at its size: frame, casing and a leaf with these panels on both faces, with `hardware` (`knob`, `lever`, `none`), `hardware_color` (`#C9A24A`), `casing` (`false` leaves the frame only) and `color` (`#F4F2EC`); without `name`, the door of the catalog gets it. `modify_furniture` takes the same keys on a door that exists: it keeps its place, its size, its swing, its hinge side and the opening it cuts, and `color` then repaints its leaf and its frame, not its hardware. `type` (`sliding`, `pocket`, `barn`, `bifold`) builds a door that doesn't swing ([below](#doors-with-a-style)) |
+| `add_door_or_window` | A catalog door or window: `name`, `x`, `y`, `angle`. Give a point of the center line of the wall and the direction of the wall as the angle. It goes to the level of the wall at that point when the selected level has no wall there (the closest level, if walls of several are there), or to `level`; the answer names that level, and says when no wall is at the point. `panels` (`six`, `four`, `two`, `shaker`, `flush`) gives a door whose leaf swings a model built at its size: frame, casing and a leaf with these panels on both faces, with `hardware` (`knob`, `lever`, `none`), `hardware_color` (`#C9A24A`), `casing` (`false` leaves the frame only) and `color` (`#F4F2EC`); without `name`, the door of the catalog gets it. `modify_furniture` takes the same keys on a door that exists: it keeps its place, its size, its swing, its hinge side and the opening it cuts, and `color` then repaints its leaf and its frame, not its hardware. `type` (`sliding`, `pocket`, `barn`, `bifold`) builds a door that doesn't swing ([below](#doors-with-a-style)). `lite` cuts a lite with glass through the leaf of a door that swings and `sidelights` adds fixed sidelights in its frame ([below](#lites-and-sidelights)). `type` (`arch_top`, `fixed`, `double_hung`), `top`, `grille` and `arch_grille` build a window in one piece, with a round top and muntins ([below](#windows-with-a-round-top-and-grilles)) |
 | `replace_furniture` | Swaps pieces for another catalog piece at the same place, angle, level and tags: `name`, `"keep_size":true` |
 | `duplicate` | Copies of furniture, each shifted by `dx`,`dy`: `count`; `level` puts the copies on another level |
 | `add_trim`, `remove_trim` | The moldings of the walls of a room: chair rail, crown, wainscot, baseboard ([below](#moldings-and-window-treatments)) |
@@ -1079,6 +1079,123 @@ door: it cuts its wall, and `check_home` and the moldings read it as one.
   have them at the other side of the wall.
 - The keys given change the style the door has, and the others stay.
   `"type":"swing"` gives back a leaf that swings.
+- The leaf of a door that swings turns on hinges, as the leaves of the doors
+  of the catalog: `open_door`, `set_joints` (`"hinges":{"1":60}`) and the key
+  of the visit open it, with what it carries.
+- `width` and `height` given to `modify_furniture` build a door that swings
+  again at its new size: its rails, its panels and its lite keep their
+  proportions rather than being stretched.
+
+### Lites and sidelights
+
+```json
+{"action":"add_door_or_window","x":150,"y":730,"width":91.5,"panels":"six","color":"#FFFFFF",
+ "lite":{"shape":"oval","glass":"leaded"},"sidelights":{"width":30,"glass":"beveled"}}
+{"action":"modify_furniture","ids":["F13"],"lite":{"shape":"arch","width":45,"height":90,"center_height":150,"glass":"frosted"}}
+{"action":"modify_furniture","ids":["F13"],"sidelights":{"side":"left"}}
+{"action":"modify_furniture","ids":["F13"],"lite":false,"sidelights":false}
+```
+
+`lite` cuts an opening through the leaf of a door that swings and fills it
+with glass. The lite is part of the leaf: it turns with it when the door
+opens, and the 3D view sees through it.
+
+| Key of `lite` | Meaning |
+| --- | --- |
+| `shape` | `oval` (the default), `arch` (a rectangle under half a circle), `rect` or `half_round` (half a circle on its diameter, as a fan light) |
+| `width`, `height` | Its size in cm. Without them it suits the leaf: an oval half as wide as the leaf in its upper half. The height of a `half_round` lite is half its width |
+| `center_height` | The height of its center above the bottom of the door. Without it the lite is near the top of the leaf |
+| `glass` | `clear` (the default), `frosted`, `leaded` (a lattice of lead in diamonds, with a border) or `beveled` (a border and a chain of diamonds held by zinc came, the edges of each piece brighter) |
+
+- A molding in two steps holds the glass on both faces of the leaf. The came
+  of a leaded or a beveled glass is built in relief, not drawn as a tint.
+- The rows of panels that the lite reaches leave it their place: a `six`
+  panel door with an oval lite in its upper half keeps its two bottom panels.
+- The lite leaves 7 cm of the leaf around it; the answer says when it doesn't
+  fit, and the door keeps the model it had.
+- `"lite":true` is an oval of clear glass, `"lite":false` takes the lite
+  away. A map changes the keys it gives: `{"glass":"frosted"}` keeps the shape
+  and the size. A lite goes in each leaf of a double door. The leaves of the
+  doors that slide or fold have `"glass":true` instead.
+
+`sidelights` adds fixed panes of glass beside the door, in its frame: the
+piece is one door, wider by its sidelights, which cuts one opening in its
+wall. Only the leaf turns.
+
+| Key of `sidelights` | Meaning |
+| --- | --- |
+| `width` | The width of each sidelight in cm, its own jamb included (30 by default, from 15 to 120) |
+| `glass` | `clear` (the default), `frosted`, `leaded` or `beveled` |
+| `side` | `both` (the default), `left` or `right`, seen from the front of the door |
+
+- The `width` given to `add_door_or_window` is the width of the door alone:
+  the sidelights are added to it, and the answer tells the width of the
+  piece. The leaf stays where a door alone would have it, so the point `x`,
+  `y` is the middle of the door, not of the piece.
+- When sidelights are added, changed or taken away with `modify_furniture`,
+  the leaf and its swing keep their place in the plan; the piece grows or
+  shrinks around them.
+- A `width` given to `modify_furniture` afterward is the width of the whole
+  piece: the door and its sidelights share it in the proportions they had.
+
+The style of a door is kept in its property `assistantDoorStyle`, which
+`describe_item` shows whole: it is saved with the home and it is what
+`modify_furniture` changes.
+
+## Windows with a round top and grilles
+
+```json
+{"action":"add_door_or_window","type":"arch_top","x":150,"y":730,"width":91,"height":183,"grille":"3x3","arch_grille":"radial"}
+{"action":"add_door_or_window","type":"double_hung","top":"segment","x":400,"y":0,"width":100,"height":160,"grille":"colonial"}
+{"action":"modify_furniture","ids":["F21"],"width":120,"height":160,"grille":"prairie","arch_grille":"none"}
+{"action":"modify_furniture","ids":["F8"],"grille":"2x2"}
+```
+
+`type`, `top`, `grille` and `arch_grille` build a window in one piece at
+its `width` and its `height`, in place of the model of the catalog: its
+frame as deep as the wall it stands in, its sashes, its glass and its
+muntins. It stays a window: it cuts its wall and the schedules read it.
+
+| `type` | Window |
+| --- | --- |
+| `fixed` | One sash that doesn't open |
+| `double_hung` | Two sashes one behind the other, the lower one at the front; the upper one has the top of the window. The sashes are drawn closed and don't slide |
+| `arch_top` | A `fixed` window with `"top":"half_round"`, 91 x 183 cm when no size is given |
+
+| `top` | Shape |
+| --- | --- |
+| `flat` (default) | A rectangle |
+| `half_round` | Half a circle on straight sides. Its radius is half the width of the window at any size, so the window is never a pointed lancet |
+| `segment` | An arc of a circle a fifth of the width high |
+| `gothic` | Two arcs as wide as the window that meet at a point, 0.87 times the width high |
+
+- The opening the window cuts in its wall has the outline of its top (the
+  `cutOutShape` of the piece), so the wall closes around the arch.
+- A window too low for its top is refused, and the answer tells the height
+  it needs: half its width plus 10 cm for a `half_round` top.
+- `grille` is `"NxM"` - `N` lites in the width and `M` in the height of the
+  straight part of the window, or of each sash of a double-hung window -,
+  `colonial` (lites of about 26 x 32 cm, counted from the size), `prairie`
+  (two muntins near each side around a large lite) or `none`. The muntins
+  are 2.2 cm wide on both faces of the glass.
+- `"arch_grille":"radial"` puts muntins like the rays of the sun in a
+  `half_round` or a `gothic` top, around half a circle at its center, above a
+  muntin at the bottom of the top; it is the default when the window has a
+  grille, and `"none"` leaves the top in one lite. The lites at the edge of
+  the top are about as wide as the ones under it. The muntins of a window
+  with a `segment` top go up to it.
+- `modify_furniture` changes the `top`, the `grille`, the `arch_grille`, the
+  `color`, the `width` and the `height` of such a window: it is built again,
+  and its top keeps its shape. Given to a window of the catalog, these keys
+  replace its model by a window built at its size. Resized by hand in the
+  window that modifies furniture, the model is stretched instead: give the
+  size to `modify_furniture` to get a round top back.
+- A window higher than 215 cm above the floor with the elevation of the
+  catalog is put with its head 213 cm above the floor, at the height of the
+  head of a door; `elevation` chooses its sill. The answer tells it.
+
+The style of a window is kept in its property `assistantWindowStyle`,
+shown whole by `describe_item`.
 
 ## Moldings and window treatments
 
