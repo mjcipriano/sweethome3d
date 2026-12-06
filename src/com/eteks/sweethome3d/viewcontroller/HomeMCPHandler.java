@@ -2259,7 +2259,9 @@ public class HomeMCPHandler {
     } else if ("compare_versions".equals(name)) {
       return compareVersions(arguments);
     } else if ("list_homes".equals(name)) {
-      return toolResult(describeHomes(), false);
+      // With the plug-ins that failed in this program, which app_status of the supervisor reads from here
+      String pluginFailures = com.eteks.sweethome3d.tools.PluginFailures.describe();
+      return toolResult(describeHomes() + (pluginFailures != null ? "\n" + pluginFailures : ""), false);
     } else if (!isEditingAllowed()) {
       return toolResult("Editing is disabled: the user didn't allow changes to this home. "
           + "Ask them to enable it in Sweet Home 3D (Tools > Claude MCP server).", true);

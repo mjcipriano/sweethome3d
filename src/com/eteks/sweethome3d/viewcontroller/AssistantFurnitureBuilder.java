@@ -65,6 +65,13 @@ final class AssistantFurnitureBuilder {
   private final Map<String, AssistantMeshBuilder.Material> finishedMaterials = new java.util.LinkedHashMap<String, AssistantMeshBuilder.Material>();
   private final Map<String, String>  finishes = new java.util.LinkedHashMap<String, String>();
 
+  /** The shape of a part built by the styles of doors and windows: an upright plate, given by a shape of AWT. */
+  static final String PLATE_SHAPE = "_plate";
+  /** The key of the shape of a plate, an instance of <code>java.awt.geom.Area</code>. */
+  static final String AREA_KEY = "_area";
+  /** The key of the name of the node of the model that a part belongs to. */
+  static final String GROUP_KEY = "_group";
+
   private AssistantFurnitureBuilder(TextureFinder textureFinder) {
     this.textureFinder = textureFinder;
   }
@@ -249,7 +256,9 @@ final class AssistantFurnitureBuilder {
     int firstFace = this.mesh.getFaceCount();
     // Where the part turns around: its center, or its origin if it's given by points
     float pivotHeight;
-    if ("prism".equals(shape) || "polygon".equals(shape) || "extrusion".equals(shape) && part.get("points") != null) {
+    if (PLATE_SHAPE.equals(shape)) {
+      pivotHeight = addPlate(part);
+    } else if ("prism".equals(shape) || "polygon".equals(shape) || "extrusion".equals(shape) && part.get("points") != null) {
       pivotHeight = addPrism(part);
     } else if ("sweep".equals(shape)
                || ("extrude".equals(shape) || "extrusion".equals(shape) || "path".equals(shape)) && Boolean.TRUE.equals(part.get("smooth"))) {
@@ -316,7 +325,37 @@ final class AssistantFurnitureBuilder {
       vertex [2] = y + (float)(px * sinYaw + py * cosYaw);
       vertex [1] = z + pivotHeight + (float)pz;
     }
+    if (part.get(GROUP_KEY) != null) {
+      // A part of a leaf on hinges, of its hinges or of a window pane
+      this.mesh.setGroup(part.get(GROUP_KEY).toString());
+      this.mesh.groupFaces(firstFace);
+      this.mesh.setGroup(null);
+    }
     this.partCount++;
+  }
+
+  /**
+   * Adds a plate that stands upright: the shape {@link #AREA_KEY} drawn on its front, x to the right and
+   * the height upward from the origin of the part, as thick as its <code>depth</code> around its y.
+   * Its shape may have holes, as the lite cut in the leaf of a door. Returns 0, or NaN if it wasn't added.
+   */
+  private float addPlate(Map<?, ?> part) {
+    Object area = part.get(AREA_KEY);
+    float depth = getNumber(part, "depth", Float.NaN);
+    if (!(area instanceof java.awt.geom.Area) || ((java.awt.geom.Area)area).isEmpty() || !(depth >= 0.05f && depth <= MAX_SIZE)) {
+      return Float.NaN;
+    }
+    AssistantMeshBuilder.Material material = getMaterial(part);
+    int firstVertex = this.mesh.getVertexCount();
+    this.mesh.addPrism((java.awt.geom.Area)area, -depth / 2, new float [] {depth / 2, 0, 0}, material, material);
+    // The solid built lying on the plan is stood up: a quarter of a turn around its width
+    for (int i = firstVertex; i < this.mesh.getVertexCount(); i++) {
+      float [] vertex = this.mesh.getVertex(i);
+      float up = vertex [1];
+      vertex [1] = vertex [2];
+      vertex [2] = -up;
+    }
+    return 0;
   }
 
   /**

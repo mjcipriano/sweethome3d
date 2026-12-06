@@ -961,6 +961,9 @@ public class HomeController3D implements Controller {
     private float []    panOffset = new float [3];
     private float []    aerialViewBoundsLowerPoint;
     private float []    aerialViewBoundsUpperPoint;
+    // The bounds being computed
+    private float []    computedBoundsLowerPoint;
+    private float []    computedBoundsUpperPoint;
     private float       minDistanceToAerialViewCenter;
     private float       maxDistanceToAerialViewCenter;
     private boolean     aerialViewCenteredOnSelectionEnabled;
@@ -1154,6 +1157,11 @@ public class HomeController3D implements Controller {
      * Returns the distance between the current camera location and home bounds center.
      */
     private float getCameraToAerialViewCenterDistance() {
+      if (this.aerialViewBoundsLowerPoint == null) {
+        // Asked before the bounds were ever computed, like while an item is moved when this state is entered
+        updateAerialViewBoundsFromHomeBounds(this.aerialViewCenteredOnSelectionEnabled);
+        updateCameraIntervalToAerialViewCenter();
+      }
       return (float)Math.sqrt(Math.pow((this.aerialViewBoundsLowerPoint [0] + this.aerialViewBoundsUpperPoint [0]) / 2 - this.topCamera.getX(), 2)
           + Math.pow((this.aerialViewBoundsLowerPoint [1] + this.aerialViewBoundsUpperPoint [1]) / 2 - this.topCamera.getY(), 2)
           + Math.pow((this.aerialViewBoundsLowerPoint [2] + this.aerialViewBoundsUpperPoint [2]) / 2 - this.topCamera.getZ(), 2));
@@ -1164,8 +1172,10 @@ public class HomeController3D implements Controller {
      * if <code>centerOnSelection</code> is <code>true</code>.
      */
     private void updateAerialViewBoundsFromHomeBounds(boolean centerOnSelection) {
-      this.aerialViewBoundsLowerPoint =
-      this.aerialViewBoundsUpperPoint = null;
+      // The bounds are computed apart and set once they are complete: whatever happens in between,
+      // the ones of this state are never null once it was entered
+      this.computedBoundsLowerPoint =
+      this.computedBoundsUpperPoint = null;
       List<Selectable> selectedItems = Collections.emptyList();
       if (centerOnSelection) {
         selectedItems = new ArrayList<Selectable>();
@@ -1220,11 +1230,11 @@ public class HomeController3D implements Controller {
 
       // The box of the walls, to tell the furniture of the building from the one of its garden
       float [] buildingBox = null;
-      if (selectionEmpty && this.buildingBounds && this.aerialViewBoundsLowerPoint != null) {
-        buildingBox = new float [] {this.aerialViewBoundsLowerPoint [0] - BUILDING_MARGIN,
-                                    this.aerialViewBoundsLowerPoint [1] - BUILDING_MARGIN,
-                                    this.aerialViewBoundsUpperPoint [0] + BUILDING_MARGIN,
-                                    this.aerialViewBoundsUpperPoint [1] + BUILDING_MARGIN};
+      if (selectionEmpty && this.buildingBounds && this.computedBoundsLowerPoint != null) {
+        buildingBox = new float [] {this.computedBoundsLowerPoint [0] - BUILDING_MARGIN,
+                                    this.computedBoundsLowerPoint [1] - BUILDING_MARGIN,
+                                    this.computedBoundsUpperPoint [0] + BUILDING_MARGIN,
+                                    this.computedBoundsUpperPoint [1] + BUILDING_MARGIN};
       }
       for (HomePieceOfFurniture piece : selectionEmpty
                                             ? home.getFurniture()
@@ -1334,29 +1344,33 @@ public class HomeController3D implements Controller {
         }
       }
 
-      if (this.aerialViewBoundsLowerPoint == null) {
-        this.aerialViewBoundsLowerPoint = new float [] {0, 0, 0};
-        this.aerialViewBoundsUpperPoint = new float [] {MIN_WIDTH, MIN_DEPTH, MIN_HEIGHT};
+      if (this.computedBoundsLowerPoint == null) {
+        this.computedBoundsLowerPoint = new float [] {0, 0, 0};
+        this.computedBoundsUpperPoint = new float [] {MIN_WIDTH, MIN_DEPTH, MIN_HEIGHT};
       } else if (containsVisibleWalls && selectionEmpty) {
         // If home contains walls, ensure bounds are always minimum 1 meter wide centered in middle of 3D view
-        if (MIN_WIDTH > this.aerialViewBoundsUpperPoint [0] - this.aerialViewBoundsLowerPoint [0]) {
-          this.aerialViewBoundsLowerPoint [0] = (this.aerialViewBoundsLowerPoint [0] + this.aerialViewBoundsUpperPoint [0]) / 2 - MIN_WIDTH / 2;
-          this.aerialViewBoundsUpperPoint [0] = this.aerialViewBoundsLowerPoint [0] + MIN_WIDTH;
+        if (MIN_WIDTH > this.computedBoundsUpperPoint [0] - this.computedBoundsLowerPoint [0]) {
+          this.computedBoundsLowerPoint [0] = (this.computedBoundsLowerPoint [0] + this.computedBoundsUpperPoint [0]) / 2 - MIN_WIDTH / 2;
+          this.computedBoundsUpperPoint [0] = this.computedBoundsLowerPoint [0] + MIN_WIDTH;
         }
-        if (MIN_DEPTH > this.aerialViewBoundsUpperPoint [1] - this.aerialViewBoundsLowerPoint [1]) {
-          this.aerialViewBoundsLowerPoint [1] = (this.aerialViewBoundsLowerPoint [1] + this.aerialViewBoundsUpperPoint [1]) / 2 - MIN_DEPTH / 2;
-          this.aerialViewBoundsUpperPoint [1] = this.aerialViewBoundsLowerPoint [1] + MIN_DEPTH;
+        if (MIN_DEPTH > this.computedBoundsUpperPoint [1] - this.computedBoundsLowerPoint [1]) {
+          this.computedBoundsLowerPoint [1] = (this.computedBoundsLowerPoint [1] + this.computedBoundsUpperPoint [1]) / 2 - MIN_DEPTH / 2;
+          this.computedBoundsUpperPoint [1] = this.computedBoundsLowerPoint [1] + MIN_DEPTH;
         }
-        if (MIN_HEIGHT > this.aerialViewBoundsUpperPoint [2] - this.aerialViewBoundsLowerPoint [2]) {
-          this.aerialViewBoundsLowerPoint [2] = (this.aerialViewBoundsLowerPoint [2] + this.aerialViewBoundsUpperPoint [2]) / 2 - MIN_HEIGHT / 2;
-          this.aerialViewBoundsUpperPoint [2] = this.aerialViewBoundsLowerPoint [2] + MIN_HEIGHT;
+        if (MIN_HEIGHT > this.computedBoundsUpperPoint [2] - this.computedBoundsLowerPoint [2]) {
+          this.computedBoundsLowerPoint [2] = (this.computedBoundsLowerPoint [2] + this.computedBoundsUpperPoint [2]) / 2 - MIN_HEIGHT / 2;
+          this.computedBoundsUpperPoint [2] = this.computedBoundsLowerPoint [2] + MIN_HEIGHT;
         }
       }
       // The view stays where the user moved it sideways when the home changes
       for (int i = 0; i < 3; i++) {
-        this.aerialViewBoundsLowerPoint [i] += this.panOffset [i];
-        this.aerialViewBoundsUpperPoint [i] += this.panOffset [i];
+        this.computedBoundsLowerPoint [i] += this.panOffset [i];
+        this.computedBoundsUpperPoint [i] += this.panOffset [i];
       }
+      this.aerialViewBoundsLowerPoint = this.computedBoundsLowerPoint;
+      this.aerialViewBoundsUpperPoint = this.computedBoundsUpperPoint;
+      this.computedBoundsLowerPoint =
+      this.computedBoundsUpperPoint = null;
     }
 
     /**
@@ -1411,16 +1425,16 @@ public class HomeController3D implements Controller {
      * Adds the point at the given coordinates to aerial view bounds.
      */
     private void updateAerialViewBounds(float x, float y, float minZ, float maxZ) {
-      if (this.aerialViewBoundsLowerPoint == null) {
-        this.aerialViewBoundsLowerPoint = new float [] {x, y, minZ};
-        this.aerialViewBoundsUpperPoint = new float [] {x, y, maxZ};
+      if (this.computedBoundsLowerPoint == null) {
+        this.computedBoundsLowerPoint = new float [] {x, y, minZ};
+        this.computedBoundsUpperPoint = new float [] {x, y, maxZ};
       } else {
-        this.aerialViewBoundsLowerPoint [0] = Math.min(this.aerialViewBoundsLowerPoint [0], x);
-        this.aerialViewBoundsUpperPoint [0] = Math.max(this.aerialViewBoundsUpperPoint [0], x);
-        this.aerialViewBoundsLowerPoint [1] = Math.min(this.aerialViewBoundsLowerPoint [1], y);
-        this.aerialViewBoundsUpperPoint [1] = Math.max(this.aerialViewBoundsUpperPoint [1], y);
-        this.aerialViewBoundsLowerPoint [2] = Math.min(this.aerialViewBoundsLowerPoint [2], minZ);
-        this.aerialViewBoundsUpperPoint [2] = Math.max(this.aerialViewBoundsUpperPoint [2], maxZ);
+        this.computedBoundsLowerPoint [0] = Math.min(this.computedBoundsLowerPoint [0], x);
+        this.computedBoundsUpperPoint [0] = Math.max(this.computedBoundsUpperPoint [0], x);
+        this.computedBoundsLowerPoint [1] = Math.min(this.computedBoundsLowerPoint [1], y);
+        this.computedBoundsUpperPoint [1] = Math.max(this.computedBoundsUpperPoint [1], y);
+        this.computedBoundsLowerPoint [2] = Math.min(this.computedBoundsLowerPoint [2], minZ);
+        this.computedBoundsUpperPoint [2] = Math.max(this.computedBoundsUpperPoint [2], maxZ);
       }
     }
 

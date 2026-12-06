@@ -1033,10 +1033,12 @@ class AssistantStructureCommands {
           // The states of a piece are told in words
           && !HomeFurnitureStates.isStateProperty(name) && !AssistantStateCommands.JOINT_NAMES_PROPERTY.equals(name)) {
         // The description of a roof is the one its commands take back: it is given whole
-        boolean whole = AssistantShapeCommands.ROOF_SPEC_PROPERTY.equals(name);
+        boolean roof = AssistantShapeCommands.ROOF_SPEC_PROPERTY.equals(name);
+        // The style of a door or a window built at its size is the one modify_furniture changes
+        boolean whole = roof || AssistantDoorStyles.STYLE_PROPERTY.equals(name) || AssistantWindowStyles.STYLE_PROPERTY.equals(name);
         text.append(text.length() == 0 ? ", properties: " : ", ").append(name).append('=')
             .append(value.length() > 60 && !whole ? value.substring(0, 60) + "..." : value);
-        if (whole) {
+        if (roof) {
           text.append(describeRoofEdges(value));
         }
       }

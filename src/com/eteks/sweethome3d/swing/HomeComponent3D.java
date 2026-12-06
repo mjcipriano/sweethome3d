@@ -1976,6 +1976,86 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
   }
 
   /**
+   * Returns an image of the home as this view shows it now, drawn at the given size by the OpenGL
+   * renderer of this view itself, or <code>null</code> if this view isn't displayed on screen by that
+   * renderer or can't draw the image now. Where {@link #createOpenGLImage(Home, UserPreferences, int, int,
+   * boolean, boolean, List, List) createOpenGLImage} builds a second scene and copies it to the graphics card,
+   * which takes seconds for the first image of a large home, this image costs one frame: the geometries
+   * and the textures of the view are already there. Shadows and ambient occlusion are the ones of the view.
+   * The selection of the home isn't changed. The image is drawn in the calling thread, which may be any thread,
+   * from the scene {@link #prepareOpenGLViewImage(int, int) prepareOpenGLViewImage} described.
+   * @param preparedImage what <code>prepareOpenGLViewImage</code> returned for the same size
+   * @param pixels        the {x, y} coordinates of the pixels to identify, or <code>null</code>
+   * @param drawnItems    the list filled with an object for each pixel, in the same order
+   */
+  public BufferedImage createOpenGLViewImage(Object preparedImage, int width, int height,
+                                             List<int []> pixels, List<DrawnItem> drawnItems) {
+    OpenGLView3D view = this.openGLView;
+    if (view == null || preparedImage == null || !isOpenGLViewImageAvailable()) {
+      return null;
+    }
+    try {
+      List<com.eteks.sweethome3d.j3d.OpenGLSceneRenderer.PickedShape> shapes =
+          new ArrayList<com.eteks.sweethome3d.j3d.OpenGLSceneRenderer.PickedShape>();
+      BufferedImage image = view.createImage(preparedImage, width, height, 8, isOpenGLViewImageWithShadows(),
+          isOpenGLViewImageWithAmbientOcclusion(), pixels, shapes);
+      if (image != null && pixels != null && drawnItems != null) {
+        if (shapes.size() != pixels.size()) {
+          return null;
+        }
+        addDrawnItems(pixels, shapes, drawnItems);
+      }
+      return image;
+    } catch (RuntimeException ex) {
+      System.err.println("OpenGL view unavailable for images: " + ex);
+      return null;
+    }
+  }
+
+  /**
+   * Describes the scene of this view as it is now for an image of the given size, and returns what
+   * {@link #createOpenGLViewImage createOpenGLViewImage} needs to draw it, or <code>null</code> if this view
+   * can't draw images. As the scene of the view is described in the event dispatch thread,
+   * this method must be called from that thread.
+   */
+  public Object prepareOpenGLViewImage(int width, int height) {
+    OpenGLView3D view = this.openGLView;
+    if (view == null || !isOpenGLViewImageAvailable()) {
+      return null;
+    }
+    try {
+      return view.prepareImage(width, height);
+    } catch (RuntimeException ex) {
+      System.err.println("OpenGL view unavailable for images: " + ex);
+      return null;
+    }
+  }
+
+  /**
+   * Returns <code>true</code> if {@link #createOpenGLViewImage createOpenGLViewImage} may return an image.
+   */
+  public boolean isOpenGLViewImageAvailable() {
+    return this.openGLView != null
+        && this.openGLSceneRoot != null
+        && !"false".equalsIgnoreCase(System.getProperty("com.eteks.sweethome3d.opengl.images"))
+        && !"false".equalsIgnoreCase(System.getProperty("com.eteks.sweethome3d.opengl.viewImages"));
+  }
+
+  /**
+   * Returns <code>true</code> if the images of {@link #createOpenGLViewImage createOpenGLViewImage} show shadows.
+   */
+  public boolean isOpenGLViewImageWithShadows() {
+    return this.displayShadowOnFloor || isOpenGLShadowsSelected();
+  }
+
+  /**
+   * Returns <code>true</code> if the images of {@link #createOpenGLViewImage createOpenGLViewImage} darken corners.
+   */
+  public boolean isOpenGLViewImageWithAmbientOcclusion() {
+    return this.displayShadowOnFloor || isOpenGLAmbientOcclusionSelected();
+  }
+
+  /**
    * Returns what the OpenGL renderer draws at the given <code>pixels</code> of pictures of <code>home</code>
    * seen from each of the given places, in the same order. The scene is built once for all of them,
    * where {@link #createOpenGLImage(Home, UserPreferences, int, int, boolean, boolean, List, List)
@@ -2087,7 +2167,15 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
    * Adds to <code>items</code> what the last image of the OpenGL context of images shows at pixels.
    */
   private static void pickPixels(List<int []> pixels, List<DrawnItem> items) {
-    List<com.eteks.sweethome3d.j3d.OpenGLSceneRenderer.PickedShape> shapes = openGLImagesOffscreen.pickShapes(pixels);
+    addDrawnItems(pixels, openGLImagesOffscreen.pickShapes(pixels), items);
+  }
+
+  /**
+   * Adds to <code>items</code> what the given shapes picked at <code>pixels</code> show.
+   */
+  private static void addDrawnItems(List<int []> pixels,
+                                    List<com.eteks.sweethome3d.j3d.OpenGLSceneRenderer.PickedShape> shapes,
+                                    List<DrawnItem> items) {
     for (int i = 0; i < pixels.size(); i++) {
       int [] pixel = pixels.get(i);
       com.eteks.sweethome3d.j3d.OpenGLSceneRenderer.PickedShape shape = shapes.get(i);
@@ -3817,11 +3905,19 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
     }
 
     public void mouseMoved(MouseEvent ev) {
-      this.listener.mouseMoved(SwingUtilities.convertMouseEvent(component3D, ev, HomeComponent3D.this));
+      dispatch(ev);
     }
 
     public void mouseDragged(MouseEvent ev) {
-      this.listener.mouseDragged(SwingUtilities.convertMouseEvent(component3D, ev, HomeComponent3D.this));
+      dispatch(ev);
+    }
+
+    /**
+     * Calls the listener, unless it's the one of a plug-in that threw an exception before.
+     */
+    private void dispatch(MouseEvent ev) {
+      PluginListenerGuard.dispatch(this.listener,
+          SwingUtilities.convertMouseEvent(component3D, ev, HomeComponent3D.this), getGuardedViewName());
     }
 
     public MouseMotionListener getListener() {
@@ -3862,28 +3958,45 @@ public class HomeComponent3D extends JComponent implements View3D, Printable {
     }
 
     public void mousePressed(MouseEvent ev) {
-      this.listener.mousePressed(SwingUtilities.convertMouseEvent(component3D, ev, HomeComponent3D.this));
+      dispatch(ev);
     }
 
     public void mouseClicked(MouseEvent ev) {
-      this.listener.mouseClicked(SwingUtilities.convertMouseEvent(component3D, ev, HomeComponent3D.this));
+      dispatch(ev);
     }
 
     public void mouseReleased(MouseEvent ev) {
-      this.listener.mouseReleased(SwingUtilities.convertMouseEvent(component3D, ev, HomeComponent3D.this));
+      dispatch(ev);
     }
 
     public void mouseExited(MouseEvent ev) {
-      this.listener.mouseExited(SwingUtilities.convertMouseEvent(component3D, ev, HomeComponent3D.this));
+      dispatch(ev);
     }
 
     public void mouseEntered(MouseEvent ev) {
-      this.listener.mouseEntered(SwingUtilities.convertMouseEvent(component3D, ev, HomeComponent3D.this));
+      dispatch(ev);
+    }
+
+    /**
+     * Calls the listener, unless it's the one of a plug-in that threw an exception before.
+     */
+    private void dispatch(MouseEvent ev) {
+      PluginListenerGuard.dispatch(this.listener,
+          SwingUtilities.convertMouseEvent(component3D, ev, HomeComponent3D.this), getGuardedViewName());
     }
 
     public MouseListener getListener() {
       return this.listener;
     }
+  }
+
+  /**
+   * Returns how the view is named in the line logged when the listener of a plug-in fails.
+   */
+  private String getGuardedViewName() {
+    return this.openGLView != null
+        ? PluginListenerGuard.OPENGL_VIEW
+        : PluginListenerGuard.JAVA_3D_VIEW;
   }
 
   private Point2d scalePoint(int x, int y) {

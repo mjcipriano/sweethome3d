@@ -3372,25 +3372,136 @@ public class HomePane extends JRootPane implements HomeView {
     final HomeMCPHandler.Image3DRequest request = new HomeMCPHandler.Image3DRequest(width, height, HomeMCPHandler.Image3DRequest.OPENGL,
         false, false, false, pose, this.home.getSelectedLevel(), this.home.getEnvironment().isAllLevelsVisible(), 0);
     request.setIdentifiedPixels(pixels);
+    final List<int []> identifiedPixels = pixels;
+    final HomeComponent3D component3D = view3D instanceof HomeComponent3D ? (HomeComponent3D)view3D : null;
+    // The picture shows no selection: the view of the home itself draws it when it can, without the items selected now
+    final List<Selectable> selectedItems = new ArrayList<Selectable>(this.home.getSelectedItems());
+    final boolean selectionEmptied = component3D != null && component3D.isOpenGLViewImageAvailable() && !selectedItems.isEmpty();
+    if (selectionEmptied) {
+      List<Selectable> emptySelection = Collections.emptyList();
+      this.home.setSelectedItems(emptySelection);
+    }
     final int pictureWidth = width;
     final int pictureHeight = height;
     final int [] clicked = clickedPixel;
     final File screenshotFolder = folder;
     final JComponent view = component;
     final Date date = new Date();
-    Thread thread = new Thread("Sweet Home 3D located screenshot") {
+    // Told at once, as the picture is drawn apart and may take seconds: without it, the user asks again
+    final javax.swing.JWindow progressNote = showLocatedScreenshotProgress(view);
+    // What the view describes of its scene in this thread, for the other one to draw
+    final Object [] preparedImage = {null};
+    final Thread thread = new Thread("Sweet Home 3D located screenshot") {
         @Override
         public void run() {
-          final HomeMCPHandler.Image3D image = create3DImage(request);
-          EventQueue.invokeLater(new Runnable() {
-              public void run() {
-                saveLocatedScreenshot(image, camera, aerial, pictureWidth, pictureHeight, clicked, screenshotFolder, view, date, note);
-              }
-            });
+          HomeMCPHandler.Image3D createdImage = null;
+          final List<HomeComponent3D.DrawnItem> drawnItems = new ArrayList<HomeComponent3D.DrawnItem>();
+          try {
+            // The view on screen first: its scene is already in the graphics card,
+            // where an other picture needs a copy of the whole home that takes seconds to build
+            createdImage = preparedImage [0] != null
+                ? createViewImage(component3D, preparedImage [0], pictureWidth, pictureHeight, identifiedPixels, drawnItems)
+                : null;
+            if (createdImage == null) {
+              drawnItems.clear();
+              createdImage = create3DImage(request);
+            }
+          } finally {
+            final HomeMCPHandler.Image3D image = createdImage;
+            EventQueue.invokeLater(new Runnable() {
+                public void run() {
+                  hideLocatedScreenshotProgress(view, progressNote);
+                  if (selectionEmptied && home.getSelectedItems().isEmpty()) {
+                    // Selected again, but what was deleted meanwhile
+                    List<Selectable> items = new ArrayList<Selectable>(selectedItems);
+                    items.retainAll(home.getSelectableViewableItems());
+                    home.setSelectedItems(items);
+                  }
+                  if (image != null && !drawnItems.isEmpty()) {
+                    List<HomeMCPHandler.IdentifiedItem> identifiedItems = new ArrayList<HomeMCPHandler.IdentifiedItem>();
+                    for (HomeComponent3D.DrawnItem drawnItem : drawnItems) {
+                      identifiedItems.add(createIdentifiedItem(home, drawnItem));
+                    }
+                    image.setIdentifiedItems(identifiedItems);
+                  }
+                  saveLocatedScreenshot(image, camera, aerial, pictureWidth, pictureHeight, clicked, screenshotFolder, view, date, note);
+                }
+              });
+          }
         }
       };
     thread.setDaemon(true);
-    thread.start();
+    // Started once the 3D view took the change of the selection into account
+    EventQueue.invokeLater(new Runnable() {
+        public void run() {
+          if (component3D != null) {
+            preparedImage [0] = component3D.prepareOpenGLViewImage(pictureWidth, pictureHeight);
+          }
+          thread.start();
+        }
+      });
+  }
+
+  /**
+   * Returns the picture of the 3D view on screen drawn by its own OpenGL renderer, or <code>null</code>
+   * if this view can't draw it. May be called from an other thread than the event dispatch thread.
+   * @param preparedImage the scene of the view described in the event dispatch thread
+   */
+  private static HomeMCPHandler.Image3D createViewImage(HomeComponent3D component3D, Object preparedImage, int width, int height,
+                                                        List<int []> pixels, List<HomeComponent3D.DrawnItem> drawnItems) {
+    try {
+      BufferedImage image = component3D.createOpenGLViewImage(preparedImage, width, height, pixels, drawnItems);
+      if (image == null) {
+        return null;
+      }
+      if (image.getType() != BufferedImage.TYPE_INT_RGB) {
+        // No transparency in the pictures
+        BufferedImage opaqueImage = new BufferedImage(image.getWidth(), image.getHeight(), BufferedImage.TYPE_INT_RGB);
+        Graphics2D g2D = opaqueImage.createGraphics();
+        g2D.drawImage(image, 0, 0, null);
+        g2D.dispose();
+        image = opaqueImage;
+      }
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      ImageIO.write(image, "png", out);
+      return new HomeMCPHandler.Image3D(out.toByteArray(), null, "Drawn by the OpenGL renderer of the 3D view (antialiasing"
+          + (component3D.isOpenGLViewImageWithShadows() ? ", shadows" : "")
+          + (component3D.isOpenGLViewImageWithAmbientOcclusion() ? ", ambient occlusion" : "") + ")");
+    } catch (IOException ex) {
+      return null;
+    } catch (RuntimeException ex) {
+      return null;
+    } catch (LinkageError ex) {
+      return null;
+    }
+  }
+
+  /** The count of located screenshots being drawn. */
+  private int locatedScreenshotsInProgress;
+
+  /**
+   * Shows in the 3D view that a located screenshot is being taken: a wait cursor and a note that stay
+   * until {@link #hideLocatedScreenshotProgress(JComponent, javax.swing.JWindow) hideLocatedScreenshotProgress}
+   * is called.
+   * @return the window of the note, or <code>null</code> if the view isn't on screen
+   */
+  javax.swing.JWindow showLocatedScreenshotProgress(JComponent view) {
+    this.locatedScreenshotsInProgress++;
+    view.setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+    return showTransientMessage(view, this.preferences.getLocalizedString(HomePane.class, "locatedScreenshot.taking"), 0);
+  }
+
+  /**
+   * Removes the note of a located screenshot, and the wait cursor once no other one is being taken.
+   */
+  void hideLocatedScreenshotProgress(JComponent view, javax.swing.JWindow progressNote) {
+    if (progressNote != null) {
+      progressNote.dispose();
+    }
+    if (--this.locatedScreenshotsInProgress <= 0) {
+      this.locatedScreenshotsInProgress = 0;
+      view.setCursor(null);
+    }
   }
 
   /**
@@ -3454,6 +3565,11 @@ public class HomePane extends JRootPane implements HomeView {
   private static final String SCREENSHOT_GLYPHS_OPTION = "screenshotGlyphs";
 
   private static boolean getScreenshotOption(String option, boolean defaultValue) {
+    // A system property first, for tests which mustn't depend on the choices of the user nor change the clipboard
+    String property = System.getProperty("com.eteks.sweethome3d." + option);
+    if (property != null) {
+      return Boolean.parseBoolean(property);
+    }
     try {
       return java.util.prefs.Preferences.userNodeForPackage(HomePane.class).getBoolean(option, defaultValue);
     } catch (RuntimeException ex) {
@@ -3693,9 +3809,13 @@ public class HomePane extends JRootPane implements HomeView {
     showTransientMessage(component, message, 3500);
   }
 
-  private static void showTransientMessage(JComponent component, String message, int duration) {
+  /**
+   * Shows a note at the bottom of <code>component</code> during <code>duration</code> milliseconds,
+   * or until the returned window is disposed if <code>duration</code> is 0.
+   */
+  private static javax.swing.JWindow showTransientMessage(JComponent component, String message, int duration) {
     if (!component.isShowing()) {
-      return;
+      return null;
     }
     final javax.swing.JWindow window = new javax.swing.JWindow(SwingUtilities.getWindowAncestor(component));
     JLabel label = new JLabel(message);
@@ -3709,13 +3829,16 @@ public class HomePane extends JRootPane implements HomeView {
     Point location = component.getLocationOnScreen();
     window.setLocation(location.x + 8, location.y + component.getHeight() - window.getHeight() - 8);
     window.setVisible(true);
-    Timer timer = new Timer(duration, new ActionListener() {
-        public void actionPerformed(ActionEvent ev) {
-          window.dispose();
-        }
-      });
-    timer.setRepeats(false);
-    timer.start();
+    if (duration > 0) {
+      Timer timer = new Timer(duration, new ActionListener() {
+          public void actionPerformed(ActionEvent ev) {
+            window.dispose();
+          }
+        });
+      timer.setRepeats(false);
+      timer.start();
+    }
+    return window;
   }
 
   private JMenuItem createZoom3DMenuItem(String text, final int steps) {
