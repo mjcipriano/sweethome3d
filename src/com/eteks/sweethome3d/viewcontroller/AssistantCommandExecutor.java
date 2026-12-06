@@ -58,12 +58,14 @@ public class AssistantCommandExecutor {
   public static final String OUTDOOR_ON_TERRAIN_PROPERTY = "assistantOutdoorOnTerrain";
   private static final List<String> ADD_FURNITURE_KEYS = java.util.Arrays.asList("action", "name", "x", "y", "angle", "width",
       "depth", "height", "elevation", "on_terrain", "offset", "color", "tags", "level", "name_override", "display_name", "mirrored",
-      "panels", "hardware", "hardware_color", "casing", "type", "open", "leaves", "glass", "side");
+      "panels", "hardware", "hardware_color", "casing", "type", "open", "leaves", "glass", "side", "lite", "sidelights",
+      "top", "grille", "arch_grille");
   private static final List<String> MODIFY_FURNITURE_KEYS = java.util.Arrays.asList("action", "id", "ids", "target", "names", "where",
       "x", "y", "dx", "dy", "angle", "by", "pitch", "roll", "width", "depth", "height", "elevation", "on_terrain", "offset",
       "align_to_slope", "max_tilt",
       "color", "texture", "visible", "name", "tags", "add_tags", "remove_tags", "level",
-      "panels", "hardware", "hardware_color", "casing", "type", "open", "leaves", "glass", "side");
+      "panels", "hardware", "hardware_color", "casing", "type", "open", "leaves", "glass", "side", "lite", "sidelights",
+      "top", "grille", "arch_grille");
   /** The most commands a file of commands may hold. */
   public static final int MAX_COMMANDS_PER_FILE = 2000;
   private static final int MAX_CREATED_IDS = 60;
@@ -2303,10 +2305,21 @@ public class AssistantCommandExecutor {
   private void addFurniture(AssistantCommand command, boolean doorOrWindow,
                             int [] tally, List<String> notFound, List<String> notes) {
     String name = command.getString("name");
-    boolean doorStyle = doorOrWindow && AssistantDoorStyles.hasStyle(command);
+    // A window built at its size, or the style of a door
+    boolean windowStyle = doorOrWindow && AssistantWindowStyles.hasStyle(command);
+    boolean doorStyle = doorOrWindow && !windowStyle && AssistantDoorStyles.hasStyle(command);
+    boolean catalogSize = false;
     if ((name == null || name.trim().length() == 0) && doorStyle) {
       // The door that gets the style
       name = findCatalogPieceByHandle("eTeks#door") != null ? "eTeks#door" : "Door";
+    } else if ((name == null || name.trim().length() == 0) && windowStyle) {
+      // The window of the catalog that is built again at its size
+      if ("double_hung".equals(AssistantWindowStyles.getType(command.getParameters().get("type")))) {
+        name = findCatalogPieceByHandle("eTeks#doubleHungWindow80x122") != null ? "eTeks#doubleHungWindow80x122" : "Double-hung window";
+      } else {
+        name = findCatalogPieceByHandle("eTeks#fixedWindow85x123") != null ? "eTeks#fixedWindow85x123" : "Fixed window";
+      }
+      catalogSize = true;
     }
     if (name == null || name.trim().length() == 0) {
       return;
@@ -2350,6 +2363,21 @@ public class AssistantCommandExecutor {
     if (!Double.isNaN(height) && height > 0 && sizeSane(height) && piece.isResizable()) {
       piece.setHeight((float)height);
     }
+    if (windowStyle && piece.isResizable()) {
+      if (catalogSize && "arch_top".equals(AssistantWindowStyles.getType(command.getParameters().get("type")))) {
+        // The size of a window with a round top
+        if (!(width > 0)) {
+          piece.setWidth(AssistantWindowStyles.ARCH_TOP_WIDTH);
+        }
+        if (!(height > 0)) {
+          piece.setHeight(AssistantWindowStyles.ARCH_TOP_HEIGHT);
+        }
+      }
+      if (Double.isNaN(elevation) && piece.getElevation() + piece.getHeight() > 215) {
+        // A high window has its head at the height of the head of a door
+        piece.setElevation(Math.max(0, 213 - piece.getHeight()));
+      }
+    }
     Level level = this.home.getSelectedLevel();
     String placeNote = null;
     if (command.getString("level") != null) {
@@ -2392,9 +2420,10 @@ public class AssistantCommandExecutor {
       }
     }
     Map<String, Object> style = null;
-    if (doorStyle) {
+    if (doorStyle || windowStyle) {
       try {
-        style = AssistantDoorStyles.getStyle(piece, command, "\"" + catalogPiece.getName() + "\"");
+        style = windowStyle ? AssistantWindowStyles.getStyle(piece, command, "\"" + catalogPiece.getName() + "\"")
+            : AssistantDoorStyles.getStyle(piece, command, "\"" + catalogPiece.getName() + "\"");
       } catch (java.io.IOException ex) {
         notes.add("Ignored add_door_or_window \"" + name + "\": " + ex.getMessage());
         return;
@@ -2465,7 +2494,10 @@ public class AssistantCommandExecutor {
     }
     if (style != null) {
       try {
-        placeNote = (placeNote != null ? placeNote + "; " : "") + this.shapeCommands.setDoorStyle(piece, style);
+        placeNote = (placeNote != null ? placeNote + "; " : "") + (windowStyle
+            ? this.shapeCommands.setWindowStyle(piece, style) + ", its sill " + AssistantStructureCommands.format(piece.getElevation())
+                + " cm above the floor"
+            : this.shapeCommands.setDoorStyle(piece, style));
       } catch (java.io.IOException ex) {
         placeNote = (placeNote != null ? placeNote + "; " : "") + "it kept the model of the catalog (" + ex.getMessage() + ")";
       }
@@ -2531,15 +2563,43 @@ public class AssistantCommandExecutor {
       allStyled &= AssistantDoorStyles.isStyled((HomePieceOfFurniture)item);
     }
     final Map<HomePieceOfFurniture, Map<String, Object>> styles = new java.util.LinkedHashMap<HomePieceOfFurniture, Map<String, Object>>();
-    if (AssistantDoorStyles.hasStyle(command) || allStyled && command.has("color")) {
-      try {
+    // The windows built at their size: they are built again at the size and with the color they get
+    boolean allWindows = true;
+    boolean allSwing = allStyled;
+    for (Selectable item : targets) {
+      allWindows &= AssistantWindowStyles.isStyled((HomePieceOfFurniture)item);
+      String doorStyle = ((HomePieceOfFurniture)item).getProperty(AssistantDoorStyles.STYLE_PROPERTY);
+      allSwing &= doorStyle != null && (!doorStyle.contains("\"type\"") || doorStyle.contains("\"type\":\"swing\""));
+    }
+    boolean resized = command.has("width") || command.has("height");
+    final Map<HomePieceOfFurniture, Map<String, Object>> windowStyles = new java.util.LinkedHashMap<HomePieceOfFurniture, Map<String, Object>>();
+    try {
+      if (AssistantWindowStyles.hasStyle(command) || allWindows && (command.has("color") || resized)) {
+        for (Selectable item : targets) {
+          windowStyles.put((HomePieceOfFurniture)item, AssistantWindowStyles.getStyle((HomePieceOfFurniture)item, command, getId(item)));
+        }
+      } else if (AssistantDoorStyles.hasStyle(command) || allStyled && command.has("color") || allSwing && resized) {
+        // A door that swings is built again at the size it gets: its panels and its lite keep their shape
         for (Selectable item : targets) {
           styles.put((HomePieceOfFurniture)item, AssistantDoorStyles.getStyle((HomePieceOfFurniture)item, command, getId(item)));
         }
-      } catch (java.io.IOException ex) {
-        notes.add("Couldn't run modify_furniture (" + ex.getMessage() + "). Nothing was changed");
-        return;
       }
+    } catch (java.io.IOException ex) {
+      notes.add("Couldn't run modify_furniture (" + ex.getMessage() + "). Nothing was changed");
+      return;
+    }
+    // An open door is closed before its model changes: its size is the one of its closed leaf
+    List<String> openDoors = new ArrayList<String>();
+    for (HomePieceOfFurniture door : styles.keySet()) {
+      if (door.getProperty(AssistantSceneCommands.OPENING_ANGLE_PROPERTY) != null) {
+        openDoors.add(getId(door));
+      }
+    }
+    if (!openDoors.isEmpty()) {
+      Map<String, Object> parameters = new java.util.LinkedHashMap<String, Object>();
+      parameters.put("ids", openDoors);
+      parameters.put("angle", Double.valueOf(0));
+      applyCommand(new AssistantCommand("open_door", parameters), tally, notFound, notes);
     }
     // Each kind of change is the command that already makes it
     String [][] changes = {
@@ -2562,7 +2622,7 @@ public class AssistantCommandExecutor {
         }
       }
       if (parameters.isEmpty() || parameters.size() == 1 && parameters.containsKey("offset")
-          || !styles.isEmpty() && "set_color".equals(change [0])) {
+          || (!styles.isEmpty() || !windowStyles.isEmpty()) && "set_color".equals(change [0])) {
         continue;
       }
       parameters.put("ids", ids);
@@ -2588,6 +2648,16 @@ public class AssistantCommandExecutor {
         styleNote = this.shapeCommands.setDoorStyle(entry.getKey(), entry.getValue());
         if (!done.contains("door style")) {
           done.add("door style");
+        }
+      } catch (java.io.IOException ex) {
+        warn("modify_furniture: " + getId(entry.getKey()) + " kept its model (" + ex.getMessage() + ")");
+      }
+    }
+    for (Map.Entry<HomePieceOfFurniture, Map<String, Object>> entry : windowStyles.entrySet()) {
+      try {
+        styleNote = this.shapeCommands.setWindowStyle(entry.getKey(), entry.getValue());
+        if (!done.contains("window style")) {
+          done.add("window style");
         }
       } catch (java.io.IOException ex) {
         warn("modify_furniture: " + getId(entry.getKey()) + " kept its model (" + ex.getMessage() + ")");

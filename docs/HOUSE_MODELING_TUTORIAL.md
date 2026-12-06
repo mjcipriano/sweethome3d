@@ -73,6 +73,18 @@ as its angle - 0 for a wall along `x`, 90 for a wall along `y`:
 The names are names of the catalog, found with the `search_catalog` tool
 (`{"query":"window","doors_and_windows":true}`).
 
+Without a name, a door or a window is built at its size instead: a front
+door with an oval lite of leaded glass between two sidelights, and a window
+with a round top and a grille over it, are
+
+```json
+{"action":"add_door_or_window","x":150,"y":730,"angle":0,"panels":"six","lite":{"shape":"oval","glass":"leaded"},"sidelights":{"width":30,"glass":"beveled"}}
+{"action":"add_door_or_window","type":"arch_top","x":150,"y":730,"width":91,"height":183,"level":"First floor","grille":"3x3","arch_grille":"radial"}
+```
+
+See [Doors with a style](MCP_COMMANDS.md#doors-with-a-style) and
+[Windows with a round top and grilles](MCP_COMMANDS.md#windows-with-a-round-top-and-grilles).
+
 | `get_plan_image` | `get_3d_image` `{"view":"south_east","target":"building"}` |
 | --- | --- |
 | ![Plan after step 1](images/tut-1-plan.png) | ![3D view after step 1](images/tut-1-3d.jpg) |

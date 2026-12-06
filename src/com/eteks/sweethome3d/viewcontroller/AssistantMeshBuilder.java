@@ -121,6 +121,8 @@ final class AssistantMeshBuilder {
     /** The distances after which that surface comes back on itself, along each of its directions, or 0. */
     private float          surfacePeriodX;
     private float          surfacePeriodY;
+    /** The name of the node of the model it belongs to, or <code>null</code> if it's the one of its material. */
+    private String         group;
 
     Face(int [] indices, Material material, boolean smooth) {
       this.indices = indices;
@@ -137,6 +139,26 @@ final class AssistantMeshBuilder {
   /** The pictures stored with the model instead of the ones drawn from its faces, or <code>null</code>. */
   private byte []                     icon;
   private byte []                     planIcon;
+  /** The node of the model that the faces added from now on belong to, or <code>null</code>. */
+  private String                      group;
+
+  /**
+   * Sets the name of the node of the model that the faces added from now on belong to: a leaf on
+   * hinges, its hinges or a window pane, as the names that the 3D view reads in a model.
+   * <code>null</code> leaves the faces in the node of their material.
+   */
+  void setGroup(String group) {
+    this.group = group;
+  }
+
+  /**
+   * Gives the faces added from <code>firstFace</code> to the node of the model set by {@link #setGroup(String)}.
+   */
+  void groupFaces(int firstFace) {
+    for (int i = firstFace; i < this.faces.size(); i++) {
+      this.faces.get(i).group = this.group;
+    }
+  }
 
   /**
    * Returns the material of the given color.
@@ -819,13 +841,35 @@ final class AssistantMeshBuilder {
     }
     int textureVertexCount = 0;
     int normalCount = 0;
+    // The nodes of the model: one for each material, and one for each material of each named node
+    List<Material> nodeMaterials = new ArrayList<Material>();
+    List<String> nodeGroups = new ArrayList<String>();
     for (Material material : usedMaterials) {
-      obj.append("g ").append(material.name).append("\nusemtl ").append(material.name).append('\n');
+      for (Face face : this.faces) {
+        if (face.material == material) {
+          boolean known = false;
+          for (int i = 0; i < nodeMaterials.size() && !known; i++) {
+            known = nodeMaterials.get(i) == material
+                && (face.group == null ? nodeGroups.get(i) == null : face.group.equals(nodeGroups.get(i)));
+          }
+          if (!known) {
+            nodeMaterials.add(material);
+            nodeGroups.add(face.group);
+          }
+        }
+      }
+    }
+    for (int node = 0; node < nodeMaterials.size(); node++) {
+      Material material = nodeMaterials.get(node);
+      String group = nodeGroups.get(node);
+      obj.append("g ").append(group != null ? group + "_" + material.name : material.name)
+          .append("\nusemtl ").append(material.name).append('\n');
       for (int pass = 0; pass < 2; pass++) {
         boolean smooth = pass == 1;
         boolean started = false;
         for (Face face : this.faces) {
-          if (face.material != material || face.smooth != smooth) {
+          if (face.material != material || face.smooth != smooth
+              || (group == null ? face.group != null : !group.equals(face.group))) {
             continue;
           }
           if (!started) {
@@ -860,6 +904,8 @@ final class AssistantMeshBuilder {
           obj.append('\n');
         }
       }
+    }
+    for (Material material : usedMaterials) {
       if (material.isTextured()) {
         files.put(material.imageName, material.image);
       }

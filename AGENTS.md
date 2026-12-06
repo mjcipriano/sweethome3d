@@ -45,7 +45,11 @@ UTF-8/ASCII.
   the bridge, versions installed side by side, signed releases, background
   mode and session restore.
 - `docs/MCP_COMMANDS.md`: the reference of the edit commands. Update it with
-  `HomeAssistantContext.getCommandReference()`. Its section "Moldings and
+  `HomeAssistantContext.getCommandReference()`. Its section "Doors with a
+  style" covers `viewcontroller/AssistantDoorStyles` (panels, lites cut in
+  the leaf, sidelights, leaves on hinges) and "Windows with a round top and
+  grilles" covers `viewcontroller/AssistantWindowStyles`; both draw their
+  shapes with `viewcontroller/AssistantGlazing`. Its section "Moldings and
   window treatments" covers `viewcontroller/AssistantTrimCommands`: chair
   rails, crowns, wainscots and blinds built from parts, which follow their
   walls and their window. Its section "Building systems" covers the devices
