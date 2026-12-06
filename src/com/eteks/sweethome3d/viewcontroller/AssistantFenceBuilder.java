@@ -506,6 +506,8 @@ final class AssistantFenceBuilder {
     final Set<String>    usedKeys = new LinkedHashSet<String>();
     /** The posts: x, y, the height of the ground they were built on. */
     final List<float []> postPlaces = new ArrayList<float []>();
+    /** The spans in their order: x and y of their start, of their end, and the height of the ground at both. */
+    final List<float []> spanGrounds = new ArrayList<float []>();
 
     int getPostCount() {
       return this.linePosts + this.terminalPosts + this.gatePosts;
@@ -1132,6 +1134,8 @@ final class AssistantFenceBuilder {
       Span span = spans.get(i);
       span.g1 = ground(span.x1, span.y1);
       span.g2 = ground(span.x2, span.y2);
+      this.result.spanGrounds.add(new float [] {span.x1, span.y1, span.x2, span.y2,
+          span.g1 - this.elevationOffset, span.g2 - this.elevationOffset});
       float height1 = getHeight(points, distances, pointHeights, spanDistances.get(i) [0]);
       float height2 = getHeight(points, distances, pointHeights, spanDistances.get(i) [1]);
       if (follow.equals("step")) {
