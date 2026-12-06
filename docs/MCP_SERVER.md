@@ -917,7 +917,7 @@ unless you tick **Allow Claude to update and restart Sweet Home 3D** in
 
 | Tool | What it does |
 | --- | --- |
-| `app_status` | Tells whether Sweet Home 3D runs, whether its server answers, the open homes and the ones with unsaved changes, the versions installed, the latest release, what you allowed. Works without the box |
+| `app_status` | Tells whether Sweet Home 3D runs, whether its server answers, the open homes and the ones with unsaved changes, the plug-ins that failed, the versions installed, the latest release, what you allowed. Works without the box |
 | `app_launch` | Starts Sweet Home 3D in the background and opens `homes` (default: the homes open when it was last quit by these tools), with the server started. When it runs already, opens the homes |
 | `app_restart` | Saves the homes, quits, starts again with the same homes and permissions. `"version"` switches to another installed version |
 | `app_update` | Installs a newer release (`"version":"latest"` or a version) beside the current one and restarts in it. `"restart":false` only installs |
@@ -1078,6 +1078,24 @@ before is left as it is; start Sweet Home 3D from the new folder from then on.
 
 The two newest versions are kept. Every action is recorded in `updates.log`
 in the application folder, and `app_status` shows the last ones.
+
+### Plug-ins that failed
+
+A plug-in written for the Java 3D view may throw an exception at each event
+of the mouse in the OpenGL 3D view. Sweet Home 3D then stops calling its
+listener, writes one line in its log, and keeps the list of these plug-ins
+until it is quit (see [What differs from Java 3D](OPENGL_RENDERER.md#what-differs-from-java-3d)).
+The list is kept in the running application, which the program of `app_status`
+can't see by itself: `app_status` gets it from the server of an open home, in
+the answer of `list_homes` it gives back. So both tools end with lines like:
+
+```
+Plug-ins that failed and are partly disabled until Sweet Home 3D starts again (the user may remove or update them in the plugins folder):
+- Plug-in Pan3dView fails with the OpenGL 3D view: its mouse listener it.ld.sh3dplugins.pan3dview.Pan3dView$MouseMotionListener3D is disabled (java.lang.ClassCastException: ...)
+```
+
+Nothing is listed while no plug-in failed, and `app_status` can't tell when
+no server answers (no open home, or the server of the open home is stopped).
 
 ### Permissions after a restart
 

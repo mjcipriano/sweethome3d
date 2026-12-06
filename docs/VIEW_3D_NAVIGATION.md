@@ -382,8 +382,21 @@ taken from, so the spot it shows can be found again without guessing.
   in the home. A ring marks that pixel in the picture.
 
 The picture is drawn at the size of the view (1920 pixels wide at most) by
-the OpenGL renderer, apart from the view, and a message at the bottom of the
-view tells where it was saved. It is also copied to the clipboard. The home must have a file: the screenshots go
+the OpenGL renderer. As soon as it is asked, the pointer becomes a wait
+cursor over the 3D view and a note at its bottom says **Taking the
+screenshot...**; the picture is drawn in an other thread, so the view can
+still be moved, and a message at the bottom of the view then tells where it
+was saved. When the 3D view itself uses the
+[OpenGL renderer](OPENGL_RENDERER.md), it draws the picture: the home is
+already in the graphics card, so the picture costs about one frame, and it
+has shadows and ambient occlusion when the view has them. Its `renderer`
+then starts with `Drawn by the OpenGL renderer of the 3D view`. The items
+selected in the home are unselected while it is drawn, as their marks would
+be in the picture. With the Java 3D view, or if the view can't draw it, the
+picture is drawn apart from a copy of the home, without shadows: the first
+one of a large home takes much longer, as the whole home is copied to the
+graphics card a second time
+(`-Dcom.eteks.sweethome3d.opengl.viewImages=false` always draws it that way). It is also copied to the clipboard. The home must have a file: the screenshots go
 to the folder `<file of the home>.screenshots` beside it, as two files with
 the same name:
 
