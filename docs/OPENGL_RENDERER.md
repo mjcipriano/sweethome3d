@@ -113,6 +113,31 @@ one, with 8 samples per pixel:
   furniture are still in the graphics card for the next photo.
 - `-Dcom.eteks.sweethome3d.opengl.images=false` creates these images with
   Java 3D. Java 3D is also used when the image can't be created.
+- A [located screenshot](VIEW_3D_NAVIGATION.md#located-screenshots) of the
+  displayed view is drawn by the context of the view too, with what is drawn
+  at its center and under the pointer: `HomeComponent3D.prepareOpenGLViewImage`
+  describes the scene in the event dispatch thread, as for a frame, and
+  `createOpenGLViewImage` draws it from an other thread.
+
+The first image drawn in the context without window pays for a second copy of
+the scene: its geometries and its textures aren't shared with the context of
+the view. Measured under WSLg (D3D12 layer, GeForce GTX 1660 Ti) on a scratch
+home of 395 pieces of the default catalog, at 1920 x 667 with 8 samples, the
+models being loaded already (4 runs, while other programs used the computer):
+
+| Image | Time |
+| --- | --- |
+| First image without shadows from a copy of the home, in a new context | 2.2 to 3.4 s (median 3.0 s); in a run sampled every 20 ms, 1.1 s of 2.3 s copied the geometries in sight (`glBufferData`) |
+| Next images from a copy of the home | 0.7 to 2.0 s (median 1.1 s) |
+| First image with shadows, after images without shadows of a view which doesn't show the furniture (79 pieces) | 1.3 s against 0.1 s for the next ones: the geometries out of sight are copied too, as they may cast a shadow |
+| Image drawn by the displayed view, the first one included | 0.85 to 1.6 s (median 1.1 s) in the thread that asks for it, after 1 ms or less in the event dispatch thread to describe the scene |
+
+So the first image with shadows of a view isn't slow because of the shadow
+map: it copies to the graphics card every shape of the home that wasn't in
+sight in the previous images. An image drawn by the displayed view never pays
+for that copy; it isn't faster than the next images of the other context.
+These numbers weren't measured on a large home nor with the native driver of
+Windows, where the 54 s of a first image with shadows were reported.
 
 The two best quality levels of photos and videos are ray traced as before.
 
@@ -177,6 +202,19 @@ make build
   drawing in Java 3D.
 - The frame rate overlay is drawn in the top right corner, to leave the top
   left one to the navigation arrows.
+- The component of the view isn't a `javax.media.j3d.Canvas3D`: a plug-in
+  written for the Java 3D canvas (Pan3dView casts the component of the view
+  to `Canvas3D`) can't work with this view. No `Canvas3D` is given to such a
+  plug-in, as it would show nothing of what the view displays. When a mouse
+  listener of a plug-in throws an exception, in this view or in the Java 3D
+  one, it's logged once in one line, like
+  `Plug-in Pan3dView fails with the OpenGL 3D view: its mouse listener it.ld.sh3dplugins.pan3dview.Pan3dView$MouseMotionListener3D is disabled (java.lang.ClassCastException: ...)`,
+  and this class of listener isn't called anymore until the program starts
+  again: before, each press and each move of the mouse wrote a stack trace.
+  The listeners of this program and of Java are never disabled: only the
+  classes loaded by the class loader of a plug-in are (`tools/PluginFailures`,
+  `swing/PluginListenerGuard`). The plug-ins that failed are listed by
+  `list_homes` and `app_status` of the [MCP server](MCP_SERVER.md).
 
 ## Not tested
 
@@ -194,6 +232,12 @@ make build
 
 ## Tests
 
+- `PluginListenerGuardTest` (no OpenGL context needed): a listener loaded as
+  the ones of a plug-in is called once, logged in one line and listed, while
+  the same listener loaded as a class of the program keeps throwing.
+  `PluginListener3DViewTest` and `LocatedScreenshot3DViewTest` do the same
+  with the displayed OpenGL view, and take a located screenshot with it; they
+  need OpenGL and aren't run by `make test-gui`.
 - `OpenGLMeshTest` (no OpenGL context needed): quads, strips, fans, indexed
   geometries and lines turned into lists of triangles and segments.
 - `OpenGLSceneRendererTest`: a lit square drawn off screen, its pixels and its

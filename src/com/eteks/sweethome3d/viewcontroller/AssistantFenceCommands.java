@@ -89,7 +89,10 @@ class AssistantFenceCommands {
         + "\"lighting\":{\"type\":\"post_cap|strip\",\"spacing\":N}, \"owner\", \"ownership_side\", \"report\":false, \"name\", \"tags\", \"level\", "
         + "and \"openings\":[{\"at\":N or \"near\":[x,y],\"width\":N,\"type\":\"single_swing\"},...] for its gates. "
         + "A key the style doesn't read is reported on its own line; \"spacing\" is read as \"post_spacing\". "
-        + "The answer gives the length of its line, with the share of its gates, its posts and its gates. Its materials are "
+        + "The answer gives the length of its line, with the share of its gates, its posts and its gates. A fence follows "
+        + "the terrain of set_terrain only, not the floors of rooms nor what stands on the ground, and a point in a wall takes "
+        + "the ground just outside it; the answer warns about a span that rises or falls by more than the height of the fence "
+        + "(50 cm at least), and check_home reports one steeper than 45 degrees (fence_climbs). Its materials are "
         + "named after its parts for set_material: posts, caps, rails, pickets, boards, mesh, slats, gate_rails...)\n"
         + "  {\"action\":\"add_gate\",\"fence\":\"F7\",\"near\":[x,y],\"width\":100,\"type\":\"single_swing\"}  "
         + "(opens a gate in a fence, which stays one piece: \"at\":N cm along it or \"near\":[x,y], a point less than 100 cm "
@@ -324,9 +327,10 @@ class AssistantFenceCommands {
       terrain |= HomeTerrain.isTerrain(piece);
     }
     final boolean hasTerrain = terrain;
+    final List<Wall> walls = new ArrayList<Wall>(this.home.getWalls());
     return new AssistantFenceBuilder.Site() {
         public float getGroundHeight(float x, float y) {
-          return executor.getShapeCommands().getStandingHeight(x, y) - levelElevation;
+          return getTerrainHeight(x, y, walls) - levelElevation;
         }
 
         public boolean hasTerrain() {
@@ -340,6 +344,121 @@ class AssistantFenceCommands {
           return catalogTexture != null ? mesh.getMaterial(catalogTexture, scale, 0, 0, 0, color) : null;
         }
       };
+  }
+
+  /**
+   * Returns the height above the elevation 0 of the ground a fence stands on at a point: the one of the
+   * terrain built by <code>set_terrain</code> only, or 0 where there's none. The floors of rooms and
+   * what stands on the ground don't count: a point under the room of an upper part of a house
+   * would otherwise take the height of its floor. A point in the footprint of a wall takes the lowest
+   * height of the terrain just outside this wall, as the terrain under a house may go up to its floor.
+   */
+  private float getTerrainHeight(float x, float y, List<Wall> walls) {
+    AssistantShapeCommands shapeCommands = this.executor.getShapeCommands();
+    Wall wall = getWallAt(x, y, walls);
+    if (wall != null) {
+      Float lowest = null;
+      for (float radius = wall.getThickness() / 2 + 5; lowest == null && radius <= wall.getThickness() * 2 + 5; radius += wall.getThickness() / 2) {
+        for (int i = 0; i < 16; i++) {
+          double angle = Math.PI * 2 * i / 16;
+          float outsideX = x + (float)Math.cos(angle) * radius;
+          float outsideY = y + (float)Math.sin(angle) * radius;
+          if (getWallAt(outsideX, outsideY, walls) == null) {
+            Float height = shapeCommands.getTerrainHeight(outsideX, outsideY);
+            if (height != null && (lowest == null || height < lowest)) {
+              lowest = height;
+            }
+          }
+        }
+      }
+      if (lowest != null) {
+        return lowest;
+      }
+    }
+    Float height = shapeCommands.getTerrainHeight(x, y);
+    return height != null ? height : 0;
+  }
+
+  /**
+   * Returns the wall whose footprint contains the given point, the one of the lowest level if there are many,
+   * or <code>null</code>.
+   */
+  private static Wall getWallAt(float x, float y, List<Wall> walls) {
+    Wall found = null;
+    for (Wall wall : walls) {
+      float reach = wall.getThickness() + 1;
+      if (x < Math.min(wall.getXStart(), wall.getXEnd()) - reach || x > Math.max(wall.getXStart(), wall.getXEnd()) + reach
+          || y < Math.min(wall.getYStart(), wall.getYEnd()) - reach || y > Math.max(wall.getYStart(), wall.getYEnd()) + reach) {
+        if (wall.getArcExtent() == null) {
+          continue;
+        }
+      }
+      if ((found == null || getElevation(wall) < getElevation(found)) && wall.containsPoint(x, y, 0)) {
+        found = wall;
+      }
+    }
+    return found;
+  }
+
+  private static float getElevation(Wall wall) {
+    return wall.getLevel() != null ? wall.getLevel().getElevation() : 0;
+  }
+
+  /** The smallest rise of a span that is told, for a fence lower than that. */
+  private static final float MIN_CLIMB = 50;
+  /** The count of the spans that climb which are told one by one. */
+  private static final int MAX_CLIMBING_SPANS = 3;
+
+  /**
+   * Returns a sentence for a span of a fence, like "the last span rises 196 cm over 1.1 m, from (1925, 1644)
+   * to (1925, 1535): its end is in the wall W140".
+   * @param spanGround the ends of a span and the height of the ground at each of them
+   */
+  private String describeClimb(AssistantFenceBuilder.Result result, int index, List<Wall> walls) {
+    float [] span = result.spanGrounds.get(index);
+    float rise = span [5] - span [4];
+    double length = Math.hypot(span [2] - span [0], span [3] - span [1]);
+    int count = result.spanGrounds.size();
+    StringBuilder text = new StringBuilder(index == count - 1 && count > 1 ? "last span" : "span " + (index + 1) + " of " + count);
+    text.append(rise > 0 ? " rises " : " falls ").append(format(Math.abs(rise))).append(" cm over ").append(format(length / 100))
+        .append(" m, from (").append(format(span [0])).append(", ").append(format(span [1])).append(") to (")
+        .append(format(span [2])).append(", ").append(format(span [3])).append(')');
+    Wall endWall = getWallAt(span [2], span [3], walls);
+    Wall startWall = getWallAt(span [0], span [1], walls);
+    if (endWall != null) {
+      text.append(": its end is in the wall ").append(this.executor.getId(endWall));
+    }
+    if (startWall != null) {
+      text.append(endWall != null ? ", " : ": ").append("its start is in the wall ").append(this.executor.getId(startWall));
+    }
+    return text.toString();
+  }
+
+  /**
+   * Adds to <code>text</code> the spans whose ground rises or falls by more than the height of the fence,
+   * and by more than 50 cm for a low one. A wall that holds the ground and a ha-ha are built on slopes.
+   */
+  private void describeClimbingSpans(AssistantFenceBuilder.Result result, StringBuilder text) {
+    if (result.style.name.equals("ha_ha") || result.style.name.equals("retaining_wall")) {
+      return;
+    }
+    List<Wall> walls = new ArrayList<Wall>(this.home.getWalls());
+    int count = 0;
+    for (int i = 0; i < result.spanGrounds.size(); i++) {
+      float [] span = result.spanGrounds.get(i);
+      if (Math.abs(span [5] - span [4]) > Math.max(result.height, MIN_CLIMB)) {
+        if (++count <= MAX_CLIMBING_SPANS) {
+          text.append(". Warning: the ").append(describeClimb(result, i, walls));
+        }
+      }
+    }
+    if (count > MAX_CLIMBING_SPANS) {
+      text.append(". Warning: ").append(count - MAX_CLIMBING_SPANS).append(count - MAX_CLIMBING_SPANS == 1 ? " other span rises or falls"
+          : " other spans rise or fall").append(" by more than the height of the fence");
+    }
+    if (count > 0) {
+      text.append(". A fence that goes up a wall or a bank that way is seldom meant: modify_fence moves its points");
+    }
   }
 
   /**
@@ -387,6 +506,10 @@ class AssistantFenceCommands {
     }
     for (String problem : result.slideProblems) {
       text.append(". Warning: ").append(problem);
+    }
+    if (Math.abs(AssistantFurnitureBuilder.getNumber(spec, "elevation", 0)) <= 0.5f) {
+      // A fence with an elevation stands on a structure, not on the ground
+      describeClimbingSpans(result, text);
     }
     return text.toString();
   }
@@ -1567,7 +1690,8 @@ class AssistantFenceCommands {
 
   /**
    * Returns what is wrong with the fences of the home: one that crosses a building or a driveway, a gate
-   * that can't open, a pool fence a child gets through, a fence beyond the lot, posts the ground left.
+   * that can't open, a pool fence a child gets through, a fence beyond the lot, posts the ground left,
+   * a span steeper than 45 degrees.
    */
   List<HomeDiagnostics.Issue> check() {
     List<HomeDiagnostics.Issue> issues = new ArrayList<HomeDiagnostics.Issue>();
@@ -1702,6 +1826,28 @@ class AssistantFenceCommands {
                 + ": a post is " + format(Math.abs(worst)) + " cm " + (worst > 0 ? "above it" : "under it")
                 + ". {\"action\":\"modify_fence\",\"id\":\"" + this.executor.getId(piece) + "\",\"rebuild\":true} builds it again on the ground",
                 piece, null));
+          }
+        }
+        // A span that goes up a bank or a wall
+        if (!onStructure && !sunk) {
+          int steepest = -1;
+          double steepestSlope = 1;
+          for (int i = 0; i < result.spanGrounds.size(); i++) {
+            float [] span = result.spanGrounds.get(i);
+            double spanLength = Math.hypot(span [2] - span [0], span [3] - span [1]);
+            double slope = spanLength > 0.5 && Math.abs(span [5] - span [4]) > MIN_CLIMB
+                ? Math.abs(span [5] - span [4]) / spanLength
+                : 0;
+            if (slope > steepestSlope) {
+              steepestSlope = slope;
+              steepest = i;
+            }
+          }
+          if (steepest >= 0) {
+            issues.add(new HomeDiagnostics.Issue(HomeDiagnostics.Type.FENCE_CLIMBS, "The fence " + label + " climbs: its "
+                + describeClimb(result, steepest, new ArrayList<Wall>(this.home.getWalls())) + ", steeper than 45 degrees ("
+                + format(Math.toDegrees(Math.atan(steepestSlope))) + "). {\"action\":\"modify_fence\",\"id\":\""
+                + this.executor.getId(piece) + "\",\"points\":[...]} moves its points off the wall or the bank", piece, null));
           }
         }
         // The room the gates need to open

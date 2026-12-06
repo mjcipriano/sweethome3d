@@ -65,6 +65,52 @@ public class HomeController3DZoomTest {
         + Math.pow(camera.getZ() - 125, 2));
   }
 
+  /**
+   * The bounds of the aerial view may be missing when they are asked: a plug-in that moves the view
+   * sets them to null to have them computed again, as the original program allows. No move of the camera fails then.
+   */
+  @Test
+  public void testAerialViewWithoutBounds() throws Exception {
+    this.controller.viewFromTop();
+    this.controller.zoomCameraToFit();
+    double fitDistance = getDistanceToHomeCenter();
+    Object topCameraState = null;
+    java.lang.reflect.Field stateField = HomeController3D.class.getDeclaredField("topCameraState");
+    stateField.setAccessible(true);
+    topCameraState = stateField.get(this.controller);
+    java.lang.reflect.Field lowerPointField = topCameraState.getClass().getDeclaredField("aerialViewBoundsLowerPoint");
+    lowerPointField.setAccessible(true);
+    java.lang.reflect.Field upperPointField = topCameraState.getClass().getDeclaredField("aerialViewBoundsUpperPoint");
+    upperPointField.setAccessible(true);
+    for (int i = 0; i < 6; i++) {
+      lowerPointField.set(topCameraState, null);
+      upperPointField.set(topCameraState, null);
+      switch (i) {
+        case 0 :
+          this.controller.zoomCamera(1);
+          break;
+        case 1 :
+          this.controller.zoomCamera(-1);
+          break;
+        case 2 :
+          this.controller.rotateCameraYaw(0.1f);
+          break;
+        case 3 :
+          this.controller.rotateCameraPitch(-0.05f);
+          break;
+        case 4 :
+          this.controller.panCamera(10, 5, 600);
+          this.controller.panCamera(-10, -5, 600);
+          break;
+        default :
+          this.controller.moveCameraSideways(0);
+          break;
+      }
+      assertTrue("The bounds were computed again at step " + i, lowerPointField.get(topCameraState) != null);
+    }
+    assertEquals(fitDistance, getDistanceToHomeCenter(), fitDistance * 0.05);
+  }
+
   @Test
   public void testAerialViewZoom() {
     this.controller.viewFromTop();

@@ -1445,6 +1445,19 @@ posts, of stones or of plants with their ids.
   ground under it, across their width too. They aren't built again when `set_terrain` changes the
   ground: delete them and run the command again. A fence is the exception: `check_home` tells when
   the ground changed under it, and `{"action":"modify_fence","id":"F7","rebuild":true}` builds it again.
+- **The ground of a fence.** The posts of a fence stand on the terrain of `set_terrain` only, at the
+  elevation 0 where there's none: never on the floor of a room, a slab or a piece of furniture. So a
+  fence that ends at the corner of a house, under the floor of a bay or of an upper part that comes
+  out of the wall, stays on the ground (before, such a point took the height of that floor when it was
+  less than 150 cm above the terrain, and the last span went up the house). A point in the footprint
+  of a wall takes the lowest height of the terrain just outside the wall, as the terrain under a house
+  may be raised to its floor. When the ground rises or falls between two posts by more than the
+  height of the fence (and by more than 50 cm under a low one), the answer of `add_fence` and `modify_fence` names the span and the wall its
+  end or its start is in: `Warning: the last span rises 196 cm over 1.1 m, from (1925, 1644) to
+  (1925, 1535): its end is in the wall W140`. A fence with an `elevation` stands on a structure and
+  isn't concerned, nor are the styles `retaining_wall` and `ha_ha`, which are built on slopes. A fence built by a previous version on the floor of a porch or a terrace is
+  reported by `check_home` as a fence the ground changed under: `"rebuild":true` puts it on the
+  terrain, and `"elevation":N` raises it by the height of that floor above the terrain.
 - **Plants and trees.** A name of `names` is first read as a species of `list_species` (`azalea`,
   `red_maple`): the plants are then the generated ones of [Trees and plants](#trees-and-plants).
   Otherwise it must be the exact name of a catalog piece, whatever its case: a name that is neither
@@ -1718,6 +1731,7 @@ deg open` - as a leaf that swings uphill does, or a racked leaf hinged at the hi
 | A pool built by `add_pool` in the ground has no closed barrier: no `pool_code` fence, or one that leaves a way to the water. The fence may be closed around the pool or end at the walls of the house; an opening of the type `gap` is a way in. A pool above the ground with a wall of 122 cm or more, and a pond, aren't checked | warning |
 | A fence stands beyond the property lines, with the distance. A fence with an `owner` isn't checked, unless the owner is `me`, `us`, `owner`, `home` or `shared`: the fence of a neighbor stands on the lot of the neighbor. The lot lines of neighbors drawn by `import_parcels` aren't used | warning |
 | The ground changed under the posts of a fence since it was built. A fence with an `elevation`, like the railing of a deck, stands on a structure and isn't checked | warning |
+| `fence_climbs`: the ground under a span of a fence, between two posts, is steeper than 45 degrees, as when a point of the fence is on a bank or in a wall where the terrain goes up. The steepest span is told, with its rise, its length, its ends and the wall its end is in. A rise of less than 50 cm, a fence with an `elevation` and the styles `retaining_wall` and `ha_ha` aren't checked | warning |
 
 ### Limits
 
