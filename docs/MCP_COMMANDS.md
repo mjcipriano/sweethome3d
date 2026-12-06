@@ -197,7 +197,7 @@ removes it.
 | `add_opening` | An opening in a straight wall without a door or a window: `wall`, `from` and `to` (cm from the start of the wall) or `center` and `width`, `bottom` and `top` or `height`, `lining`, `lining_color`. `delete` removes it |
 | `add_header` | A beam over an `opening` (an opening, a door or a window), along a `wall` with `from` and `to`, or between two `points`: `bottom`, `top` or `height`, `thickness`, `bearing`, `color`, `"to_walls":false`. What a wall as thick as the header already closes is left out, and nothing is added where it closes everything, unless `"force":true` |
 | `add_soffit` | A lowered part of a ceiling over `points`, or over a whole `room`: `bottom`, `top`, `color` or `texture` |
-| `add_railing` | A railing along `points` (`[x,y]` or `[x,y,z]`): `height`, `style` (`square`, `turned_balusters`, `cable`, `glass`), `spacing`, `top_rail`, `color` (balusters), `rail_color` (the top rail), `post_color` (the posts or newels, the `color` by default), `level`; `"stairs":"F3"` with `side` follows stairs and goes on along the points |
+| `add_railing` | A railing along `points` (`[x,y]` or `[x,y,z]`): `height`, `style` (`square`, `turned_balusters`, `cable`, `glass`), `spacing`, `top_rail`, `color` (balusters), `rail_color` (the top rail), `post_color` (the posts or newels, the `color` by default), `level`; `"stairs":"F3"` with `side` follows stairs and goes on along the points: stairs made by `add_stairs`, or any staircase whose treads are found in its model (see [Stairs of any model](#stairs-of-any-model)) |
 | `modify_railing` | Builds a railing again with other options: `id`, then any option of `add_railing` |
 
 ```json
@@ -223,11 +223,70 @@ on wall finishes, openings, headers and railings in the same guide.
 | `merge_levels` | Moves everything `from` a level `into` another one and deletes it. Furniture keeps its height above the ground |
 | `move_to_level` | Moves furniture, walls or rooms to `level`. Furniture keeps its elevation above the floor of its level, except a piece already at the height of the level it goes to (a window kept in the level under the one it shows in), which keeps its height above the ground. `"keep":"absolute"` (the height above the ground) or `"relative"` (the elevation) chooses, and the answer gives the new elevations |
 | `add_stairs` | Stairs from the selected level to the next one, which they cut open: `x`, `y`, `angle`, `width`, `shape` (`straight`, `L`, `U`, `spiral`), `turn` (`left`, `right`), `railing` (`true`, `"left"`, `"right"`). Options: `length`, `tread`, `rise`, `color` |
+| `set_stair_runner` | A carpet runner on the treads, the risers and the landings of a staircase: `id`, `width`, `color`, `finish` (`fabric` by default), `edge_color` (the color of the treads and the risers that show at its sides). `"runner":false` removes it. See [Stairs of any model](#stairs-of-any-model) |
 | `set_cutout` | Sets the opening that stairs, or any piece, cut in the floors and the ceilings they pass, which is their whole footprint otherwise: `id`, then `rect` (`{"left":N,"right":N,"front":N,"back":N}`, distances in cm from the center of the piece as the plan shows it, each one the half of the piece by default and free to go beyond it), or `points` (an outline `[[right,front],...]` in cm from the center), or `plan_points` (an outline in the coordinates of the plan). `margins` grow or shrink each side of a rectangle or of the footprint, `offset` (`{"right":N,"front":N}`) moves the outline. `"mode":"footprint"` puts the whole footprint back, `"mode":"none"` stops the piece from cutting. The outline turns, moves, mirrors and stretches with the piece, and is saved as the cut-out shape every version of Sweet Home 3D reads. The answer and `describe_item` give the outline in the plan and the floors it opens `bottom` and `top`, in cm above the bottom of the piece, limit the heights between which it cuts (its bottom and its top otherwise; `null` puts them back): a top under the ceiling of a room open on two stories leaves that ceiling whole. `"cuts":["floors"]` or `["ceilings"]` cuts only those `"mode":"headroom"` computes the opening of stairs made by `add_stairs` from their steps: the part of the flights and landings where the underside of the floor above is less than `headroom` cm (203.2 by default, 6 ft 8 in) over a step; it is kept as an outline. `check_home` reports `stair_headroom` when steps have less than that under a floor left closed `"volumes":[{...},{...}]` gives the piece up to 8 openings, each with its own `rect`, `points` or `plan_points`, `bottom`, `top` and `cuts`: the floor opened over the upper flight only, and a wider well in the ceiling above. They are kept in the property `com.eteks.sweethome3d.cutVolumes`; a version that doesn't know it cuts all the outlines over the height of the piece `"cuts":["floors","ceilings","roofs"]` also cuts the outline as a hole in the roofs built by `add_roof` over it; the hole follows the opening when a command runs after the piece moved or changed, and goes away with it |
 
 A level is designated by its id, or by its name when no other level has it: a
 name shared by several levels is refused, with their ids. Add the upper level
 before the stairs; the answer gives the floor size the stairs take.
+
+### Stairs of any model
+
+A staircase of the catalog, of a library or of a staircase generator isn't
+made by `add_stairs`, so its steps are found in its 3D model: the shapes or
+the materials named after treads (`Tread`, `Step`, `Marche`...), or, when
+nothing is named, the flat faces of the model that climb by even risers. The
+top of each tread, its width, the direction in which each flight climbs and
+the landings come from there. A staircase is refused, with the reason, when
+no steps are found, and when its steps turn (spiral stairs, winders): only
+straight flights and landings are followed.
+
+```json
+{"action":"modify_furniture","ids":["F173"],"railing":{"style":"square","color":"#FFFFFF","rail_color":"#3B2416","post_color":"#3B2416","newel":"turned"}}
+{"action":"modify_furniture","ids":["F173"],"railing":false}
+{"action":"set_stair_runner","id":"F173","width":90,"color":"#E3D9C6","finish":"fabric","edge_color":"#6B2A1E"}
+{"action":"set_stair_runner","id":"F173","runner":false}
+{"action":"add_railing","stairs":"F173","side":"left","style":"cable"}
+```
+
+- `modify_furniture` with `"railing":{...}` replaces the handrail of the
+  model: the materials of its own handrail, rods, balusters and posts
+  (`Handrail_left`, `HandrailSupport_left`...) are hidden, and a railing is
+  built with newels at the foot, at the top and at the corners of the
+  landings, balusters standing on the treads and a handrail `height` cm
+  above the nosings (91 by default). Options: `style` (`square`,
+  `turned_balusters`), `color` (balusters), `rail_color`, `post_color`,
+  `newel` (`square`, `turned`), `top_rail` (`square`, `round`, `flat`),
+  `spacing`, `post_size`, `side` (`left`, `right`, `both`, for who climbs).
+  Without `side`, it goes where the handrail of the model was, or on the
+  sides that no wall closes. `"railing":false` hides the handrail of the
+  model and removes the railing built; `"railing":true` shows the one of the
+  model again. The answer names the materials hidden. A handrail that shares
+  its material with the steps, as the one of the staircase of the default
+  catalog, can't be hidden alone, and the answer says so.
+- `set_stair_runner` lays a thin runner on each tread, around its nosing,
+  down each riser and across the landings, around a quarter or a half turn.
+  It is centered and at most 4 cm narrower than the treads. `edge_color`
+  colors the materials of the treads and of the risers of the model, or the
+  whole piece when the steps have no material of their own.
+- The railing and the runner are pieces of furniture named `Stair railing`
+  and `Stair runner`, kept beside their stairs: they move, turn, change level
+  and are built again at the new size with them, are deleted with them and
+  come back with them when the deletion is undone, whether the stairs are
+  changed by a command or by hand. They are changed and removed through
+  their stairs.
+- `add_railing` with `stairs` builds a railing of any style of its own along
+  one side, which goes on along `points` and doesn't move with the stairs.
+- `set_material` with `"visible":false` (or `"opacity":0`) hides one
+  material of any model, as the rods above: see
+  [Lights, sun, doors and materials](#lights-sun-doors-and-materials).
+- `check_home` reports `stairs_top_mismatch` when the top tread of a
+  staircase is more than 2 cm above or below the floor of the level it
+  reaches: "F173's top tread is 19 cm above the floor of Level 1 (one riser
+  too many)". Stairs that end with a riser over their top tread are measured
+  at the top of that riser. `fix_home` rescales the height of the staircase
+  so its top is flush, and gives the new height of the risers; what is built
+  on the stairs follows.
 
 ## Doors, windows and furniture
 
@@ -2359,6 +2418,10 @@ Limits to know:
 - `set_material`: `material` is a name given by `list_materials`, or a part
   of one (`"fabric"` matches `fabric_seat` and `fabric_back`). `color`,
   or `texture` (a texture name), and `shininess` from 0 to 100.
+  `"visible":false`, or `"opacity":0`, hides the material: it isn't drawn by
+  the 3D view, the photos nor the exports, and `identify` of `get_3d_image`
+  doesn't see it; `"visible":true` shows it again with the color it had, or
+  as the model draws it. `list_materials` marks it `(hidden)`.
   `"opacity"` from 0.05 to 1 makes a colored material translucent (sheer
   curtains, a glass shade, a plastic bin): give it with a `color`, or alone
   for a material that already has one. It is kept in the alpha of the color
@@ -2503,8 +2566,9 @@ the rooms below (`floor_hidden_over_room`), a piece that hangs through a
 ceiling (`furniture_through_ceiling`) or comes through the floor of a deck
 (`under_floor_outdoors`), a railing over no floor (`railing_unsupported`), a
 door above the floors at its sides (`door_above_floor`), a room that stops
-short of a slanted wall (`room_wall_gap`), steps without headroom under a
-floor (`stair_headroom`), an opening that cuts nothing (`cutout_empty`),
+short of a slanted wall (`room_wall_gap`), stairs whose top tread isn't at
+the floor they reach (`stairs_top_mismatch`, rescaled by `fix_home`), steps
+without headroom under a floor (`stair_headroom`), an opening that cuts nothing (`cutout_empty`),
 downspouts that stand off the walls (`downspout_off_wall`, built again by
 `fix_home`), a dormer whose floor stops short (`dormer_open_below`), a dormer
 whose walls don't meet at a corner (`dormer_seam`, its roof built again by

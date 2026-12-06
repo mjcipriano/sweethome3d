@@ -1079,6 +1079,7 @@ final class HomeStructureDefects {
         || piece.getProperty(AssistantShapeCommands.ROOM_SLAB_PROPERTY) != null
         || piece.getProperty(AssistantShapeCommands.ROOF_WINDOW_PROPERTY) != null
         || piece.getProperty(AssistantRailingCommands.RAILING_PROPERTY) != null
+        || piece.getProperty(AssistantStairCommands.PART_PROPERTY) != null
         || piece.getProperty(AssistantFenceCommands.FENCE_PROPERTY) != null
         || HomeTerrain.isTerrain(piece);
   }
