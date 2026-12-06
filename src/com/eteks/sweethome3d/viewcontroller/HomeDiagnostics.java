@@ -78,6 +78,8 @@ public class HomeDiagnostics {
     FENCE_BEYOND_PROPERTY_LINE(false),
     /** The ground changed under the posts of a fence. */
     FENCE_OFF_GROUND(false),
+    /** A span of a fence is steeper than 45 degrees. */
+    FENCE_CLIMBS(false),
     /** A roof, its overhang or its gutters come into a room under its ceiling. */
     ROOF_IN_ROOM(true),
     /** Two walls are drawn over each other along a part of their length. */

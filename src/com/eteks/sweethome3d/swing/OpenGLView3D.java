@@ -134,6 +134,53 @@ class OpenGLView3D {
         public void update(Graphics g) {
           requestFrame();
         }
+
+        // A plug-in may add its listeners to this canvas, which it expects to be the one of Java 3D:
+        // the ones that fail aren't called anymore
+        @Override
+        public synchronized void addMouseListener(java.awt.event.MouseListener l) {
+          super.addMouseListener(PluginListenerGuard.guard(l, PluginListenerGuard.OPENGL_VIEW));
+        }
+
+        @Override
+        public synchronized void removeMouseListener(java.awt.event.MouseListener l) {
+          for (java.awt.event.MouseListener listener : getMouseListeners()) {
+            if (PluginListenerGuard.isGuardOf(listener, l)) {
+              super.removeMouseListener(listener);
+            }
+          }
+          super.removeMouseListener(l);
+        }
+
+        @Override
+        public synchronized void addMouseMotionListener(java.awt.event.MouseMotionListener l) {
+          super.addMouseMotionListener(PluginListenerGuard.guard(l, PluginListenerGuard.OPENGL_VIEW));
+        }
+
+        @Override
+        public synchronized void removeMouseMotionListener(java.awt.event.MouseMotionListener l) {
+          for (java.awt.event.MouseMotionListener listener : getMouseMotionListeners()) {
+            if (PluginListenerGuard.isGuardOf(listener, l)) {
+              super.removeMouseMotionListener(listener);
+            }
+          }
+          super.removeMouseMotionListener(l);
+        }
+
+        @Override
+        public synchronized void addMouseWheelListener(java.awt.event.MouseWheelListener l) {
+          super.addMouseWheelListener(PluginListenerGuard.guard(l, PluginListenerGuard.OPENGL_VIEW));
+        }
+
+        @Override
+        public synchronized void removeMouseWheelListener(java.awt.event.MouseWheelListener l) {
+          for (java.awt.event.MouseWheelListener listener : getMouseWheelListeners()) {
+            if (PluginListenerGuard.isGuardOf(listener, l)) {
+              super.removeMouseWheelListener(listener);
+            }
+          }
+          super.removeMouseWheelListener(l);
+        }
       };
     this.canvas.addGLEventListener(new GLEventListener() {
         public void init(GLAutoDrawable drawable) {
@@ -435,7 +482,34 @@ class OpenGLView3D {
   public BufferedImage createImage(final int width, final int height,
                                    final int antialiasingSamples,
                                    final boolean shadows, final boolean ambientOcclusion) {
-    final OpenGLSceneRenderer.Frame frame = createFrame(width, height);
+    return createImage(createFrame(width, height), width, height, antialiasingSamples, shadows, ambientOcclusion, null, null);
+  }
+
+  /**
+   * Describes the scene as it is now for an image of the given size, and returns this description
+   * for {@link #createImage(Object, int, int, int, boolean, boolean, java.util.List, java.util.List) createImage}.
+   * As the scene is described in the event dispatch thread, this method must be called from that thread.
+   */
+  public Object prepareImage(int width, int height) {
+    return createFrame(width, height);
+  }
+
+  /**
+   * Returns the image of the scene described by {@link #prepareImage(int, int) prepareImage} at the same size,
+   * and adds to <code>pickedShapes</code> the shape drawn at each of the given <code>pixels</code> of this image,
+   * <code>null</code> where there's none. The geometries and the textures of this view are used as they are
+   * in the graphics card. This method may be called from any thread: the image is drawn in the calling thread.
+   * @param preparedImage what <code>prepareImage</code> returned
+   * @param pixels        the {x, y} coordinates of the pixels to identify, or <code>null</code>
+   * @param pickedShapes  the list filled with a shape for each pixel, in the same order
+   */
+  public BufferedImage createImage(Object preparedImage,
+                                   final int width, final int height,
+                                   final int antialiasingSamples,
+                                   final boolean shadows, final boolean ambientOcclusion,
+                                   final java.util.List<int []> pixels,
+                                   final java.util.List<OpenGLSceneRenderer.PickedShape> pickedShapes) {
+    final OpenGLSceneRenderer.Frame frame = (OpenGLSceneRenderer.Frame)preparedImage;
     final BufferedImage [] image = {null};
     // Set once this method returns, if the canvas couldn't run the task at once
     final boolean [] abandoned = {false};
@@ -456,6 +530,12 @@ class OpenGLView3D {
           renderer.setAmbientOcclusion(ambientOcclusion);
           try {
             image [0] = renderer.renderImage(drawable.getGL().getGL2(), frame, width, height);
+            if (image [0] != null && pixels != null && pickedShapes != null) {
+              // The last image is still this one
+              synchronized (renderer) {
+                pickedShapes.addAll(renderer.pickShapes(pixels));
+              }
+            }
           } catch (RuntimeException ex) {
             image [0] = null;
           } finally {
