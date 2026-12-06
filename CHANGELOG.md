@@ -1,5 +1,22 @@
 # Changelog
 
+## [7.52.0](https://github.com/mjcipriano/sweethome3d/compare/v7.51.1...v7.52.0) (2026-12-06)
+
+
+### Features
+
+* lites and sidelights in built doors, windows with a round top and grilles ([5de6551](https://github.com/mjcipriano/sweethome3d/commit/5de65514553feb04c4fc9d85641c527d09055f27))
+* lites and sidelights in built doors, windows with a round top and grilles ([407dcef](https://github.com/mjcipriano/sweethome3d/commit/407dcefa05f24108b4b9b0a5444e107a6bb62d6a))
+* railings and runners on any staircase, and stairs that miss their floor are reported ([dde4fd1](https://github.com/mjcipriano/sweethome3d/commit/dde4fd18dfb2e69be8f918ab91e548e5c3370a39))
+* railings and runners on any staircase, hidden materials and the check of the height stairs climb ([f054f81](https://github.com/mjcipriano/sweethome3d/commit/f054f817e081e3bc30b018372404e38621d833cc)), closes [#338](https://github.com/mjcipriano/sweethome3d/issues/338)
+
+
+### Bug Fixes
+
+* fences stand on the terrain only, and a span that climbs is told ([796dc20](https://github.com/mjcipriano/sweethome3d/commit/796dc2090722645340da43dd3cd8a2e3b422020a)), closes [#336](https://github.com/mjcipriano/sweethome3d/issues/336)
+* plug-in listeners that fail in the 3D view, Screenshot here, and fences on the terrain only ([3872d7c](https://github.com/mjcipriano/sweethome3d/commit/3872d7c711b1989765b8d7d32b9088e1f074b7ee))
+* plug-in mouse listeners that fail in the 3D view are disabled, and Screenshot here answers at once ([94c514a](https://github.com/mjcipriano/sweethome3d/commit/94c514a3f9292d555a000619f1be632f31bcaabe)), closes [#336](https://github.com/mjcipriano/sweethome3d/issues/336)
+
 ## [7.51.1](https://github.com/mjcipriano/sweethome3d/compare/v7.51.0...v7.51.1) (2026-12-05)
 
 
