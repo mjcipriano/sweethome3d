@@ -223,6 +223,7 @@ class AssistantBuildingCommands {
     List<Issue> issues = HomeDiagnostics.check(this.home, this.executor.getTurnFurniture(),
         this.executor.getTurnWalls(), this.executor.getTurnRooms());
     issues.addAll(this.executor.getFenceCommands().check());
+    issues.addAll(this.executor.getStairCommands().check());
     return issues;
   }
 
@@ -1935,7 +1936,7 @@ class AssistantBuildingCommands {
   /**
    * Fixes <code>issues</code> and returns how many were fixed.
    */
-  private int fixIssues(final List<Issue> issues, int [] tally, List<String> notes) {
+  private int fixIssues(final List<Issue> issues, int [] tally, final List<String> notes) {
     // Items changed in place, then items removed
     final List<Selectable> modifiedItems = new ArrayList<Selectable>();
     final List<Selectable> deletedItems = new ArrayList<Selectable>();
@@ -2067,6 +2068,9 @@ class AssistantBuildingCommands {
                 fixed [0]++;
               } else if (issue.getType() == HomeDiagnostics.Type.FURNITURE_BELOW_FLOOR) {
                 ((HomePieceOfFurniture)issue.getItem()).setElevation(0);
+                fixed [0]++;
+              } else if (issue.getType() == HomeDiagnostics.Type.STAIRS_TOP_MISMATCH && issue.getValue() > 0) {
+                notes.add(executor.getStairCommands().rescale((HomePieceOfFurniture)issue.getItem(), issue));
                 fixed [0]++;
               } else if (issue.getType() == HomeDiagnostics.Type.DOOR_MISALIGNED) {
                 alignWithWall((HomePieceOfFurniture)issue.getItem(), (Wall)issue.getOtherItem());

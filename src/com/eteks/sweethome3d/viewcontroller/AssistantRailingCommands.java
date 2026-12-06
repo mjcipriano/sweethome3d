@@ -88,8 +88,9 @@ class AssistantRailingCommands {
         + "\"post_spacing\" cm in \"post_color\" (the \"color\" of the balusters by default), a top rail of \"rail_color\", and balusters repeated every \"spacing\" cm at most, whatever the length, "
         + "or cables, or glass panels. A point [x,y,z] gives the height z of the floor under the railing, measured from the floor of "
         + "the level: the rails then follow the pitch between two points while the balusters stay upright; \"base\" is the height "
-        + "of the first point. \"stairs\":\"F3\" with \"side\":\"left|right\" follows that side of stairs made by add_stairs from their "
-        + "foot to their top, around their landing, then goes on along the \"points\" given, as one piece with one top rail: "
+        + "of the first point. \"stairs\":\"F3\" with \"side\":\"left|right\" follows that side of stairs from their "
+        + "foot to their top, around their landing (stairs made by add_stairs, or any model whose treads are found: shapes named "
+        + "after treads or steps, or flat faces that climb by even risers), then goes on along the \"points\" given, as one piece with one top rail: "
         + "build these stairs without \"railing\". \"closed\":true joins the last point to the first one. The reply gives the count "
         + "of balusters, the space between them and the triangles of the model)\n"
         + "  {\"action\":\"modify_railing\",\"id\":\"F9\",\"style\":\"glass\",\"height\":107}  "
@@ -349,7 +350,7 @@ class AssistantRailingCommands {
   /**
    * Adds a bar of round section between two points (x, up, front).
    */
-  private static void addTube(AssistantMeshBuilder mesh, float [] start, float [] end, float radius, int sides,
+  static void addTube(AssistantMeshBuilder mesh, float [] start, float [] end, float radius, int sides,
                               AssistantMeshBuilder.Material material) {
     double dx = end [0] - start [0];
     double dy = end [1] - start [1];
@@ -394,7 +395,7 @@ class AssistantRailingCommands {
   /**
    * Adds a baluster turned on a lathe, standing at (x, y) from <code>bottom</code> to <code>top</code>.
    */
-  private static void addTurnedBaluster(AssistantMeshBuilder mesh, float x, float y, float bottom, float top,
+  static void addTurnedBaluster(AssistantMeshBuilder mesh, float x, float y, float bottom, float top,
                                         AssistantMeshBuilder.Material material) {
     int sides = 6;
     float [][][] rings = new float [BALUSTER_PROFILE.length][sides][];
@@ -422,25 +423,14 @@ class AssistantRailingCommands {
    * from their foot to their top, z being measured from the floor of their level.
    */
   private List<float []> getStairsPath(HomePieceOfFurniture stairs, boolean leftSide) throws IOException {
-    String description = stairs.getProperty(AssistantGeneratedModel.STAIRS_FLIGHTS_PROPERTY);
-    if (description == null || description.indexOf('|') < 0) {
-      throw new IOException(this.executor.getId(stairs) + " isn't a staircase made by add_stairs");
+    // The flights that add_stairs keeps, or the ones found in the treads of the model
+    HomeStairGeometry geometry;
+    try {
+      geometry = this.executor.getStairCommands().getGeometry(stairs);
+    } catch (IOException ex) {
+      throw new IOException(ex.getMessage() + ". Give the railing its \"points\" as [x,y,z], z being the height of the steps there");
     }
-    List<float []> flights = new ArrayList<float []>();
-    for (String text : description.substring(description.indexOf('|') + 1).split(";")) {
-      String [] values = text.split(",");
-      if (values.length >= 8) {
-        float [] flight = new float [8];
-        try {
-          for (int i = 0; i < 8; i++) {
-            flight [i] = Float.parseFloat(values [i].trim());
-          }
-        } catch (NumberFormatException ex) {
-          continue;
-        }
-        flights.add(flight);
-      }
-    }
+    List<float []> flights = geometry.isIrregular() ? new ArrayList<float []>() : geometry.getFlights();
     float inset = 3.5f;
     List<float []> path = new ArrayList<float []>();
     for (int i = 0; i < flights.size(); i++) {
@@ -517,7 +507,7 @@ class AssistantRailingCommands {
    * Adds the points that go around a landing from the top of a flight to the foot of the next one,
    * along the border of the landing which is on the side of the railing.
    */
-  private static void addLandingPath(List<float []> path, float [] from, float [] to,
+  static void addLandingPath(List<float []> path, float [] from, float [] to,
                                      float x1, float y1, float x2, float y2, float inset, float height, boolean leftSide) {
     x1 += inset;
     y1 += inset;
@@ -606,6 +596,11 @@ class AssistantRailingCommands {
       throw new IOException("no piece has the id " + spec.get("stairs"));
     }
     String side = spec.get("side") != null ? spec.get("side").toString().trim().toLowerCase(Locale.ENGLISH) : "left";
+    if (spec.get("side") == null && stairs.getProperty(AssistantGeneratedModel.STAIRS_FLIGHTS_PROPERTY) == null) {
+      // On the side where the model had its handrail, or on the one that no wall closes
+      side = this.executor.getStairCommands().getDefaultSide(stairs, this.executor.getStairCommands().getGeometry(stairs)) > 0
+          ? "right" : "left";
+    }
     if (!"left".equals(side) && !"right".equals(side)) {
       throw new IOException("\"side\" is left or right, for who climbs the stairs: add a railing for each side");
     }
@@ -624,7 +619,8 @@ class AssistantRailingCommands {
     spec.remove("side");
     notes.add("The railing follows the " + side + " side of the stairs " + this.executor.getId(stairs)
         + " for who climbs them, from their foot to their top"
-        + (goesOn ? ", then the points given, as one piece with one top rail" : "") + ". It doesn't move with the stairs");
+        + (goesOn ? ", then the points given, as one piece with one top rail" : "") + ". It doesn't move with the stairs: "
+        + "modify_furniture with \"railing\":{...} on the stairs builds one that does");
     return stairs.getLevel();
   }
 

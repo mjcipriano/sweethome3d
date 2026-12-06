@@ -104,6 +104,170 @@ public class AssistantModelInspector implements AssistantCommandExecutor.ModelIn
     return names;
   }
 
+  public List<AssistantCommandExecutor.ModelPart> getParts(Content model, float [][] modelRotation) throws IOException {
+    BranchGroup root = load(model);
+    List<AssistantCommandExecutor.ModelPart> parts = new ArrayList<AssistantCommandExecutor.ModelPart>();
+    try {
+      Transform3D transform = ModelManager.getInstance().getNormalizedTransform(root, modelRotation, 1);
+      collectParts(root, transform, parts);
+    } catch (RuntimeException ex) {
+      throw new IOException("the shapes of the model can't be read");
+    }
+    return parts;
+  }
+
+  private static void collectParts(Node node, Transform3D parentTransform, List<AssistantCommandExecutor.ModelPart> parts) {
+    if (node instanceof Group) {
+      if (node instanceof TransformGroup) {
+        Transform3D transform = new Transform3D();
+        ((TransformGroup)node).getTransform(transform);
+        Transform3D product = new Transform3D(parentTransform);
+        product.mul(transform);
+        parentTransform = product;
+      }
+      Group group = (Group)node;
+      for (int i = 0; i < group.numChildren(); i++) {
+        collectParts((Node)group.getChild(i), parentTransform, parts);
+      }
+    } else if (node instanceof javax.media.j3d.Link) {
+      collectParts(((javax.media.j3d.Link)node).getSharedGroup(), parentTransform, parts);
+    } else if (node instanceof javax.media.j3d.Shape3D) {
+      javax.media.j3d.Shape3D shape = (javax.media.j3d.Shape3D)node;
+      String material = null;
+      if (shape.getAppearance() != null) {
+        try {
+          material = shape.getAppearance().getName();
+        } catch (NoSuchMethodError ex) {
+          // No name with Java 3D < 1.4
+        }
+      }
+      FloatList triangles = new FloatList();
+      for (int i = 0; i < shape.numGeometries(); i++) {
+        if (shape.getGeometry(i) instanceof javax.media.j3d.GeometryArray) {
+          addTriangles((javax.media.j3d.GeometryArray)shape.getGeometry(i), parentTransform, triangles);
+        }
+      }
+      if (triangles.size > 0) {
+        parts.add(new AssistantCommandExecutor.ModelPart(shape.getUserData() instanceof String ? (String)shape.getUserData() : null,
+            material, java.util.Arrays.copyOf(triangles.values, triangles.size)));
+      }
+    }
+  }
+
+  private static final class FloatList {
+    float [] values = new float [900];
+    int      size;
+
+    void add(float [] vertices, int index1, int index2, int index3) {
+      if (this.size + 9 > this.values.length) {
+        this.values = java.util.Arrays.copyOf(this.values, this.values.length * 2);
+      }
+      for (int index : new int [] {index1, index2, index3}) {
+        if (index < 0 || index * 3 + 2 >= vertices.length) {
+          return;
+        }
+      }
+      for (int index : new int [] {index1, index2, index3}) {
+        this.values [this.size++] = vertices [index * 3];
+        this.values [this.size++] = vertices [index * 3 + 1];
+        this.values [this.size++] = vertices [index * 3 + 2];
+      }
+    }
+  }
+
+  /**
+   * Adds the triangles of a geometry, once transformed.
+   */
+  private static void addTriangles(javax.media.j3d.GeometryArray geometryArray, Transform3D transform, FloatList triangles) {
+    int vertexCount = geometryArray.getVertexCount();
+    float [] vertices = new float [vertexCount * 3];
+    javax.vecmath.Point3f vertex = new javax.vecmath.Point3f();
+    int format = geometryArray.getVertexFormat();
+    if ((format & javax.media.j3d.GeometryArray.BY_REFERENCE) != 0) {
+      if ((format & javax.media.j3d.GeometryArray.INTERLEAVED) != 0) {
+        float [] vertexData = geometryArray.getInterleavedVertices();
+        int vertexSize = vertexData.length / vertexCount;
+        for (int index = 0, i = vertexSize - 3; index < vertexCount; index++, i += vertexSize) {
+          vertex.set(vertexData [i], vertexData [i + 1], vertexData [i + 2]);
+          transform.transform(vertex);
+          vertices [index * 3] = vertex.x;
+          vertices [index * 3 + 1] = vertex.y;
+          vertices [index * 3 + 2] = vertex.z;
+        }
+      } else {
+        float [] coordinates = geometryArray.getCoordRefFloat();
+        if (coordinates == null) {
+          return;
+        }
+        for (int index = 0; index < vertexCount; index++) {
+          vertex.set(coordinates [index * 3], coordinates [index * 3 + 1], coordinates [index * 3 + 2]);
+          transform.transform(vertex);
+          vertices [index * 3] = vertex.x;
+          vertices [index * 3 + 1] = vertex.y;
+          vertices [index * 3 + 2] = vertex.z;
+        }
+      }
+    } else {
+      for (int index = 0; index < vertexCount; index++) {
+        geometryArray.getCoordinate(index, vertex);
+        transform.transform(vertex);
+        vertices [index * 3] = vertex.x;
+        vertices [index * 3 + 1] = vertex.y;
+        vertices [index * 3 + 2] = vertex.z;
+      }
+    }
+    // The indices of the corners, in the order of the geometry
+    int [] indices;
+    int [] stripCounts = null;
+    if (geometryArray instanceof javax.media.j3d.IndexedGeometryArray) {
+      javax.media.j3d.IndexedGeometryArray indexed = (javax.media.j3d.IndexedGeometryArray)geometryArray;
+      indices = new int [indexed.getIndexCount()];
+      for (int i = 0; i < indices.length; i++) {
+        indices [i] = indexed.getCoordinateIndex(i);
+      }
+      if (indexed instanceof javax.media.j3d.IndexedGeometryStripArray) {
+        stripCounts = new int [((javax.media.j3d.IndexedGeometryStripArray)indexed).getNumStrips()];
+        ((javax.media.j3d.IndexedGeometryStripArray)indexed).getStripIndexCounts(stripCounts);
+      }
+    } else {
+      indices = new int [vertexCount];
+      for (int i = 0; i < indices.length; i++) {
+        indices [i] = i;
+      }
+      if (geometryArray instanceof javax.media.j3d.GeometryStripArray) {
+        stripCounts = new int [((javax.media.j3d.GeometryStripArray)geometryArray).getNumStrips()];
+        ((javax.media.j3d.GeometryStripArray)geometryArray).getStripVertexCounts(stripCounts);
+      }
+    }
+    if (geometryArray instanceof javax.media.j3d.TriangleArray || geometryArray instanceof javax.media.j3d.IndexedTriangleArray) {
+      for (int i = 0; i + 2 < indices.length; i += 3) {
+        triangles.add(vertices, indices [i], indices [i + 1], indices [i + 2]);
+      }
+    } else if (geometryArray instanceof javax.media.j3d.QuadArray || geometryArray instanceof javax.media.j3d.IndexedQuadArray) {
+      for (int i = 0; i + 3 < indices.length; i += 4) {
+        triangles.add(vertices, indices [i], indices [i + 1], indices [i + 2]);
+        triangles.add(vertices, indices [i], indices [i + 2], indices [i + 3]);
+      }
+    } else if (stripCounts != null) {
+      boolean strip = geometryArray instanceof javax.media.j3d.TriangleStripArray
+          || geometryArray instanceof javax.media.j3d.IndexedTriangleStripArray;
+      boolean fan = geometryArray instanceof javax.media.j3d.TriangleFanArray
+          || geometryArray instanceof javax.media.j3d.IndexedTriangleFanArray;
+      int first = 0;
+      for (int count : stripCounts) {
+        for (int i = first, j = 0; i + 2 < first + count && i + 2 < indices.length; i++, j++) {
+          if (strip) {
+            // The corners of odd triangles are in reverse order
+            triangles.add(vertices, indices [i], indices [j % 2 == 0 ? i + 1 : i + 2], indices [j % 2 == 0 ? i + 2 : i + 1]);
+          } else if (fan) {
+            triangles.add(vertices, indices [first], indices [i + 1], indices [i + 2]);
+          }
+        }
+        first += count;
+      }
+    }
+  }
+
   private static void collect(Node node, String prefix, List<Node> nodes) {
     if (node.getUserData() instanceof String && ((String)node.getUserData()).startsWith(prefix)
         && !((String)node.getUserData()).endsWith(ModelManager.DEFORMABLE_TRANSFORM_GROUP_SUFFIX)) {

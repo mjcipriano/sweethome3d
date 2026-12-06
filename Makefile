@@ -78,6 +78,7 @@ GL_TEST_EXCLUDES := \
   com/eteks/sweethome3d/junit/LocatedScreenshot3DViewTest \
   com/eteks/sweethome3d/junit/WallFraming3DViewTest \
   com/eteks/sweethome3d/junit/DoorLites3DViewTest \
+  com/eteks/sweethome3d/junit/StairParts3DTest \
   com/eteks/sweethome3d/j3d/OpenGLSceneRendererTest
 ALL_TEST_SOURCES := $(shell find test -name "*Test.java")
 CORE_TEST_SOURCES := \
