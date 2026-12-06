@@ -19,6 +19,7 @@
  */
 package com.eteks.sweethome3d.viewcontroller;
 
+import java.awt.geom.Area;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -44,7 +45,13 @@ class AssistantDoorStyles {
   /** The property of a door that holds the style it got. */
   static final String STYLE_PROPERTY = "assistantDoorStyle";
 
-  static final List<String> KEYS = Arrays.asList("panels", "hardware", "hardware_color", "casing", "type", "open", "leaves", "glass", "side");
+  static final List<String> KEYS = Arrays.asList("panels", "hardware", "hardware_color", "casing", "type", "open", "leaves", "glass", "side",
+      "lite", "sidelights");
+  private static final List<String> LITE_KEYS = Arrays.asList("shape", "width", "height", "center_height", "glass");
+  private static final List<String> SIDELIGHT_KEYS = Arrays.asList("width", "glass", "side");
+  private static final List<String> SIDELIGHT_SIDES = Arrays.asList("both", "left", "right");
+  /** The room a lite leaves around it in its leaf, for the molding that holds its glass. */
+  private static final double LITE_MARGIN = 7;
   private static final List<String> TYPES = Arrays.asList("swing", "sliding", "pocket", "barn", "bifold");
   private static final List<String> PANELS = Arrays.asList("six", "four", "two", "shaker", "flush");
   private static final List<String> HARDWARE = Arrays.asList("knob", "lever", "pull", "none");
@@ -66,6 +73,10 @@ class AssistantDoorStyles {
     float []     wallPart = {0, 1, 0, 1};
     Sash []      sashes;
     List<Object> parts = new ArrayList<Object>();
+    /** <code>true</code> if the door was fitted to the wall it stands in. */
+    boolean      fitted;
+    /** The outline of the opening it cuts in its wall if it isn't a rectangle, or <code>null</code>. */
+    String       cutOutShape;
   }
 
   /** Where a leaf is in its door: its origin, its direction, and the abscissas it is seen between. */
@@ -154,10 +165,17 @@ class AssistantDoorStyles {
         style.remove("leaves");
         if ("swing".equals(type)) {
           style.remove("open");
+        } else {
+          // What belongs to a leaf that swings
+          style.remove("lite");
+          style.remove("_lite");
+          style.remove("sidelights");
         }
       }
     }
     String type = getType(style);
+    readLite(command, style, type);
+    readSidelights(command, style, type);
     if ("swing".equals(type) && (!styled || "swing".equals(oldType)) && getLeaves((HomeDoorOrWindow)piece).isEmpty()) {
       throw new IOException(id + " isn't a door with a leaf that swings: give it a \"type\" (sliding, pocket, barn, bifold), "
           + "or give \"panels\", \"hardware\" and \"casing\" to a door that swings");
@@ -194,6 +212,13 @@ class AssistantDoorStyles {
         }
         style.put(key, command.getParameters().get(key));
       }
+    }
+    if (Boolean.TRUE.equals(style.get("glass")) && style.get("lite") != null) {
+      if (command.has("lite")) {
+        throw new IOException("a leaf with \"glass\":true is a pane in a frame already: give \"glass\":false with the \"lite\"");
+      }
+      style.remove("lite");
+      style.remove("_lite");
     }
     if (command.has("open")) {
       double open = command.getDouble("open", Double.NaN);
@@ -239,6 +264,146 @@ class AssistantDoorStyles {
       style.remove("_opening");
     }
     return style;
+  }
+
+  /**
+   * Reads the lite of a command: a map that changes the one the door has, <code>true</code> for an
+   * oval of clear glass, or <code>false</code> to take it away.
+   */
+  private static void readLite(AssistantCommand command, Map<String, Object> style, String type) throws IOException {
+    if (!command.has("lite")) {
+      return;
+    }
+    Object value = command.getParameters().get("lite");
+    if (Boolean.FALSE.equals(value) || "none".equals(value)) {
+      style.remove("lite");
+      style.remove("_lite");
+      return;
+    }
+    String syntax = "\"lite\" is {\"shape\":\"oval|arch|rect|half_round\",\"width\":N,\"height\":N,\"center_height\":N,"
+        + "\"glass\":\"clear|frosted|leaded|beveled\"}, or false to take it away";
+    if (!(value instanceof Map) && !Boolean.TRUE.equals(value)) {
+      throw new IOException(syntax);
+    } else if (!"swing".equals(type)) {
+      throw new IOException("a lite is cut in the leaf of a door that swings: \"glass\":true glazes the leaves of a " + type + " door");
+    }
+    Map<String, Object> lite = new LinkedHashMap<String, Object>();
+    if (style.get("lite") instanceof Map) {
+      for (Map.Entry<?, ?> entry : ((Map<?, ?>)style.get("lite")).entrySet()) {
+        lite.put(String.valueOf(entry.getKey()), entry.getValue());
+      }
+    }
+    if (value instanceof Map) {
+      Map<?, ?> given = (Map<?, ?>)value;
+      for (Object key : given.keySet()) {
+        if (!LITE_KEYS.contains(key)) {
+          throw new IOException("\"" + key + "\" isn't a key of a lite: " + syntax);
+        }
+      }
+      if (given.get("shape") != null) {
+        String shape = AssistantGlazing.getLiteShape(given.get("shape"));
+        if (shape == null) {
+          throw new IOException("the \"shape\" of a lite is one of " + AssistantGlazing.LITE_SHAPES);
+        }
+        if (!shape.equals(lite.get("shape"))) {
+          // The size of its other shape
+          lite.remove("width");
+          lite.remove("height");
+          lite.remove("center_height");
+        }
+        lite.put("shape", shape);
+      }
+      for (String key : new String [] {"width", "height", "center_height"}) {
+        if (given.get(key) != null) {
+          if (!(given.get(key) instanceof Number) || !(((Number)given.get(key)).doubleValue() >= 5)
+              || !(((Number)given.get(key)).doubleValue() <= 1000)) {
+            throw new IOException("the \"" + key + "\" of a lite is a number of cm");
+          }
+          lite.put(key, Double.valueOf(((Number)given.get(key)).doubleValue()));
+        }
+      }
+      if (given.get("glass") != null) {
+        String glass = AssistantGlazing.getGlass(given.get("glass"));
+        if (glass == null) {
+          throw new IOException("the \"glass\" of a lite is one of " + AssistantGlazing.GLASSES);
+        }
+        lite.put("glass", glass);
+      }
+    }
+    if (lite.get("shape") == null) {
+      lite.put("shape", "oval");
+    }
+    if (lite.get("glass") == null) {
+      lite.put("glass", "clear");
+    }
+    style.put("lite", lite);
+  }
+
+  /**
+   * Reads the sidelights of a command: a map that changes the ones the door has, <code>true</code>
+   * for two sidelights of clear glass, or <code>false</code> to take them away.
+   */
+  private static void readSidelights(AssistantCommand command, Map<String, Object> style, String type) throws IOException {
+    if (!command.has("sidelights")) {
+      return;
+    }
+    Object value = command.getParameters().get("sidelights");
+    if (Boolean.FALSE.equals(value) || "none".equals(value)) {
+      style.remove("sidelights");
+      return;
+    }
+    String syntax = "\"sidelights\" is {\"width\":N,\"glass\":\"clear|frosted|leaded|beveled\",\"side\":\"both|left|right\"}, "
+        + "or false to take them away";
+    if (!(value instanceof Map) && !Boolean.TRUE.equals(value)) {
+      throw new IOException(syntax);
+    } else if (!"swing".equals(type)) {
+      throw new IOException("sidelights stand beside a door that swings, in its frame: a " + type + " door has none");
+    }
+    Map<String, Object> sidelights = new LinkedHashMap<String, Object>();
+    if (style.get("sidelights") instanceof Map) {
+      for (Map.Entry<?, ?> entry : ((Map<?, ?>)style.get("sidelights")).entrySet()) {
+        sidelights.put(String.valueOf(entry.getKey()), entry.getValue());
+      }
+    }
+    if (value instanceof Map) {
+      Map<?, ?> given = (Map<?, ?>)value;
+      for (Object key : given.keySet()) {
+        if (!SIDELIGHT_KEYS.contains(key)) {
+          throw new IOException("\"" + key + "\" isn't a key of sidelights: " + syntax);
+        }
+      }
+      if (given.get("width") != null) {
+        if (!(given.get("width") instanceof Number) || !(((Number)given.get("width")).doubleValue() >= 15)
+            || !(((Number)given.get("width")).doubleValue() <= 120)) {
+          throw new IOException("the \"width\" of a sidelight goes from 15 to 120 cm, its jamb included");
+        }
+        sidelights.put("width", Double.valueOf(((Number)given.get("width")).doubleValue()));
+      }
+      if (given.get("glass") != null) {
+        String glass = AssistantGlazing.getGlass(given.get("glass"));
+        if (glass == null) {
+          throw new IOException("the \"glass\" of sidelights is one of " + AssistantGlazing.GLASSES);
+        }
+        sidelights.put("glass", glass);
+      }
+      if (given.get("side") != null) {
+        String side = String.valueOf(given.get("side")).trim().toLowerCase(Locale.ENGLISH);
+        if (!SIDELIGHT_SIDES.contains(side)) {
+          throw new IOException("the \"side\" of sidelights is one of " + SIDELIGHT_SIDES + ", seen from the front of the door");
+        }
+        sidelights.put("side", side);
+      }
+    }
+    if (sidelights.get("width") == null) {
+      sidelights.put("width", Double.valueOf(30));
+    }
+    if (sidelights.get("glass") == null) {
+      sidelights.put("glass", "clear");
+    }
+    if (sidelights.get("side") == null) {
+      sidelights.put("side", "both");
+    }
+    style.put("sidelights", sidelights);
   }
 
   /**
@@ -485,7 +650,7 @@ class AssistantDoorStyles {
   /**
    * Returns what a door becomes with a style.
    */
-  static Fit getFit(Home home, HomeDoorOrWindow door, Map<String, Object> style) {
+  static Fit getFit(Home home, HomeDoorOrWindow door, Map<String, Object> style) throws IOException {
     Map<String, Object> oldStyle = getStoredStyle(door);
     String oldType = getType(oldStyle);
     String type = getType(style);
@@ -513,7 +678,7 @@ class AssistantDoorStyles {
     boolean fitted = !oldStyle.isEmpty() && !"swing".equals(oldType);
     if ("swing".equals(type) && !fitted) {
       // At the size it has
-      addSwingDoor(fit, door, panels, glass, hardware, hardwareColor, casing, color);
+      addSwingDoor(fit, door, style, oldStyle, panels, glass, hardware, hardwareColor, casing, color);
       return fit;
     }
 
@@ -590,9 +755,21 @@ class AssistantDoorStyles {
     double wallBack = -depth / 2 + backMargin;
     double wallFront = wallBack + wallThickness;
     double wallMiddle = (wallBack + wallFront) / 2;
+    // How far its sidelights put its leaf from its middle
+    double sidelightShift = 0;
     if ("swing".equals(type)) {
       List<double []> swingLeaves = getLeaves(fit.sashes, width, depth);
-      addSwingParts(parts, width, depth, height, wallBack, wallFront, swingLeaves, panels, glass, hardware, hardwareColor, casing, color);
+      double head = addSwingParts(parts, width, depth, height, wallBack, wallFront, swingLeaves, panels, glass, hardware, hardwareColor,
+          casing, color, style);
+      double [] sidelights = getSidelightWidths(style, false);
+      if (sidelights [0] + sidelights [1] > 0) {
+        fit.sashes = addSidelights(parts, style, width, fit.sashes, sidelights, depth, height, head, swingLeaves, wallBack, wallFront,
+            casing, color);
+        sidelightShift = (sidelights [0] - sidelights [1]) / 2;
+        width += sidelights [0] + sidelights [1];
+      } else {
+        style.remove("_sidelights");
+      }
     } else if ("barn".equals(type)) {
       // Its opening is at its right half, where its leaf is when it's closed
       double openingRight = width / 2 - BARN_OVERLAP;
@@ -723,7 +900,7 @@ class AssistantDoorStyles {
     fit.wallThickness = (float)(wallThickness / depth);
     // The middle of the door in the plan: its wall part on the axis of the wall, its opening where it was
     double across = (frontMargin - backMargin) / 2;
-    double along = "barn".equals(type) ? (right ? 1 : -1) * (width / 2 - BARN_OVERLAP - openingWidth / 2) : 0;
+    double along = "barn".equals(type) ? (right ? 1 : -1) * (width / 2 - BARN_OVERLAP - openingWidth / 2) : -sidelightShift;
     fit.x = (float)(axisX + along * cos - across * sin);
     fit.y = (float)(axisY + along * sin + across * cos);
     if ("barn".equals(type)) {
@@ -731,6 +908,7 @@ class AssistantDoorStyles {
     } else {
       style.remove("_opening");
     }
+    fit.fitted = true;
     return fit;
   }
 
@@ -744,11 +922,38 @@ class AssistantDoorStyles {
 
   /**
    * Builds the model of a door that swings at the size it has, around the leaves its sashes give.
+   * Its sidelights are added to its width, or taken from it, and its leaves stay where they are.
    */
-  private static void addSwingDoor(Fit fit, HomeDoorOrWindow door, String panels, boolean glass, String hardware, String hardwareColor,
-                                   boolean casing, String color) {
-    double width = door.getWidth();
+  private static void addSwingDoor(Fit fit, HomeDoorOrWindow door, Map<String, Object> style, Map<String, Object> oldStyle,
+                                   String panels, boolean glass, String hardware, String hardwareColor,
+                                   boolean casing, String color) throws IOException {
+    double total = door.getWidth();
     double depth = door.getDepth();
+    double height = door.getHeight();
+    boolean mirrored = door.isModelMirrored();
+    // The shares of its width that the sidelights it has take, at the left and at the right of its model
+    double oldLeft = 0;
+    double oldRight = 0;
+    if (oldStyle.get("_sidelights") instanceof List && ((List<?>)oldStyle.get("_sidelights")).size() >= 2) {
+      List<?> shares = (List<?>)oldStyle.get("_sidelights");
+      oldLeft = shares.get(0) instanceof Number ? ((Number)shares.get(0)).doubleValue() : 0;
+      oldRight = shares.get(1) instanceof Number ? ((Number)shares.get(1)).doubleValue() : 0;
+      if (!(oldLeft >= 0 && oldRight >= 0 && oldLeft + oldRight < 0.9)) {
+        oldLeft = 0;
+        oldRight = 0;
+      }
+    }
+    double width = total * (1 - oldLeft - oldRight);
+    Sash [] sashes = door.getSashes();
+    Sash [] doorSashes = sashes;
+    if (oldLeft + oldRight > 0) {
+      // Its sashes, in the door without its sidelights
+      doorSashes = new Sash [sashes.length];
+      for (int i = 0; i < sashes.length; i++) {
+        doorSashes [i] = new Sash((float)((sashes [i].getXAxis() - oldLeft) * total / width), sashes [i].getYAxis(),
+            (float)(sashes [i].getWidth() * total / width), sashes [i].getStartAngle(), sashes [i].getEndAngle());
+      }
+    }
     // The part of its depth that is in its wall
     double wallBack = -depth / 2;
     double wallFront = depth / 2;
@@ -756,14 +961,124 @@ class AssistantDoorStyles {
       wallBack = -depth / 2 + door.getWallDistance() * depth;
       wallFront = Math.min(depth / 2, wallBack + door.getWallThickness() * depth);
     }
-    addSwingParts(fit.parts, width, depth, door.getHeight(), wallBack, wallFront, getLeaves(door), panels, glass,
-        hardware, hardwareColor, casing, color);
-    addSpecks(fit.parts, width, depth, door.getHeight(), color);
+    List<double []> leaves = getLeaves(doorSashes, width, depth);
+    double head = addSwingParts(fit.parts, width, depth, height, wallBack, wallFront, leaves, panels, glass,
+        hardware, hardwareColor, casing, color, style);
+    double [] sidelights = getSidelightWidths(style, mirrored);
+    fit.sashes = doorSashes;
+    if (sidelights [0] + sidelights [1] > 0) {
+      fit.sashes = addSidelights(fit.parts, style, width, doorSashes, sidelights, depth, height, head, leaves, wallBack, wallFront,
+          casing, color);
+    } else {
+      style.remove("_sidelights");
+    }
+    fit.width = (float)(width + sidelights [0] + sidelights [1]);
+    // Its leaves stay where they are in the plan
+    double shift = (mirrored ? -1 : 1) * (total * (oldLeft - oldRight) / 2 - (sidelights [0] - sidelights [1]) / 2);
+    fit.x = (float)(door.getX() + shift * Math.cos(door.getAngle()));
+    fit.y = (float)(door.getY() + shift * Math.sin(door.getAngle()));
+    addSpecks(fit.parts, fit.width, depth, height, color);
   }
 
-  private static void addSwingParts(List<Object> parts, double width, double depth, double height, double wallBack, double wallFront,
-                                    List<double []> leaves, String panels, boolean glass, String hardware, String hardwareColor,
-                                    boolean casing, String color) {
+  /**
+   * Returns the widths in cm of the sidelights of a style at the left and at the right of the model of its door.
+   */
+  private static double [] getSidelightWidths(Map<String, Object> style, boolean mirrored) {
+    if (!(style.get("sidelights") instanceof Map)) {
+      return new double [2];
+    }
+    Map<?, ?> sidelights = (Map<?, ?>)style.get("sidelights");
+    double width = sidelights.get("width") instanceof Number ? ((Number)sidelights.get("width")).doubleValue() : 30;
+    Object side = sidelights.get("side");
+    double left = "right".equals(side) ? 0 : width;
+    double right = "left".equals(side) ? 0 : width;
+    return mirrored ? new double [] {right, left} : new double [] {left, right};
+  }
+
+  /**
+   * Adds a board of the frame of a door, across its wall, with the flat boards of its casing against the two faces of the wall.
+   */
+  private static void addFrameBoard(List<Object> parts, double x1, double x2, double z1, double z2, double depth,
+                                    double wallBack, double wallFront, boolean casing, String color) {
+    addBox(parts, x1, x2, wallBack, wallFront, z1, z2, color);
+    if (casing) {
+      addBox(parts, x1, x2, -depth / 2, wallBack, z1, z2, color);
+      addBox(parts, x1, x2, wallFront, Math.min(depth / 2, wallFront + 1.5), z1, z2, color);
+    }
+  }
+
+  /**
+   * Returns the ordinate of the front of a leaf, from the one of its sash.
+   */
+  private static double getLeafFront(double depth, double sashY) {
+    double thickness = Math.min(3.5, depth * 0.3);
+    return Math.max(-depth / 2 + thickness + 0.2, Math.min(depth / 2 - 0.2, sashY));
+  }
+
+  /**
+   * Adds fixed sidelights at the sides of the parts of a door <code>width</code> wide: the door
+   * moves aside, and each sidelight is a pane in a sash between the jamb of the door and a jamb of
+   * its own, under the same head.
+   * @return the sashes of the door in the piece with its sidelights
+   */
+  private static Sash [] addSidelights(List<Object> parts, Map<String, Object> style, double width, Sash [] sashes,
+                                       double [] sidelights, double depth, double height, double head, List<double []> leaves,
+                                       double wallBack, double wallFront, boolean casing, String color) {
+    double total = width + sidelights [0] + sidelights [1];
+    double shift = (sidelights [0] - sidelights [1]) / 2;
+    for (Object part : parts) {
+      @SuppressWarnings("unchecked")
+      Map<String, Object> moved = (Map<String, Object>)part;
+      moved.put("x", Double.valueOf(((Number)moved.get("x")).doubleValue() + shift));
+    }
+    String glass = String.valueOf(((Map<?, ?>)style.get("sidelights")).get("glass"));
+    // In the plane of the leaves, with rails at the heights of theirs
+    double thickness = Math.min(3.5, depth * 0.3);
+    double front = leaves.isEmpty() ? (wallBack + wallFront + thickness) / 2 : getLeafFront(depth, leaves.get(0) [2]);
+    double middle = front - thickness / 2;
+    double scale = leaves.isEmpty() ? 1 : Math.max(0.5, Math.min(1.3, Math.abs(leaves.get(0) [1] - leaves.get(0) [0]) / 81.5));
+    double top = height - head;
+    for (int side = 0; side < 2; side++) {
+      double sidelight = sidelights [side];
+      if (sidelight <= 0) {
+        continue;
+      }
+      double jamb = Math.min(4.5, sidelight * 0.2);
+      double x1 = side == 0 ? -total / 2 + jamb : total / 2 - sidelight;
+      double x2 = side == 0 ? -total / 2 + sidelight : total / 2 - jamb;
+      addFrameBoard(parts, side == 0 ? -total / 2 : x2, side == 0 ? x1 : total / 2, 0, height, depth, wallBack, wallFront, casing, color);
+      addFrameBoard(parts, x1, x2, top, height, depth, wallBack, wallFront, casing, color);
+      double stile = Math.min(5.5, (x2 - x1) * 0.2);
+      double bottomRail = Math.min(22 * scale, top * 0.15);
+      double topRail = Math.min(11 * scale, top * 0.08);
+      Area sash = AssistantGlazing.getRectangle(x1, 0.6, x2, top);
+      sash.subtract(AssistantGlazing.getRectangle(x1 + stile, bottomRail, x2 - stile, top - topRail));
+      AssistantGlazing.addPlate(parts, sash, middle, thickness, color, 1, null);
+      // The bead that holds its glass
+      Area bead = AssistantGlazing.getRectangle(x1 + stile - 0.1, bottomRail - 0.1, x2 - stile + 0.1, top - topRail + 0.1);
+      bead.subtract(AssistantGlazing.getRectangle(x1 + stile + 1.2, bottomRail + 1.2, x2 - stile - 1.2, top - topRail - 1.2));
+      AssistantGlazing.addPlate(parts, bead, middle, thickness * 0.55, color, 1, null);
+      AssistantGlazing.addGlass(parts, "rect", (x1 + x2) / 2, (bottomRail + top - topRail) / 2, x2 - x1 - 2 * stile - 2.4,
+          top - topRail - bottomRail - 2.4, glass, middle, AssistantGlazing.PANE_GROUP + "_sidelight_" + (side + 1), null);
+    }
+    Sash [] movedSashes = new Sash [sashes.length];
+    for (int i = 0; i < sashes.length; i++) {
+      movedSashes [i] = new Sash((float)((sashes [i].getXAxis() * width + sidelights [0]) / total), sashes [i].getYAxis(),
+          (float)(sashes [i].getWidth() * width / total), sashes [i].getStartAngle(), sashes [i].getEndAngle());
+    }
+    style.put("_sidelights", Arrays.asList(Double.valueOf(sidelights [0] / total), Double.valueOf(sidelights [1] / total),
+        Double.valueOf(sidelights [0]), Double.valueOf(sidelights [1])));
+    return movedSashes;
+  }
+
+  /**
+   * Adds the frame and the leaves of a door that swings. Each leaf turns on its hinges with what it
+   * carries - its panels, its lite, its hardware - as the leaves of the doors of the catalog.
+   * @return the height of the head of its frame
+   */
+  private static double addSwingParts(List<Object> parts, double width, double depth, double height, double wallBack, double wallFront,
+                                      List<double []> leaves, String panels, boolean glass, String hardware, String hardwareColor,
+                                      boolean casing, String color, Map<String, Object> style) throws IOException {
     double left = width / 2;
     double right = -width / 2;
     for (double [] leaf : leaves) {
@@ -775,24 +1090,30 @@ class AssistantDoorStyles {
     double leafTop = height - head;
     double [][] frame = {{-width / 2, left, 0, height}, {right, width / 2, 0, height}, {left, right, leafTop, height}};
     for (double [] board : frame) {
-      addBox(parts, board [0], board [1], wallBack, wallFront, board [2], board [3], color);
-      if (casing) {
-        // Flat boards against both faces of the wall
-        addBox(parts, board [0], board [1], -depth / 2, wallBack, board [2], board [3], color);
-        addBox(parts, board [0], board [1], wallFront, Math.min(depth / 2, wallFront + 1.5), board [2], board [3], color);
-      }
+      addFrameBoard(parts, board [0], board [1], board [2], board [3], depth, wallBack, wallFront, casing, color);
     }
+    Map<?, ?> lite = style.get("lite") instanceof Map && !glass ? (Map<?, ?>)style.get("lite") : null;
+    if (lite == null) {
+      style.remove("_lite");
+    }
+    int index = 0;
     for (double [] leaf : leaves) {
+      index++;
+      int firstPart = parts.size();
       double leafWidth = Math.abs(leaf [1] - leaf [0]);
       double direction = leaf [1] > leaf [0] ? 1 : -1;
       double thickness = Math.min(3.5, depth * 0.3);
-      double front = Math.max(-depth / 2 + thickness + 0.2, Math.min(depth / 2 - 0.2, leaf [2]));
+      double front = getLeafFront(depth, leaf [2]);
       double back = front - thickness;
       double bottom = 0.6;
       double top = leafTop - 0.3;
       double scale = Math.max(0.5, Math.min(1.3, leafWidth / 81.5));
       Place place = new Place(Math.min(leaf [0], leaf [1]), 0, 0);
-      addLeaf(parts, place, leafWidth, back, front, bottom, top, panels, glass, color);
+      if (lite != null) {
+        addLeafWithLite(parts, place.x, leafWidth, back, front, bottom, top, panels, color, lite, style);
+      } else {
+        addLeaf(parts, place, leafWidth, back, front, bottom, top, panels, glass, color);
+      }
       if (!"none".equals(hardware)) {
         // On both faces, near the free edge
         double u = direction > 0 ? leafWidth - 7 * scale : 7 * scale;
@@ -803,7 +1124,168 @@ class AssistantDoorStyles {
           addLatch(parts, place, hardware, u, -direction, back, front, back + depth / 2, depth / 2 - front, z, scale, hardwareColor);
         }
       }
+      // What turns with the leaf, its glass apart
+      for (int i = firstPart; i < parts.size(); i++) {
+        @SuppressWarnings("unchecked")
+        Map<String, Object> part = (Map<String, Object>)parts.get(i);
+        part.put(AssistantFurnitureBuilder.GROUP_KEY, (part.get("opacity") != null
+            ? AssistantGlazing.LEAF_PANE_GROUP : AssistantGlazing.LEAF_GROUP) + index);
+      }
+      // The knuckles of its hinges, at the edge of its back: the leaf turns around them toward the back of
+      // the door, as the leaves of the doors of the catalog that open_door and the key of the visit turn
+      double [] knuckles = top - bottom > 120 ? new double [] {bottom + 20, (bottom + top) / 2, top - 20}
+          : new double [] {bottom + (top - bottom) * 0.2, top - (top - bottom) * 0.2};
+      for (double z : knuckles) {
+        Map<String, Object> knuckle = new LinkedHashMap<String, Object>();
+        knuckle.put("shape", "cylinder");
+        knuckle.put("x", Double.valueOf(leaf [0]));
+        knuckle.put("y", Double.valueOf(back));
+        knuckle.put("z", Double.valueOf(z - 5));
+        knuckle.put("diameter", Double.valueOf(1.4));
+        knuckle.put("height", Double.valueOf(10));
+        knuckle.put("color", "none".equals(hardware) ? "#B0B0B0" : hardwareColor);
+        knuckle.put(AssistantFurnitureBuilder.GROUP_KEY, AssistantGlazing.HINGE_GROUP + index);
+        parts.add(knuckle);
+      }
     }
+    return head;
+  }
+
+  /**
+   * Adds a leaf with a lite cut through it, from <code>x</code> to <code>x + leafWidth</code>: its
+   * stiles, its rails and the panels that the lite leaves under it, a molding around the lite on
+   * both faces, and the glass.
+   * @throws IOException if the lite doesn't fit in the leaf
+   */
+  private static void addLeafWithLite(List<Object> parts, double x, double leafWidth, double back, double front,
+                                      double bottom, double top, String panels, String color, Map<?, ?> lite,
+                                      Map<String, Object> style) throws IOException {
+    String shape = String.valueOf(lite.get("shape"));
+    double leafHeight = top - bottom;
+    // Its size: the one given, or one that suits its leaf
+    double liteWidth = lite.get("width") instanceof Number ? ((Number)lite.get("width")).doubleValue()
+        : "half_round".equals(shape) ? Math.min(leafWidth - 2 * LITE_MARGIN - 8, leafWidth * 0.68) : leafWidth * 0.5;
+    double liteHeight = "half_round".equals(shape) ? liteWidth / 2
+        : lite.get("height") instanceof Number ? ((Number)lite.get("height")).doubleValue()
+        : "oval".equals(shape) ? Math.min(liteWidth * 2.1, leafHeight * 0.43) : Math.max(liteWidth * 0.75, leafHeight * 0.4);
+    if ("arch".equals(shape) && liteHeight < liteWidth / 2 + 5) {
+      throw new IOException("a lite with an arch " + format(liteWidth) + " cm wide is more than " + format(liteWidth / 2 + 5)
+          + " cm high: half its width for its round top, and its straight sides (\"shape\":\"half_round\" is the top alone)");
+    }
+    double center = lite.get("center_height") instanceof Number ? ((Number)lite.get("center_height")).doubleValue()
+        : top - 15 * Math.max(0.5, Math.min(1.3, leafWidth / 81.5)) - liteHeight / 2;
+    double cx = x + leafWidth / 2;
+    if (liteWidth > leafWidth - 2 * LITE_MARGIN || center - liteHeight / 2 < bottom + LITE_MARGIN
+        || center + liteHeight / 2 > top - LITE_MARGIN) {
+      throw new IOException("a lite " + format(liteWidth) + " cm wide and " + format(liteHeight) + " cm high centered "
+          + format(center) + " cm above the bottom of the door doesn't fit in its leaf of " + format(leafWidth) + " x "
+          + format(leafHeight) + " cm: it leaves " + format(LITE_MARGIN) + " cm of the leaf around it");
+    }
+    Area hole = AssistantGlazing.getShape(shape, cx, center, liteWidth, liteHeight, 0);
+    Area leaf = AssistantGlazing.getRectangle(x, bottom, x + leafWidth, top);
+    double thickness = front - back;
+    double middle = (back + front) / 2;
+    // Its rails and its rows of panels, as the ones of a leaf without lite
+    double scale = Math.max(0.5, Math.min(1.3, leafWidth / 81.5));
+    double stile = 11 * scale;
+    double [] rails;
+    double [] rows;
+    int columns;
+    if ("six".equals(panels)) {
+      rails = new double [] {11, 10, 13, 22};
+      rows = new double [] {0.19, 0.47, 0.34};
+      columns = 2;
+    } else if ("four".equals(panels) || "two".equals(panels)) {
+      rails = new double [] {11, 13, 22};
+      rows = new double [] {0.6, 0.4};
+      columns = "four".equals(panels) ? 2 : 1;
+    } else if ("shaker".equals(panels)) {
+      rails = new double [] {11, 16};
+      rows = new double [] {1};
+      columns = 1;
+    } else {
+      rails = new double [0];
+      rows = new double [0];
+      columns = 0;
+    }
+    if (columns == 2 && leafWidth < 50) {
+      columns = 1;
+    }
+    double railsHeight = 0;
+    for (double rail : rails) {
+      railsHeight += rail * scale;
+    }
+    double mullion = 10 * scale;
+    if (columns == 0 || leafHeight - railsHeight < 40 || leafWidth - stile * 2 - mullion * (columns - 1) < 9 * columns) {
+      // A flush leaf
+      leaf.subtract(hole);
+      AssistantGlazing.addPlate(parts, leaf, middle, thickness, color, 1, null);
+    } else {
+      double recess = Math.min(0.5, thickness * 0.15);
+      double panelWidth = (leafWidth - stile * 2 - (columns - 1) * mullion) / columns;
+      Area raised = AssistantGlazing.getRectangle(x, bottom, x + stile, top);
+      raised.add(AssistantGlazing.getRectangle(x + leafWidth - stile, bottom, x + leafWidth, top));
+      Area fields = new Area();
+      double free = leafHeight - railsHeight;
+      double z = top;
+      // The lite and its molding take the place of the rows of panels they reach
+      double liteBottom = center - liteHeight / 2 - LITE_MARGIN;
+      double liteTop = center + liteHeight / 2 + LITE_MARGIN;
+      for (int i = 0; i < rails.length; i++) {
+        raised.add(AssistantGlazing.getRectangle(x + stile, z - rails [i] * scale, x + leafWidth - stile, z));
+        z -= rails [i] * scale;
+        if (i < rows.length) {
+          double rowHeight = free * rows [i];
+          if (z - rowHeight < liteTop && z > liteBottom) {
+            raised.add(AssistantGlazing.getRectangle(x + stile, z - rowHeight, x + leafWidth - stile, z));
+          } else {
+            if (columns == 2) {
+              raised.add(AssistantGlazing.getRectangle(x + stile + panelWidth, z - rowHeight, x + stile + panelWidth + mullion, z));
+            }
+            if (!"shaker".equals(panels) && rowHeight > 9 && panelWidth > 9) {
+              // The raised field of each panel
+              for (int column = 0; column < columns; column++) {
+                double from = x + stile + column * (panelWidth + mullion) + 2.2;
+                fields.add(AssistantGlazing.getRectangle(from, z - rowHeight + 2.2, from + panelWidth - 4.4, z - 2.2));
+              }
+            }
+          }
+          z -= rowHeight;
+        }
+      }
+      raised.subtract(hole);
+      // The groove around each panel, a shade darker: it shows the panels in a light without shadows
+      leaf.subtract(hole);
+      leaf.subtract(raised);
+      AssistantGlazing.addPlate(parts, leaf, middle, thickness - 2 * recess, getShade(color), 1, null);
+      AssistantGlazing.addPlate(parts, raised, middle, thickness, color, 1, null);
+      AssistantGlazing.addPlate(parts, fields, middle, thickness - 2 * recess * 0.3, color, 1, null);
+    }
+    // The molding that holds the glass, in two steps on both faces
+    Area molding = AssistantGlazing.getShape(shape, cx, center, liteWidth, liteHeight, 3.4);
+    Area step = AssistantGlazing.getShape(shape, cx, center, liteWidth, liteHeight, 1.5);
+    molding.subtract(step);
+    step.subtract(hole);
+    AssistantGlazing.addPlate(parts, molding, middle, thickness + 1.4, color, 1, null);
+    AssistantGlazing.addPlate(parts, step, middle, thickness + 0.5, color, 1, null);
+    AssistantGlazing.addGlass(parts, shape, cx, center, liteWidth, liteHeight, String.valueOf(lite.get("glass")), middle, null, null);
+    style.put("_lite", Arrays.asList(Double.valueOf(liteWidth), Double.valueOf(liteHeight), Double.valueOf(center)));
+  }
+
+  /**
+   * Returns a color a little darker than an other one.
+   */
+  private static String getShade(String color) {
+    Integer rgb = AssistantCommandExecutor.parseColor(color);
+    if (rgb == null) {
+      return color;
+    }
+    return String.format("#%02X%02X%02X", Math.round(((rgb >> 16) & 0xFF) * 0.9f), Math.round(((rgb >> 8) & 0xFF) * 0.9f),
+        Math.round((rgb & 0xFF) * 0.9f));
+  }
+
+  private static String format(double value) {
+    return AssistantStructureCommands.format((float)value);
   }
 
   /**
@@ -828,6 +1310,25 @@ class AssistantDoorStyles {
         + (style.get("hardware_color") != null ? style.get("hardware_color") : "barn".equals(type) ? "#2B2B2B" : DEFAULT_HARDWARE_COLOR);
     if (!"barn".equals(type)) {
       text += Boolean.FALSE.equals(style.get("casing")) ? ", without casing" : " and its casing";
+    }
+    if (style.get("lite") instanceof Map && style.get("_lite") instanceof List && ((List<?>)style.get("_lite")).size() >= 3) {
+      Map<?, ?> lite = (Map<?, ?>)style.get("lite");
+      List<?> size = (List<?>)style.get("_lite");
+      String shape = String.valueOf(lite.get("shape"));
+      text += ", " + ("oval".equals(shape) ? "an oval" : "arch".equals(shape) ? "an arched" : "rect".equals(shape) ? "a rectangular"
+              : "a half round") + " lite of " + lite.get("glass") + " glass cut through its leaf, " + format(((Number)size.get(0)).doubleValue())
+          + " x " + format(((Number)size.get(1)).doubleValue()) + " cm, centered " + format(((Number)size.get(2)).doubleValue())
+          + " cm above its bottom, which turns with the leaf";
+    }
+    if (style.get("sidelights") instanceof Map && style.get("_sidelights") instanceof List
+        && ((List<?>)style.get("_sidelights")).size() >= 4) {
+      Map<?, ?> sidelights = (Map<?, ?>)style.get("sidelights");
+      List<?> widths = (List<?>)style.get("_sidelights");
+      double left = ((Number)widths.get(2)).doubleValue();
+      double right = ((Number)widths.get(3)).doubleValue();
+      text += ", " + (left > 0 && right > 0 ? "two fixed sidelights" : "a fixed sidelight") + " of " + sidelights.get("glass")
+          + " glass " + format(Math.max(left, right)) + " cm wide " + (left > 0 && right > 0 ? "at its two sides"
+              : "at its " + sidelights.get("side")) + " in the same frame";
     }
     return text;
   }

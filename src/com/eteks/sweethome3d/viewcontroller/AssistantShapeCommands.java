@@ -225,11 +225,44 @@ class AssistantShapeCommands {
    */
   String setDoorStyle(HomePieceOfFurniture piece, Map<String, Object> style) throws IOException {
     final com.eteks.sweethome3d.model.HomeDoorOrWindow door = (com.eteks.sweethome3d.model.HomeDoorOrWindow)piece;
-    List<String> buildNotes = new ArrayList<String>();
     AssistantDoorStyles.Fit fit = AssistantDoorStyles.getFit(this.home, door, style);
+    boolean moved = applyFit(door, fit, AssistantDoorStyles.STYLE_PROPERTY, AssistantWindowStyles.STYLE_PROPERTY, style);
+    return "is " + AssistantDoorStyles.describe(style) + (moved && fit.fitted
+        ? ", " + format(fit.width) + " x " + format(fit.depth) + " x " + format(fit.height) + " cm, fitted to the wall it stands in"
+            + (fit.wallPart [1] < 1 ? ": its opening is " + format(fit.width * fit.wallPart [1]) + " cm wide and "
+                + format(fit.height * fit.wallPart [3]) + " cm high, the rest is its leaf beside the opening and its rail" : "")
+        : moved
+            ? ": it is now " + format(fit.width) + " cm wide and cuts one opening of that width in its wall, its leaf at the place "
+                + "it had with its swing"
+            : ": it keeps its size, its place, its swing and the opening it cuts in its wall");
+  }
+
+  /**
+   * Gives a window the model of a style: a fixed or a double-hung window built at its size, with
+   * its top and its grille.
+   * @return a description of the window
+   */
+  String setWindowStyle(HomePieceOfFurniture piece, Map<String, Object> style) throws IOException {
+    com.eteks.sweethome3d.model.HomeDoorOrWindow window = (com.eteks.sweethome3d.model.HomeDoorOrWindow)piece;
+    AssistantDoorStyles.Fit fit = AssistantWindowStyles.getFit(this.home, window, style);
+    applyFit(window, fit, AssistantWindowStyles.STYLE_PROPERTY, AssistantDoorStyles.STYLE_PROPERTY, style);
+    return "is " + AssistantWindowStyles.describe(style, fit);
+  }
+
+  /**
+   * Gives a door or a window the model, the size, the place and the opening of a style, in an undoable way.
+   * @return <code>true</code> if its size changed
+   */
+  private boolean applyFit(final com.eteks.sweethome3d.model.HomeDoorOrWindow door, AssistantDoorStyles.Fit fit,
+                           String styleProperty, String otherStyleProperty, Map<String, Object> style) throws IOException {
+    HomePieceOfFurniture piece = door;
+    List<String> buildNotes = new ArrayList<String>();
     AssistantGeneratedModel model = AssistantFurnitureBuilder.build(fit.parts, buildNotes);
     Map<String, String> properties = new LinkedHashMap<String, String>();
-    properties.put(AssistantDoorStyles.STYLE_PROPERTY, toJson(style));
+    properties.put(styleProperty, toJson(style));
+    if (piece.getProperty(otherStyleProperty) != null) {
+      properties.put(otherStyleProperty, null);
+    }
     // The colors of the style replace the ones the piece had
     piece.setColor(null);
     piece.setTexture(null);
@@ -246,9 +279,10 @@ class AssistantShapeCommands {
     door.setWallWidth(fit.wallPart [1]);
     door.setWallTop(fit.wallPart [2]);
     door.setWallHeight(fit.wallPart [3]);
-    door.setCutOutShape("M" + fit.wallPart [0] + "," + fit.wallPart [2] + " v" + fit.wallPart [3] + " h" + fit.wallPart [1]
-        + " v-" + fit.wallPart [3] + " z");
-    if (moved && piece.isModelMirrored()) {
+    door.setCutOutShape(fit.cutOutShape != null ? fit.cutOutShape
+        : "M" + fit.wallPart [0] + "," + fit.wallPart [2] + " v" + fit.wallPart [3] + " h" + fit.wallPart [1]
+            + " v-" + fit.wallPart [3] + " z");
+    if (moved && fit.fitted && piece.isModelMirrored()) {
       // The side it slides or folds to is the one of its style
       piece.setModelMirrored(false);
     }
@@ -272,11 +306,7 @@ class AssistantShapeCommands {
           return "AI assistant edit";
         }
       });
-    return "is " + AssistantDoorStyles.describe(style) + (moved
-        ? ", " + format(fit.width) + " x " + format(fit.depth) + " x " + format(fit.height) + " cm, fitted to the wall it stands in"
-            + (fit.wallPart [1] < 1 ? ": its opening is " + format(fit.width * fit.wallPart [1]) + " cm wide and "
-                + format(fit.height * fit.wallPart [3]) + " cm high, the rest is its leaf beside the opening and its rail" : "")
-        : ": it keeps its size, its place, its swing and the opening it cuts in its wall");
+    return moved;
   }
 
   private static Object [] getDoorState(com.eteks.sweethome3d.model.HomeDoorOrWindow door) {
