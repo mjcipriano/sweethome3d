@@ -1366,6 +1366,20 @@ public class AssistantCommandExecutor {
     }
   }
 
+  /**
+   * Names the changes of a command that ends with an item added or deleted by the controllers of the home:
+   * the step of Undo takes the name of its last edit, which would be "Add" or no name at all.
+   */
+  void postEditName() {
+    beginTurnUpdate();
+    this.homeController.getUndoableEditSupport().postEdit(new javax.swing.undo.AbstractUndoableEdit() {
+        @Override
+        public String getPresentationName() {
+          return "AI assistant edit";
+        }
+      });
+  }
+
   void applyCommand(AssistantCommand command, int [] tally, List<String> notFound,
                             List<String> notes) {
     String action = command.getAction();

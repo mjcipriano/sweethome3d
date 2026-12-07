@@ -64,10 +64,18 @@ final class HomeRoofs {
    * Returns the visible roofs of <code>home</code> whose description can be read.
    */
   static List<Roof> get(Home home) {
+    return get(home, false);
+  }
+
+  /**
+   * Returns the roofs of <code>home</code> whose description can be read.
+   * @param hidden <code>true</code> to get the roofs that are hidden too, as they still cover what is under them
+   */
+  static List<Roof> get(Home home, boolean hidden) {
     List<Roof> roofs = new ArrayList<Roof>();
     for (HomePieceOfFurniture piece : home.getFurniture()) {
       String spec = piece.getProperty(AssistantShapeCommands.ROOF_SPEC_PROPERTY);
-      if (spec != null && piece.isVisible()) {
+      if (spec != null && (hidden || piece.isVisible())) {
         try {
           Object parsed = JSONParser.parse(spec);
           if (parsed instanceof Map) {
@@ -225,9 +233,17 @@ final class HomeRoofs {
    * they are full under it down to their base.
    */
   static List<Roof> getAutoRoofs(Home home) {
+    return getAutoRoofs(home, false);
+  }
+
+  /**
+   * Returns the roofs of <code>home</code> built by <code>auto_roof</code>, measured by their top.
+   * @param hidden <code>true</code> to get the roofs that are hidden too
+   */
+  static List<Roof> getAutoRoofs(Home home, boolean hidden) {
     List<Roof> roofs = new ArrayList<Roof>();
     for (HomePieceOfFurniture piece : home.getFurniture()) {
-      if (piece.isVisible() && isAutoRoof(piece)) {
+      if ((hidden || piece.isVisible()) && isAutoRoof(piece)) {
         try {
           Map<String, Object> spec = getAutoRoofSpec(piece, 1);
           if (spec != null) {

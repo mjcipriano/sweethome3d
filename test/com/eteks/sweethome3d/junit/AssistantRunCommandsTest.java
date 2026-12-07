@@ -561,6 +561,175 @@ public class AssistantRunCommandsTest {
     assertTrue(answer, answer.contains("still end"));
   }
 
+  /**
+   * Adds a data outlet and a media panel to the office with the cable that goes from one to the other,
+   * and returns the outlet.
+   */
+  private HomePieceOfFurniture addJackWithCable() {
+    addRoom();
+    List<Object> walls = new ArrayList<Object>(this.home.getWalls());
+    run("{\"action\":\"add_device\",\"type\":\"data\",\"wall\":\"" + id(walls.get(0)) + "\",\"offset\":350,\"side\":\"right\"},"
+        + "{\"action\":\"add_device\",\"type\":\"media_panel\",\"wall\":\"" + id(walls.get(2)) + "\",\"offset\":100,\"side\":\"right\"}");
+    HomePieceOfFurniture jack = this.home.getFurniture().get(this.home.getFurniture().size() - 2);
+    run("{\"action\":\"add_run\",\"from\":\"" + id(jack) + "\"}");
+    assertEquals(1, getRuns().size());
+    return jack;
+  }
+
+  private static String points(HomeSystems.Run run) {
+    return java.util.Arrays.deepToString(run.points);
+  }
+
+  @Test
+  public void testRunSplitAndJoinedAgainFollowsItsDevices() {
+    HomePieceOfFurniture jack = addJackWithCable();
+    HomePieceOfFurniture piece = getRuns().get(0);
+    String runId = id(piece);
+    String before = points(getRun(piece));
+    assertTrue(getRun(piece).points.length > 3);
+    String answer = run("{\"action\":\"describe_item\",\"id\":\"" + runId + "\"}");
+    assertTrue(answer, answer.contains(", routed again when its device moves"));
+
+    // At one of its points
+    answer = run("{\"action\":\"split_run\",\"id\":\"" + runId + "\",\"point\":3}");
+    assertTrue(answer, answer.contains("stay where they are when a device moves"));
+    assertEquals(2, getRuns().size());
+    assertTrue(getRun(piece).fixed);
+    HomePieceOfFurniture second = last();
+    answer = run("{\"action\":\"join_runs\",\"ids\":[\"" + runId + "\",\"" + id(second) + "\"]}");
+    assertTrue(answer, answer.contains("it is routed again when one of its devices moves"));
+    assertFalse(answer, answer.contains("keep_route"));
+    assertEquals(1, getRuns().size());
+    assertEquals(before, points(getRun(piece)));
+    assertFalse(getRun(piece).fixed);
+    assertSame(jack, getRun(piece).from);
+    assertNotNull(getRun(piece).to);
+    answer = run("{\"action\":\"describe_item\",\"id\":\"" + runId + "\"}");
+    assertTrue(answer, answer.contains(", routed again when its device moves"));
+    assertFalse("Nothing of the split is left in the run", piece.getProperty("systemsRun").contains("split"));
+
+    // Along one of its segments: the point of the cut isn't kept
+    answer = run("{\"action\":\"split_run\",\"id\":\"" + runId + "\",\"at\":100}");
+    assertTrue(answer, answer.contains("Split the run"));
+    second = last();
+    // In the other order the second part keeps its id
+    answer = run("{\"action\":\"join_runs\",\"ids\":[\"" + id(second) + "\",\"" + runId + "\"]}");
+    assertTrue(answer, answer.contains("it is routed again when one of its devices moves"));
+    assertEquals(1, getRuns().size());
+    piece = getRuns().get(0);
+    assertEquals(before, points(getRun(piece)));
+    assertFalse(getRun(piece).fixed);
+
+    // And it does follow its outlet
+    answer = run("{\"action\":\"modify_device\",\"id\":\"" + id(jack) + "\",\"offset\":150}");
+    assertTrue(answer, answer.contains("were routed again"));
+    assertEquals(1, getRuns().size());
+    assertEquals(jack.getX(), getRun(getRuns().get(0)).points [0][0], 1);
+  }
+
+  @Test
+  public void testJoinedRunThatIsNotTheSplitOneStaysAndTellsIt() {
+    HomePieceOfFurniture jack = addJackWithCable();
+    HomePieceOfFurniture piece = getRuns().get(0);
+    String runId = id(piece);
+    run("{\"action\":\"split_run\",\"id\":\"" + runId + "\",\"point\":3}");
+    HomePieceOfFurniture second = last();
+    // A point of a part is edited by hand
+    run("{\"action\":\"modify_run\",\"id\":\"" + id(second) + "\",\"insert_point\":{\"after\":1,\"x\":200,\"y\":200},\"status\":\"assumed\"}");
+    String answer = run("{\"action\":\"join_runs\",\"ids\":[\"" + runId + "\",\"" + id(second) + "\"]}");
+    assertTrue(answer, answer.contains("It stays where it is when a device moves; \"keep_route\":false on modify_run lets it follow them"));
+    assertTrue(getRun(piece).fixed);
+    answer = run("{\"action\":\"describe_item\",\"id\":\"" + runId + "\"}");
+    assertTrue(answer, answer.contains(", not routed again when a device moves"));
+    double startX = getRun(piece).points [0][0];
+    run("{\"action\":\"modify_device\",\"id\":\"" + id(jack) + "\",\"offset\":150}");
+    assertEquals(startX, getRun(piece).points [0][0], 0.01);
+
+    // Two runs drawn by hand
+    run("{\"action\":\"add_run\",\"system\":\"lowvoltage.data\",\"points\":[[0,405,30],[0,405,260],[100,405,260]]},"
+        + "{\"action\":\"add_run\",\"system\":\"lowvoltage.data\",\"points\":[[100,405,260],[300,405,260]]}");
+    List<HomePieceOfFurniture> runs = getRuns();
+    answer = run("{\"action\":\"join_runs\",\"ids\":[\"" + id(runs.get(runs.size() - 2)) + "\",\"" + id(runs.get(runs.size() - 1)) + "\"]}");
+    assertTrue(answer, answer.contains("It stays where it is when a device moves; \"keep_route\":false on modify_run lets it follow them"));
+  }
+
+  @Test
+  public void testRunSplitTwiceFollowsItsDevicesOnceWhole() {
+    addJackWithCable();
+    HomePieceOfFurniture piece = getRuns().get(0);
+    String runId = id(piece);
+    String before = points(getRun(piece));
+    assertTrue(before, getRun(piece).points.length > 4);
+    run("{\"action\":\"split_run\",\"id\":\"" + runId + "\",\"point\":3}");
+    HomePieceOfFurniture second = last();
+    run("{\"action\":\"split_run\",\"id\":\"" + runId + "\",\"point\":2}");
+    HomePieceOfFurniture third = last();
+    assertEquals(3, getRuns().size());
+    String answer = run("{\"action\":\"join_runs\",\"ids\":[\"" + runId + "\",\"" + id(third) + "\"]}");
+    assertTrue(answer, answer.contains("It stays where it is when a device moves"));
+    assertTrue(getRun(piece).fixed);
+    answer = run("{\"action\":\"join_runs\",\"ids\":[\"" + runId + "\",\"" + id(second) + "\"]}");
+    assertTrue(answer, answer.contains("it is routed again when one of its devices moves"));
+    assertEquals(before, points(getRun(piece)));
+    assertFalse(getRun(piece).fixed);
+  }
+
+  @Test
+  public void testUndoNamesOfRunAndStudCommands() {
+    HomePieceOfFurniture jack = addJackWithCable();
+    HomePieceOfFurniture piece = getRuns().get(0);
+    String runId = id(piece);
+    String wallId = id(new ArrayList<Object>(this.home.getWalls()).get(0));
+    com.eteks.sweethome3d.viewcontroller.HomeMCPHandler handler = new com.eteks.sweethome3d.viewcontroller.HomeMCPHandler(
+        this.home, this.preferences, this.homeController, "test");
+    String [] commands = {
+        "{\"action\":\"split_run\",\"id\":\"" + runId + "\",\"point\":3}",
+        null,
+        "{\"action\":\"modify_run\",\"id\":\"" + runId + "\",\"size\":\"Cat6A\"}",
+        "{\"action\":\"set_wall_studs\",\"ids\":[\"" + wallId + "\"],\"spacing\":40.64}",
+        "{\"action\":\"modify_device\",\"id\":\"" + id(jack) + "\",\"offset\":150}",
+        "reroute"};
+    int steps = 0;
+    for (String command : commands) {
+      if (command == null) {
+        command = "{\"action\":\"join_runs\",\"ids\":[\"" + runId + "\",\"" + id(last()) + "\"]}";
+      } else if (command.equals("reroute")) {
+        // The run routed again when its outlet moved is a new one
+        command = "{\"action\":\"reroute\",\"id\":\"" + id(getRuns().get(0)) + "\"}";
+      }
+      int count = this.homeController.getUndoHistory(50).size();
+      String answer = text(handler, "apply_commands", "{\"commands\":[" + command + "]}");
+      assertTrue(command + " " + answer, this.homeController.getUndoHistory(50).size() > count);
+      steps++;
+      assertEquals(command + " " + answer, "AI assistant edit", this.homeController.getUndoHistory(1).get(0));
+    }
+    assertEquals(1, getRuns().size());
+    String history = text(handler, "get_history", "{}");
+    assertTrue(history, history.contains("AI assistant edit"));
+    String undone = text(handler, "undo", "{\"steps\":" + steps + "}");
+    StringBuilder expected = new StringBuilder("Undid " + steps + " changes:");
+    for (int i = 0; i < steps; i++) {
+      expected.append("\n- AI assistant edit");
+    }
+    assertEquals(expected.toString(), undone.trim());
+    assertEquals(1, getRuns().size());
+    assertFalse(getRun(getRuns().get(0)).fixed);
+    assertEquals("Cat6", getRun(getRuns().get(0)).size);
+  }
+
+  @SuppressWarnings("unchecked")
+  private static String text(com.eteks.sweethome3d.viewcontroller.HomeMCPHandler handler, String name, String arguments) {
+    java.util.Map<String, Object> response = (java.util.Map<String, Object>)com.eteks.sweethome3d.viewcontroller.JSONParser.parse(handler.handle(
+        "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"" + name + "\",\"arguments\":" + arguments + "}}"));
+    StringBuilder text = new StringBuilder();
+    for (Object content : (List<Object>)((java.util.Map<String, Object>)response.get("result")).get("content")) {
+      if ("text".equals(((java.util.Map<String, Object>)content).get("type"))) {
+        text.append(((java.util.Map<String, Object>)content).get("text")).append('\n');
+      }
+    }
+    return text.toString();
+  }
+
   @Test
   public void testChecksOfLowVoltage() {
     addRoom();

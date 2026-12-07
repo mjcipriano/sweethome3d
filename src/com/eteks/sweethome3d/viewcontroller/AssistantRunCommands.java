@@ -49,6 +49,11 @@ import com.eteks.sweethome3d.model.Wall;
 final class AssistantRunCommands {
   /** Set in the description of a run whose points were given or edited: it isn't routed again. */
   static final String FIXED_KEY = "fixed";
+  /**
+   * Kept in the description of the two parts of an assumed run that followed its devices when it was split: its
+   * points, its ends and what it was routed with, so that the parts joined again as they were follow them again.
+   */
+  static final String SPLIT_KEY = "split";
 
   private static final List<String> MODIFY_RUN_KEYS = Arrays.asList("action", "id", "ids", "size", "system", "status", "circuit",
       "temperature", "temp", "from", "to", "points", "move_point", "insert_point", "remove_point", "height", "keep_route");
@@ -91,14 +96,16 @@ final class AssistantRunCommands {
         + "points were edited becomes as_built unless \"status\" tells otherwise, and isn't routed again when a device moves: "
         + "\"keep_route\":false lets it follow its devices again (with \"status\":\"assumed\"), \"keep_route\":true keeps "
         + "any run where it is, and reroute routes it again at once. The answer tells a part that goes back over the one "
-        + "before it (run_doubles_back) and, for a drain, a part that rises toward its outlet (drain_uphill). "
+        + "before it (run_doubles_back), a part that comes out of a roof (run_through_roof) and, for a drain, a part that "
+        + "rises toward its outlet (drain_uphill). "
         + "Its model, its length, its name and its tags follow, and it keeps its id)\n"
         + "  {\"action\":\"split_run\",\"id\":\"F60\",\"at\":250}  (cuts a run in two at \"at\" cm from its start along its way, or "
         + "at its point \"point\":3: the first part keeps the id and the start, the second one is a new run with the end; both "
-        + "keep the system, the size, the circuit and the status)\n"
+        + "keep the system, the size, the circuit and the status, and stay where they are when a device moves)\n"
         + "  {\"action\":\"join_runs\",\"ids\":[\"F60\",\"F61\"]}  (makes one run of two runs of the same system and size whose "
         + "ends meet within \"tolerance\" cm, 5 by default: the first one keeps its id and gets the points of both, the second "
-        + "one is removed)\n"
+        + "one is removed. The two parts of a split run that followed its devices, joined again with the points they had, "
+        + "follow them again; any other joined run stays where it is when a device moves, and the answer tells it)\n"
         + "  {\"action\":\"list_runs\",\"system\":\"lowvoltage\",\"circuit\":\"B-12\",\"status\":\"assumed\",\"where\":\"R10\"}  (the "
         + "runs with their id, system, size, length, ends, status and count of points; every filter is optional: \"system\" is a "
         + "trade or one of its systems, \"where\" a room the run goes through or a level. describe_item on a run lists its "
@@ -316,6 +323,44 @@ final class AssistantRunCommands {
   }
 
   /**
+   * Sets or removes the record of the run a part was split from.
+   */
+  private static void setSplitRecord(HomePieceOfFurniture piece, Object record) {
+    Map<String, Object> run = copy(AssistantDeviceCommands.getRun(piece));
+    if (record != null) {
+      run.put(SPLIT_KEY, record);
+    } else {
+      run.remove(SPLIT_KEY);
+    }
+    piece.setProperty(AssistantDeviceCommands.RUN_PROPERTY, AssistantShapeCommands.toJson(run));
+  }
+
+  /**
+   * Returns the points of the run of a record if <code>points</code> are the same ones, in the same
+   * order, with or without the points where it was cut along a segment, or <code>null</code>.
+   */
+  private static List<double []> getSplitPoints(Map<?, ?> record, List<double []> points) {
+    List<double []> original = AssistantDeviceCommands.getRunPoints(record);
+    if (original.size() < 2) {
+      return null;
+    }
+    int next = 0;
+    for (double [] point : points) {
+      if (next < original.size() && getDistance(point, original.get(next)) <= 0.1) {
+        next++;
+      } else if (next == 0 || next == original.size() || !isOnSegment(point, original.get(next - 1), original.get(next))) {
+        return null;
+      }
+    }
+    return next == original.size() ? original : null;
+  }
+
+  private static boolean isOnSegment(double [] point, double [] start, double [] end) {
+    double length = getDistance(start, end);
+    return length > 0 && Math.abs(getDistance(start, point) + getDistance(point, end) - length) <= 0.05;
+  }
+
+  /**
    * Builds the piece of a run from its description, without adding it to the home.
    */
   private HomePieceOfFurniture build(Level level, Map<String, Object> run, List<double []> points, boolean fixed) throws IOException {
@@ -447,7 +492,7 @@ final class AssistantRunCommands {
       // What its new path gets from check_systems, told at once
       List<String> checks = new ArrayList<String>();
       for (String problem : getDeviceCommands().getRunCheck(piece)) {
-        if (problem.startsWith("[drain_uphill]") || problem.startsWith("[run_doubles_back]")) {
+        if (problem.startsWith("[drain_uphill]") || problem.startsWith("[run_doubles_back]") || problem.startsWith("[run_through_roof]")) {
           checks.add(problem);
         }
       }
@@ -770,6 +815,23 @@ final class AssistantRunCommands {
     secondRun.remove("command");
     HomePieceOfFurniture firstPiece = build(piece.getLevel(), firstRun, first, true);
     HomePieceOfFurniture secondPiece = build(piece.getLevel(), secondRun, second, true);
+    // What lets the two parts follow the devices again once joined as they were
+    Object record = run.get(SPLIT_KEY);
+    boolean followed = !Boolean.TRUE.equals(run.get(FIXED_KEY)) && "assumed".equals(run.get("status"));
+    if (followed) {
+      Map<String, Object> split = new LinkedHashMap<String, Object>();
+      split.put("points", run.get("points"));
+      for (String key : new String [] {"from", "to", "command"}) {
+        if (run.get(key) != null) {
+          split.put(key, run.get(key));
+        }
+      }
+      record = split;
+    }
+    if (record instanceof Map) {
+      setSplitRecord(firstPiece, record);
+      setSplitRecord(secondPiece, record);
+    }
     // The tags its user gave it go to both
     List<String> tags = HomeItemTags.getTags(secondPiece);
     for (String tag : HomeItemTags.getTags(piece)) {
@@ -781,12 +843,15 @@ final class AssistantRunCommands {
     secondPiece.setVisible(piece.isVisible());
     replace(piece, firstPiece);
     this.executor.getShapeCommands().add(secondPiece);
+    this.executor.postEditName();
     tally [4]++;
     tally [0]++;
     notes.add("Split the run " + describe(piece) + " " + where + ": it keeps its start and is " + format(AssistantDeviceCommands.getRunLength(piece) / 100)
         + " m long, and the new run " + describe(secondPiece) + " keeps its end and is "
         + format(AssistantDeviceCommands.getRunLength(secondPiece) / 100) + " m long. Both are " + run.get("system") + ", "
-        + run.get("size") + ", " + run.get("status") + ", and stay where they are when a device moves");
+        + run.get("size") + ", " + run.get("status") + ", and stay where they are when a device moves"
+        + (followed
+            ? ": join_runs on the two, with the points they have now, gives back the run that follows its devices" : ""));
   }
 
   private void joinRuns(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
@@ -875,17 +940,44 @@ final class AssistantRunCommands {
     if (run.get("circuit") == null && runB.get("circuit") != null) {
       run.put("circuit", runB.get("circuit"));
     }
-    HomePieceOfFurniture built = build(a.getLevel(), run, points, true);
+    run.remove(SPLIT_KEY);
+    // The two parts of a run that followed its devices, with the points and the ends it had
+    Object record = runA.get(SPLIT_KEY) instanceof Map
+        && AssistantShapeCommands.toJson(runA.get(SPLIT_KEY)).equals(AssistantShapeCommands.toJson(runB.get(SPLIT_KEY)))
+            ? runA.get(SPLIT_KEY) : null;
+    List<double []> splitPoints = record != null ? getSplitPoints((Map<?, ?>)record, points) : null;
+    boolean restored = splitPoints != null
+        && (from == null ? ((Map<?, ?>)record).get("from") == null : from.equals(getText((Map<?, ?>)record, "from")))
+        && (to == null ? ((Map<?, ?>)record).get("to") == null : to.equals(getText((Map<?, ?>)record, "to")));
+    if (restored) {
+      points = splitPoints;
+      if (((Map<?, ?>)record).get("command") instanceof Map) {
+        run.put("command", ((Map<?, ?>)record).get("command"));
+      }
+      run.remove(FIXED_KEY);
+    }
+    HomePieceOfFurniture built = build(a.getLevel(), run, points, !restored);
+    if (!restored && record != null) {
+      // Still a part of the run that was split
+      setSplitRecord(built, record);
+    }
     String removed = describe(b);
     replace(a, built);
     this.executor.beginTurnUpdate();
     this.homeController.getPlanController().deleteItems(Collections.<Selectable>singletonList(b));
+    this.executor.postEditName();
     tally [4]++;
     tally [5]++;
     notes.add("Joined the runs: " + describe(a) + " is one run of " + points.size() + " points and "
         + format(AssistantDeviceCommands.getRunLength(a) / 100) + " m now (" + run.get("system") + ", " + run.get("size") + ", "
         + run.get("status") + "), and " + removed + " was removed"
-        + (distances [best] > 0.5 ? ". Their ends were " + format(distances [best]) + " cm apart: a segment joins them" : ""));
+        + (distances [best] > 0.5 ? ". Their ends were " + format(distances [best]) + " cm apart: a segment joins them" : "")
+        + (!restored
+            ? ". It stays where it is when a device moves; \"keep_route\":false on modify_run lets it follow them"
+            : "assumed".equals(run.get("status"))
+                ? ". It is the run that was split, with the points and the ends it had: it is routed again when one of its devices moves"
+                : ". It is the run that was split, with the points and the ends it had; it is " + run.get("status")
+                    + ", and only an assumed run follows its devices (\"status\":\"assumed\" on modify_run)"));
   }
 
   // ---- migrate_low_voltage ----

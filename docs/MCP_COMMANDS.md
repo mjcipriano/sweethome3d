@@ -3190,9 +3190,20 @@ smoke detector, a device on a circuit that isn't defined, a circuit whose
 known loads are over 80 % of its breaker, and the runs that cross a door or a
 window (`run_through_opening`), show in a room out of the walls and under the
 ceiling (`run_in_room`), follow no wall (`run_diagonal`), hang under the
-ceiling of the level below (`run_below_ceiling`), go back over the part
-before (`run_doubles_back`), or no longer end at their device because it
-moved (`run_detached`, a run edited by hand too). A drain with a part that
+ceiling of the level below (`run_below_ceiling`), come out of a roof
+(`run_through_roof`), go back over the part before (`run_doubles_back`), or
+no longer end at their device because it moved (`run_detached`, a run edited
+by hand too). `run_through_roof` is a warning that names the run, the roof,
+by how much and between which points, as `F1962 "Cable 14/2 NM" is 9 cm above
+the top of the roof F440 "Back roof" from point 2 to point 4`, or `lies
+inside the roof F440 "Back roof", up to 10 cm above its underside, from point
+2 to point 4` for a run in the upper half of the thickness of the roof: a
+cable just above the underside, between the rafters, is where it may be and
+isn't reported. A part inside a wall that rises higher than it, or under the
+floor of an upper level, isn't reported either, nor the upright part of a
+vent or of a duct that goes out through the roof. Where roofs overlap, the
+highest one counts. `reroute` with the id of the run lays it again under the
+roof; `modify_run` tells it at once when its new points come out. A drain with a part that
 rises toward its outlet is a warning (`drain_uphill`), with the numbers of
 the points and by how much, as `F2011 rises 0.2 cm from point 5 to point 6`:
 the outlet is its last point, as `add_run` lays a drain falling to its second
@@ -3334,6 +3345,21 @@ one.
   - It then follows the walls by the shortest way and turns where they turn,
     over the ceiling (`"via":"ceiling"`, electrical and HVAC by default) or
     under the floor (`"via":"floor"`, plumbing by default).
+  - Over the ceiling, it travels 10 cm above the height of the level. Where
+    every room beside its way has a ceiling of its own that is lower
+    (`ceiling_height`, a ceiling that follows the roof or has slopes), it
+    travels 5 cm above the highest of these ceilings instead: 248.8 cm over
+    rooms whose ceiling is at 243.8 cm in a level of 274.3 cm. `"height"`
+    gives the height.
+  - It stays under the roof. Where a roof built by `add_roof` or `auto_roof`
+    comes lower than its way, as near the eaves of a hip roof or over a knee
+    wall, the run follows the slope 3 cm under the underside of the roof;
+    over a room whose ceiling follows the roof, out of the walls, it lies
+    2 cm above the underside, between the rafters, where it shows neither in
+    the room nor on the roof. The answer names the roof. A roof that is
+    hidden counts too. Its two ends stay
+    where they are. `route_circuit`, `reroute` and the runs routed again when
+    a device moves do the same.
   - An end out of the walls, as a light in the middle of a ceiling, is joined
     straight from the closest wall. Two lights of a ceiling less than 5 m
     apart are joined across the ceiling, along the walls' direction.
@@ -3344,8 +3370,8 @@ one.
     It is also what a run falls back to when the walls don't join its ends;
     the answer says so.
   - The answer lists what is wrong with the way it took, if anything: the
-    same `run_through_opening`, `run_in_room` and `run_diagonal` that
-    `check_systems` reports.
+    same `run_through_opening`, `run_in_room`, `run_through_roof` and
+    `run_diagonal` that `check_systems` reports.
 - A drain falls by `slope` (0.0208 by default, 1/4 in per foot) and ends
   under its second end. `"via":"vent"` goes straight up through the roof.
 - Hot and cold. `"temp":"hot"`, `"cold"` or `"pair"` chooses the line of a
@@ -3498,18 +3524,28 @@ short name (`data`, `phone`, `coax`, `fiber`, `security`, `audio`, `control`):
   routed again when its device moves, until `"keep_route":false` or
   `reroute`.
 - The answer of `modify_run` tells at once a part that goes back over the
-  one before it (`run_doubles_back`) and, for a drain, a part that rises
+  one before it (`run_doubles_back`), a part that comes out of a roof
+  (`run_through_roof`) and, for a drain, a part that rises
   toward its outlet (`drain_uphill`), as `check_systems` does.
 - Its model, its length, its name, its description and its tags follow.
 - `split_run` cuts a run `at` cm from its start, measured along its way, or
   at one of its points with `"point":3`. The first part keeps the id and the
   start; the second one is a new run with the end. Both keep the system, the
-  size, the circuit and the status.
+  size, the circuit and the status, and stay where they are when a device
+  moves.
 - `join_runs` makes one run of two runs of the same system and size whose
   ends meet within `tolerance` cm (5 by default), whatever the end of each
   one. The first one keeps its id and gets the points of both; the second one
   is removed.
-- Each of them is undone in one step.
+  - The two parts of an assumed run that followed its devices, joined again
+    with the points and the ends they had at the split, make the run that
+    was split: it is routed again when one of its devices moves, and the
+    answer says so. This holds for a run split several times, once all its
+    parts are joined. `modify_run` on a part ends it.
+  - Any other joined run stays where it is when a device moves, and the
+    answer says so: `"keep_route":false` on `modify_run` lets it follow them.
+- Each of them is undone in one step, named "AI assistant edit" in Edit >
+  Undo and in the answers of `undo` and `get_history`, as the other commands.
 - When `modify_device` moves a device, the assumed runs that end at it are
   routed again with the options they were routed with, and the circuits of a
   panel with their `keepout`. `"reroute":false` leaves them; `check_systems`
@@ -3524,8 +3560,8 @@ short name (`data`, `phone`, `coax`, `fiber`, `security`, `audio`, `control`):
   - A circuit whose new cables would get more warnings than the ones it has
     keeps the ones it has. Every warning `check_systems` gives for a run
     counts, on the level of the run and on the one it goes up to:
-    `run_through_opening`, `run_in_room`, `run_below_ceiling` and
-    `run_detached`. They are counted by the code of `check_systems`.
+    `run_through_opening`, `run_in_room`, `run_below_ceiling`,
+    `run_through_roof` and `run_detached`. They are counted by the code of `check_systems`.
     `run_diagonal` is an information, and only settles a tie. The ends that
     the move itself took away from the device don't count against the
     cables it has. The answer names the circuit and the problem, as `the
