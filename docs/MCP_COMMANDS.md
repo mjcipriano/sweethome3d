@@ -1170,6 +1170,9 @@ opens, and the 3D view sees through it.
   of a leaded or a beveled glass is built in relief, not drawn as a tint.
 - The rows of panels that the lite reaches leave it their place: a `six`
   panel door with an oval lite in its upper half keeps its two bottom panels.
+  A row the lite reaches by a few centimeters only (it keeps at least 60 % of
+  its height) is shortened under a rail instead. The answer tells how many
+  panels gave way: "the lite takes the place of 2 of its 4 panels".
 - The lite leaves 7 cm of the leaf around it; the answer says when it doesn't
   fit, and the door keeps the model it had.
 - `"lite":true` is an oval of clear glass, `"lite":false` takes the lite

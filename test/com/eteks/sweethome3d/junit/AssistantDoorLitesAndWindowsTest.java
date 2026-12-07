@@ -296,6 +296,38 @@ public class AssistantDoorLitesAndWindowsTest {
     assertTrue(help, help.contains("add_door_or_window"));
   }
 
+  /**
+   * A lite that reaches a row of panels by a few centimeters shortens it instead of taking it away,
+   * and the answer tells the panels that gave way (#338).
+   */
+  @Test
+  public void testLiteShortensTheRowOfPanelsItGrazes() throws Exception {
+    // The lite ends 80.5 cm above the bottom of the leaf: a few cm in the lower row of a four-panel door
+    String answer = run("{\"action\":\"add_door_or_window\",\"name\":\"Zz swing door\",\"x\":250,\"y\":-5,\"panels\":\"four\","
+        + "\"color\":\"#FFFFFF\",\"lite\":{\"shape\":\"oval\",\"width\":45,\"height\":95,\"center_height\":128,\"glass\":\"beveled\"}}");
+    assertTrue(answer, answer.contains("which turns with the leaf (the lite takes the place of 2 of its 4 panels)"));
+    HomePieceOfFurniture door = getPiece(this.home, "Zz swing door");
+    Map<String, List<float [][]>> model = readModel(door);
+    // The two lower panels are there, shorter: wood at 40 cm in each of them
+    assertTrue(countFacesAt(model, "sweethome3d_opening_on_hinge_1_", "4B4B48", -18, 40) >= 2);
+    assertTrue(countFacesAt(model, "sweethome3d_opening_on_hinge_1_", "4B4B48", 18, 40) >= 2);
+    String withPanels = door.getProperty("assistantDoorStyle");
+    assertTrue(withPanels, withPanels.contains("\"_panels\":[2,4]") || withPanels.contains("\"_panels\":[2.0,4.0]"));
+
+    // A lite that takes most of the lower row leaves no panel, and the answer tells it
+    answer = run("{\"action\":\"modify_furniture\",\"ids\":[\"" + HomeItemIds.getId(door) + "\"],"
+        + "\"lite\":{\"height\":150,\"center_height\":105}}");
+    assertTrue(answer, answer.contains("(the lite reaches all its panels: none is left, a lower or a smaller lite keeps the ones under it)"));
+    // A lite over the lower row leaves it whole
+    answer = run("{\"action\":\"modify_furniture\",\"ids\":[\"" + HomeItemIds.getId(door) + "\"],"
+        + "\"lite\":{\"height\":80,\"center_height\":145}}");
+    assertTrue(answer, answer.contains("(the lite takes the place of 2 of its 4 panels)"));
+    // Without lite, nothing about panels that gave way
+    answer = run("{\"action\":\"modify_furniture\",\"ids\":[\"" + HomeItemIds.getId(door) + "\"],\"lite\":false}");
+    assertFalse(answer, answer.contains("takes the place"));
+    assertFalse(door.getProperty("assistantDoorStyle").contains("_panels"));
+  }
+
   @Test
   public void testLiteTurnsWithTheLeafOnItsHinges() throws Exception {
     TestUtilities.assume3DIsAvailable();

@@ -52,6 +52,10 @@ class AssistantDoorStyles {
   private static final List<String> SIDELIGHT_SIDES = Arrays.asList("both", "left", "right");
   /** The room a lite leaves around it in its leaf, for the molding that holds its glass. */
   private static final double LITE_MARGIN = 7;
+  /** The rail left between the molding of a lite and a row of panels it shortens. */
+  private static final double LITE_RAIL = 3;
+  /** The share of its height a row of panels keeps at least when a lite reaches it; under it, the row gives way. */
+  private static final double LITE_GRAZED_ROW = 0.6;
   private static final List<String> TYPES = Arrays.asList("swing", "sliding", "pocket", "barn", "bifold");
   private static final List<String> PANELS = Arrays.asList("six", "four", "two", "shaker", "flush");
   private static final List<String> HARDWARE = Arrays.asList("knob", "lever", "pull", "none");
@@ -1093,6 +1097,7 @@ class AssistantDoorStyles {
       addFrameBoard(parts, board [0], board [1], board [2], board [3], depth, wallBack, wallFront, casing, color);
     }
     Map<?, ?> lite = style.get("lite") instanceof Map && !glass ? (Map<?, ?>)style.get("lite") : null;
+    style.remove("_panels");
     if (lite == null) {
       style.remove("_lite");
     }
@@ -1228,31 +1233,51 @@ class AssistantDoorStyles {
       Area fields = new Area();
       double free = leafHeight - railsHeight;
       double z = top;
-      // The lite and its molding take the place of the rows of panels they reach
+      // The lite and its molding take the place of the rows of panels they reach,
+      // except a row they only graze, which is shortened under a rail of its own
       double liteBottom = center - liteHeight / 2 - LITE_MARGIN;
       double liteTop = center + liteHeight / 2 + LITE_MARGIN;
+      int panelCount = 0;
+      int keptPanelCount = 0;
       for (int i = 0; i < rails.length; i++) {
         raised.add(AssistantGlazing.getRectangle(x + stile, z - rails [i] * scale, x + leafWidth - stile, z));
         z -= rails [i] * scale;
         if (i < rows.length) {
           double rowHeight = free * rows [i];
-          if (z - rowHeight < liteTop && z > liteBottom) {
-            raised.add(AssistantGlazing.getRectangle(x + stile, z - rowHeight, x + leafWidth - stile, z));
-          } else {
-            if (columns == 2) {
-              raised.add(AssistantGlazing.getRectangle(x + stile + panelWidth, z - rowHeight, x + stile + panelWidth + mullion, z));
+          double rowBottom = z - rowHeight;
+          double rowTop = z;
+          panelCount += columns;
+          if (rowBottom < liteTop && rowTop > liteBottom) {
+            // Reached by the lite: what is left of the row under it or over it, if it is most of the row
+            double under = liteBottom - LITE_RAIL - rowBottom;
+            double over = rowTop - liteTop - LITE_RAIL;
+            if (under >= rowHeight * LITE_GRAZED_ROW && under > 9) {
+              rowTop = rowBottom + under;
+            } else if (over >= rowHeight * LITE_GRAZED_ROW && over > 9) {
+              rowBottom = rowTop - over;
+            } else {
+              rowTop = rowBottom;
             }
-            if (!"shaker".equals(panels) && rowHeight > 9 && panelWidth > 9) {
+            raised.add(AssistantGlazing.getRectangle(x + stile, rowTop, x + leafWidth - stile, z));
+            raised.add(AssistantGlazing.getRectangle(x + stile, z - rowHeight, x + leafWidth - stile, rowBottom));
+          }
+          if (rowTop > rowBottom) {
+            keptPanelCount += columns;
+            if (columns == 2) {
+              raised.add(AssistantGlazing.getRectangle(x + stile + panelWidth, rowBottom, x + stile + panelWidth + mullion, rowTop));
+            }
+            if (!"shaker".equals(panels) && rowTop - rowBottom > 9 && panelWidth > 9) {
               // The raised field of each panel
               for (int column = 0; column < columns; column++) {
                 double from = x + stile + column * (panelWidth + mullion) + 2.2;
-                fields.add(AssistantGlazing.getRectangle(from, z - rowHeight + 2.2, from + panelWidth - 4.4, z - 2.2));
+                fields.add(AssistantGlazing.getRectangle(from, rowBottom + 2.2, from + panelWidth - 4.4, rowTop - 2.2));
               }
             }
           }
           z -= rowHeight;
         }
       }
+      style.put("_panels", Arrays.asList(Double.valueOf(keptPanelCount), Double.valueOf(panelCount)));
       raised.subtract(hole);
       // The groove around each panel, a shade darker: it shows the panels in a light without shadows
       leaf.subtract(hole);
@@ -1319,6 +1344,15 @@ class AssistantDoorStyles {
               : "a half round") + " lite of " + lite.get("glass") + " glass cut through its leaf, " + format(((Number)size.get(0)).doubleValue())
           + " x " + format(((Number)size.get(1)).doubleValue()) + " cm, centered " + format(((Number)size.get(2)).doubleValue())
           + " cm above its bottom, which turns with the leaf";
+      if (style.get("_panels") instanceof List && ((List<?>)style.get("_panels")).size() >= 2) {
+        int kept = ((Number)((List<?>)style.get("_panels")).get(0)).intValue();
+        int count = ((Number)((List<?>)style.get("_panels")).get(1)).intValue();
+        if (kept == 0 && count > 0) {
+          text += " (the lite reaches all its panels: none is left, a lower or a smaller lite keeps the ones under it)";
+        } else if (kept < count) {
+          text += " (the lite takes the place of " + (count - kept) + " of its " + count + " panels)";
+        }
+      }
     }
     if (style.get("sidelights") instanceof Map && style.get("_sidelights") instanceof List
         && ((List<?>)style.get("_sidelights")).size() >= 4) {

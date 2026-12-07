@@ -594,7 +594,7 @@ public class HomeAssistantContext {
         + "\"glass\":\"clear|frosted|leaded|beveled\"} cuts a lite through the leaf of a door that swings, with a molding around it "
         + "and glass in it (its sizes are optional, center_height is measured from the bottom of the door; a leaded glass has a lattice "
         + "of lead, a beveled one a border and diamonds of zinc): the lite is part of the leaf, it turns with it when open_door, "
-        + "set_joints or the key of the visit open the door, and the panels it reaches leave it their place. "
+        + "set_joints or the key of the visit open the door, and the panels it reaches leave it their place (a row it reaches by a few cm is only shortened; the answer tells how many panels gave way). "
         + "\"sidelights\":{\"width\":N,\"glass\":\"clear|frosted|leaded|beveled\",\"side\":\"both|left|right\"} adds fixed "
         + "sidelights in the frame of the door: one piece that cuts one opening, wider than the door by the width of its sidelights "
         + "(30 cm each by default, their jamb included), the leaf staying where it is. modify_furniture changes the lite and the "
