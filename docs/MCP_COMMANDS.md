@@ -1288,10 +1288,22 @@ room are pieces built along the faces of the walls that face it.
   room is in front of them; `walls` limits the molding to some of them.
 - A molding is cut at the doors and the windows it would cross: a rail stops
   at a door and passes under a window that starts above it.
-- A molding stops where its wall is lower than it, under a roof: a chair rail
-  isn't built on a knee wall lower than the rail, a wainscot goes up to the
-  top of such a wall only, and on a gable both start where the sloped top of
-  the wall is as high as them.
+- Under a roof, a wall may be lower than a molding, or its top may slope
+  under it, as a gable or a wall under a rake:
+  - A wainscot follows the wall. Where the top of the wall slopes lower than
+    it, its top is cut along the slope, 3 cm under the top of the wall so
+    that it doesn't touch the ceiling: its boards and its raised panels are
+    cut to the slope, their tops parallel to it, under a cap rail of 3 cm
+    that follows the slope. It is at its full height where the wall is high
+    enough, and it stops 3 cm under the top of a knee wall that is lower than
+    it. In such a room the whole wainscot gets the cap rail, so that it runs
+    on from the rake to the level parts; a wainscot whose walls are all
+    higher than it has none, as before. No wainscot where it would be less
+    than 12 cm high.
+  - A chair rail runs level where the wall is at least 3 cm higher than its
+    top, and ends there with a return: its end is cut at 45 degrees back to
+    the wall. It isn't built on a wall lower than it.
+  - The answer names the walls where this was done.
 - Where the moldings of two walls meet at a corner of the room, inside or
   outside, each is cut on the bisector of the corner (mitred); at a door or at
   the end of a wall, a molding ends square.

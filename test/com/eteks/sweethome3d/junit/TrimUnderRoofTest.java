@@ -25,6 +25,8 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.util.Arrays;
+
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -134,17 +136,18 @@ public class TrimUnderRoofTest {
     assertEquals(66.7, west.getHeight(), 0.05);
     String room = id(getRoom("Attic room"));
 
-    // On the knee wall: the wainscot up to its top, and no chair rail
+    // On the knee wall: the wainscot up to 3 cm under its top, and no chair rail
     answer = run("{\"action\":\"add_trim\",\"room\":\"" + room + "\",\"wainscot\":{\"height\":92,\"panels\":true},\"walls\":[\"" + id(west) + "\"]}");
     HomePieceOfFurniture wainscot = getPiece("Wainscot - Attic room");
     assertNotNull(answer, wainscot);
-    assertTrue(answer, answer.contains("and where a wall is lower than it under a roof"));
-    assertEquals(66.7, wainscot.getElevation() + wainscot.getHeight(), 0.05);
+    assertTrue(answer, answer.contains("On [" + id(west) + "], lower than it, it stops 3 cm under the top of the wall. "
+        + "The whole wainscot of the room has a cap of 3 cm."));
+    assertEquals(63.7, wainscot.getElevation() + wainscot.getHeight(), 0.05);
     answer = run("{\"action\":\"add_trim\",\"room\":\"" + room + "\",\"chair_rail\":true,\"walls\":[\"" + id(west) + "\"]}");
     assertNull(answer, getPiece("Chair rail - Attic room"));
 
-    // On the gable, 66.3 cm high at its west end and 240.4 cm at the ridge: from where the wall is 92 cm high, 30 cm
-    // from that end, and from where it is 89 cm high for the rail
+    // On the gable, 66.3 cm high at its west end and 240.4 cm at the ridge: the wainscot follows the slope from that
+    // end, and the rail starts where the wall is 3 cm higher than its top, 89 cm high
     answer = run("{\"action\":\"remove_trim\",\"room\":\"" + room + "\"},"
         + "{\"action\":\"add_trim\",\"room\":\"" + room + "\",\"wainscot\":true,\"chair_rail\":true,\"walls\":[\"" + id(northWest) + "\"]}");
     wainscot = getPiece("Wainscot - Attic room");
@@ -153,9 +156,13 @@ public class TrimUnderRoofTest {
     assertNotNull(answer, rail);
     double slope = (northWest.getHeightAtEnd() - northWest.getHeight()) / northWest.getLength();
     assertEquals(92, wainscot.getElevation() + wainscot.getHeight(), 0.05);
-    assertEquals(-7.5 + (92 - northWest.getHeight()) / slope, getMinX(wainscot), 0.6);
+    assertTrue(answer, answer.contains("Under the top of [" + id(northWest) + "], which slopes lower than it, it follows the slope 3 cm under the "
+        + "top of the wall, its boards and its panels cut along it under a cap rail."));
+    assertTrue(answer, answer.contains("it runs level where the wall is 3 cm higher than it at least, and ends there with a return, "
+        + "cut at 45 degrees back to the wall."));
+    assertEquals(0, getMinX(wainscot), 0.6);
     assertEquals(89, rail.getElevation() + rail.getHeight(), 0.05);
-    assertEquals(-7.5 + (89 - northWest.getHeight()) / slope, getMinX(rail), 0.6);
+    assertEquals(-7.5 + (91.5 - northWest.getHeight()) / slope, getMinX(rail), 0.6);
     assertTrue(String.valueOf(getMinX(rail)), getMinX(rail) > 15);
 
     // Around the whole room: nothing of the rail on the knee walls, 400 cm apart
@@ -167,6 +174,140 @@ public class TrimUnderRoofTest {
     HomePieceOfFurniture crown = getPiece("Crown molding - Attic room");
     assertNotNull(answer, crown);
     assertTrue(String.valueOf(crown.getElevation() + crown.getHeight()), crown.getElevation() + crown.getHeight() <= 66.75);
+  }
+
+  /**
+   * Returns the points of the model of a piece that isn't turned, in the plan: {x, y, height above the floor}.
+   */
+  private static java.util.List<double []> getModelPoints(HomePieceOfFurniture piece) throws Exception {
+    java.util.List<float []> vertices = new java.util.ArrayList<float []>();
+    java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(piece.getModel().openStream(), "ISO-8859-1"));
+    try {
+      for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+        if (line.startsWith("v ")) {
+          String [] values = line.trim().split("\\s+");
+          vertices.add(new float [] {Float.parseFloat(values [1]), Float.parseFloat(values [2]), Float.parseFloat(values [3])});
+        }
+      }
+    } finally {
+      reader.close();
+    }
+    float [] min = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE};
+    float [] max = {-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+    for (float [] vertex : vertices) {
+      for (int i = 0; i < 3; i++) {
+        min [i] = Math.min(min [i], vertex [i]);
+        max [i] = Math.max(max [i], vertex [i]);
+      }
+    }
+    java.util.List<double []> points = new java.util.ArrayList<double []>();
+    for (float [] vertex : vertices) {
+      points.add(new double [] {piece.getX() + ((vertex [0] - min [0]) / (max [0] - min [0]) - 0.5) * piece.getWidth(),
+          piece.getY() + ((vertex [2] - min [2]) / (max [2] - min [2]) - 0.5) * piece.getDepth(),
+          piece.getElevation() + (vertex [1] - min [1]) / (max [1] - min [1]) * piece.getHeight()});
+    }
+    return points;
+  }
+
+  /**
+   * Under the rake of a shed roof of 20 degrees, where the wall goes from 48 cm to 235 cm, a wainscot of
+   * 92 cm follows the top of the wall 3 cm under it, with a cap along the slope, from the low corner to the
+   * place where the wall is high enough, and is at its full height from there; a chair rail runs level
+   * where the wall is higher than it and ends with a return.
+   */
+  @Test
+  public void testWainscotFollowsTheRakeOfAWall() throws Exception {
+    String answer = run("{\"action\":\"add_rectangular_room\",\"name\":\"Attic\",\"x\":0,\"y\":0,\"width\":500,\"depth\":400,\"thickness\":15,\"height\":274.3},"
+        + "{\"action\":\"add_roof\",\"name\":\"Shed roof\",\"points\":[[-15,-15],[515,-15],[515,415],[-15,415]],"
+        + "\"eave_height\":45,\"pitch\":20,\"overhang\":20,\"type\":\"shed\",\"low_side\":\"west\"},"
+        + "{\"action\":\"fit_walls_to_roof\"},{\"action\":\"modify_room\",\"room\":\"Attic\",\"ceiling\":\"follow_roof\"}");
+    assertFalse(answer, answer.contains("Couldn't"));
+    Wall north = AssistantRunsUnderRoofTest.getWall(this.home, null, 0, -7.5, 500, -7.5);
+    Wall west = AssistantRunsUnderRoofTest.getWall(this.home, null, -7.5, 0, -7.5, 400);
+    assertNotNull(north);
+    assertNotNull(west);
+    assertEquals(47.7, north.getHeight(), 0.1);
+    assertEquals(235.2, north.getHeightAtEnd(), 0.1);
+    double slope = (north.getHeightAtEnd() - north.getHeight()) / north.getLength();
+    String room = id(getRoom("Attic"));
+    answer = run("{\"action\":\"add_trim\",\"room\":\"" + room + "\",\"wainscot\":{\"height\":92,\"panels\":true}}");
+    HomePieceOfFurniture wainscot = getPiece("Wainscot - Attic");
+    assertNotNull(answer, wainscot);
+    assertTrue(answer, answer.contains("it follows the slope 3 cm under the top of the wall, its boards and its panels cut along it under a cap rail"));
+    assertTrue(answer, answer.contains("On [" + id(west) + "], lower than it, it stops 3 cm under the top of the wall"));
+    assertEquals(92, wainscot.getElevation() + wainscot.getHeight(), 0.05);
+    // Where the top of the wall, less 3 cm, reaches 92 cm
+    double full = -7.5 + (95 - north.getHeight()) / slope;
+    double lowEnd = Double.MAX_VALUE;
+    double highestOnRake = 0;
+    int onLine = 0;
+    double firstOnLine = Double.MAX_VALUE;
+    double lastOnLine = -Double.MAX_VALUE;
+    int count = 0;
+    for (double [] point : getModelPoints(wainscot)) {
+      if (point [1] < 4) {
+        // Against the north wall: nothing above the line 3 cm under the top of the wall, nor above 92 cm
+        count++;
+        double line = Math.min(92, north.getHeight() + slope * (point [0] + 7.5) - 3);
+        assertTrue(Arrays.toString(point) + " " + line, point [2] <= line + 0.3);
+        lowEnd = Math.min(lowEnd, point [0]);
+        if (point [0] < full - 1 && point [2] > 20) {
+          highestOnRake = Math.max(highestOnRake, point [2]);
+          if (Math.abs(point [2] - line) < 0.3) {
+            onLine++;
+            firstOnLine = Math.min(firstOnLine, point [0]);
+            lastOnLine = Math.max(lastOnLine, point [0]);
+          }
+        }
+      } else if (point [0] < 4 && point [1] < 396) {
+        // Against the west wall, 47.9 cm high
+        assertTrue(Arrays.toString(point), point [2] <= west.getHeight() - 3 + 0.3);
+      }
+    }
+    assertTrue(count > 20);
+    // Against the faces of the walls, in the room of 500 x 400 cm: no board is in a wall
+    assertEquals(500, wainscot.getWidth(), 0.05);
+    assertEquals(400, wainscot.getDepth(), 0.05);
+    for (double [] point : getModelPoints(wainscot)) {
+      if (point [1] > 396) {
+        // Against the south wall, which goes the other way
+        assertTrue(Arrays.toString(point), point [2] <= Math.min(92, north.getHeight() + slope * (point [0] + 7.5) - 3) + 0.3);
+      }
+    }
+    // From the low corner, with no gap, its cap on the line all along the rake
+    assertEquals(0, lowEnd, 0.6);
+    assertTrue(onLine + " " + firstOnLine + " " + lastOnLine, onLine >= 4 && firstOnLine < 3 && lastOnLine > full - 12);
+    assertTrue(String.valueOf(highestOnRake), highestOnRake > 85);
+    // Built again the same, it keeps its description: the shapes of its boards don't change what tells them apart
+    String description = wainscot.getProperty("assistantTrim");
+    assertNotNull(description);
+    run("{\"action\":\"add_trim\",\"room\":\"" + room + "\",\"wainscot\":{\"height\":92,\"panels\":true}}");
+    assertEquals(description, getPiece("Wainscot - Attic").getProperty("assistantTrim"));
+
+    // The chair rail: from where the wall is 92 cm high, with a return of its depth of 2 cm
+    answer = run("{\"action\":\"add_trim\",\"room\":\"" + room + "\",\"chair_rail\":true,\"walls\":[\"" + id(north) + "\"]}");
+    HomePieceOfFurniture rail = getPiece("Chair rail - Attic");
+    assertNotNull(answer, rail);
+    assertTrue(answer, answer.contains("ends there with a return, cut at 45 degrees back to the wall"));
+    double start = -7.5 + (91.5 - north.getHeight()) / slope;
+    double faceStart = Double.MAX_VALUE;
+    double frontStart = Double.MAX_VALUE;
+    for (double [] point : getModelPoints(rail)) {
+      assertTrue(Arrays.toString(point), point [2] <= north.getHeight() + slope * (point [0] + 7.5) - 2.4);
+      if (point [1] < 0.5) {
+        faceStart = Math.min(faceStart, point [0]);
+      } else if (point [1] > 1.5) {
+        frontStart = Math.min(frontStart, point [0]);
+      }
+    }
+    assertEquals(start, faceStart, 0.6);
+    assertEquals(start + 2, frontStart, 0.6);
+
+    // In a room whose walls are all higher than it, the wainscot is as before: no cap, 92 cm high
+    answer = run("{\"action\":\"add_rectangular_room\",\"name\":\"Hall\",\"x\":1000,\"y\":0,\"width\":300,\"depth\":300,\"thickness\":15,\"height\":250}");
+    answer = run("{\"action\":\"add_trim\",\"room\":\"" + id(getRoom("Hall")) + "\",\"wainscot\":true}");
+    assertFalse(answer, answer.contains("cap"));
+    assertTrue(answer, answer.contains("4 parts along the walls that face the room"));
   }
 
   /**
