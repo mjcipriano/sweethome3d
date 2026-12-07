@@ -5093,6 +5093,8 @@ final class AssistantDeviceCommands {
     }
     int circuitRuns = tally [5] - deletedBefore;
     int runs = oldRuns.size() + circuitRuns;
+    // The runs deleted and added are one change of the assistant in the list of Undo
+    this.executor.postEditName();
     return "The runs that end at " + describe(device) + " were routed again with the options they had: " + runs
         + (runs == 1 ? " run" : " runs") + (routedCircuits.isEmpty() ? ""
             : (oldRuns.isEmpty() ? " of " : ", " + circuitRuns + " of them of ") + routedCircuits.size()
@@ -5628,6 +5630,10 @@ final class AssistantDeviceCommands {
     for (HomePieceOfFurniture piece : newRuns) {
       this.executor.getShapeCommands().add(piece);
       tally [0]++;
+    }
+    if (!oldRuns.isEmpty()) {
+      // Cables replaced, not only added
+      this.executor.postEditName();
     }
     // The cables get their ids before what is to look at names them, as check_systems will
     HomeItemIds.ensureIds(this.home);

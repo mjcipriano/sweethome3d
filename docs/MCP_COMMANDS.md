@@ -3504,12 +3504,21 @@ short name (`data`, `phone`, `coax`, `fiber`, `security`, `audio`, `control`):
 - `split_run` cuts a run `at` cm from its start, measured along its way, or
   at one of its points with `"point":3`. The first part keeps the id and the
   start; the second one is a new run with the end. Both keep the system, the
-  size, the circuit and the status.
+  size, the circuit and the status, and stay where they are when a device
+  moves.
 - `join_runs` makes one run of two runs of the same system and size whose
   ends meet within `tolerance` cm (5 by default), whatever the end of each
   one. The first one keeps its id and gets the points of both; the second one
   is removed.
-- Each of them is undone in one step.
+  - The two parts of an assumed run that followed its devices, joined again
+    with the points and the ends they had at the split, make the run that
+    was split: it is routed again when one of its devices moves, and the
+    answer says so. This holds for a run split several times, once all its
+    parts are joined. `modify_run` on a part ends it.
+  - Any other joined run stays where it is when a device moves, and the
+    answer says so: `"keep_route":false` on `modify_run` lets it follow them.
+- Each of them is undone in one step, named "AI assistant edit" in Edit >
+  Undo and in the answers of `undo` and `get_history`, as the other commands.
 - When `modify_device` moves a device, the assumed runs that end at it are
   routed again with the options they were routed with, and the circuits of a
   panel with their `keepout`. `"reroute":false` leaves them; `check_systems`
