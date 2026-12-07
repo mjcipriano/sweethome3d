@@ -178,46 +178,42 @@ public class AssistantDevicesUnderRoofTest {
   }
 
   /**
-   * Under a ceiling that follows a roof of 40 degrees, a device of the ceiling stays level and enters
-   * the ceiling by 6 cm at most at its lowest side: a return grille or a fan no longer comes out of the roof.
+   * Under a ceiling that follows a roof of 40 degrees, a device of the ceiling no longer comes out of the
+   * roof: it lies on the slope (see AssistantDevicesOnSlopeTest), and one that was left level, its top at
+   * the ceiling over its middle, is told with the command that lays it on the slope.
    */
   @Test
   public void testCeilingDevicesStayUnderACeilingThatFollowsTheRoof() {
     AssistantRunsUnderRoofTest.addKneeWallHouse(this.executor, this.home);
     Room room = getRoom("Bonus bath");
-    // A smoke detector of 14 cm enters the ceiling by less than 6 cm: at the ceiling over its middle
     String answer = run("{\"action\":\"add_device\",\"type\":\"smoke_detector\",\"x\":140,\"y\":220}");
     HomePieceOfFurniture detector = last();
-    assertTrue(answer, answer.contains("its top 230.1 cm above the floor, the ceiling of " + id(room) + " \"Bonus bath\" under the slope of the roof."));
-    assertEquals(AssistantRunsUnderRoofTest.getKneeUnderside(140, 220), getTop(detector), 0.05);
-    // A return grille of 51 x 36 cm and a fan of 122 cm are lowered
+    assertTrue(answer, answer.contains("the ceiling of " + id(room) + " \"Bonus bath\" under the slope of the roof; it is tilted 40 degrees"));
+    assertTrue(detector.isHorizontallyRotated());
     answer = run("{\"action\":\"add_device\",\"type\":\"ceiling_return\",\"x\":300,\"y\":460}");
     HomePieceOfFurniture grille = last();
-    assertTrue(answer, answer.contains("its top 181.1 cm above the floor, the ceiling of " + id(room) + " \"Bonus bath\" under the slope of the roof; "
-        + "it stays level, 15.4 cm under the ceiling at its middle, as the ceiling or the roof over it comes down to 175.1 cm over its lowest side"));
-    assertEquals(6, getHeightAboveKneeRoof(grille), 0.1);
-    answer = run("{\"action\":\"add_device\",\"type\":\"fan\",\"x\":100,\"y\":160}");
-    HomePieceOfFurniture fan = last();
-    assertTrue(answer, answer.contains("it stays level, 45.2 cm under the ceiling at its middle"));
-    assertEquals(6, getHeightAboveKneeRoof(fan), 0.1);
+    assertTrue(answer, answer.contains("it is tilted 40 degrees to the slope and lies on it"));
     answer = run("{\"action\":\"check_systems\",\"severity\":\"warning\"}");
     assertFalse(answer, answer.contains("device_above"));
 
-    // As it was placed before, its top at the ceiling over its middle: 21.4 cm into the roof, 15 cm thick, at its lowest side
+    // As it was placed before, level, its top at the ceiling over its middle: 21.4 cm into the roof, 15 cm thick, at its lowest side
     answer = run("{\"action\":\"modify_device\",\"id\":\"" + id(grille) + "\",\"height\":196.5}");
+    assertFalse(grille.isHorizontallyRotated());
     assertEquals(21.4, getHeightAboveKneeRoof(grille), 0.1);
     answer = run("{\"action\":\"check_systems\",\"severity\":\"warning\"}");
     String expected = "- warning [device_above_ceiling] " + id(grille) + " \"Ceiling return grille\" is above its ceiling: its top is 196.5 cm above "
         + "the floor, and the ceiling of " + id(room) + " \"Bonus bath\" under the slope of the roof is 196.5 cm high over its middle, the ceiling "
         + "or the roof coming down to 175.1 cm over its lowest side, so it is hidden in the ceiling, or comes out of the roof behind it - "
-        + "{\"action\":\"modify_device\",\"id\":\"" + id(grille) + "\",\"height\":181} puts its top there";
+        + "{\"action\":\"modify_device\",\"id\":\"" + id(grille) + "\",\"x\":300,\"y\":460} puts it on its ceiling again";
     assertTrue(answer, answer.contains(expected));
-    answer = run("{\"action\":\"modify_device\",\"id\":\"" + id(grille) + "\",\"height\":181},{\"action\":\"check_systems\",\"severity\":\"warning\"}");
+    answer = run("{\"action\":\"modify_device\",\"id\":\"" + id(grille) + "\",\"x\":300,\"y\":460},{\"action\":\"check_systems\",\"severity\":\"warning\"}");
+    assertTrue(answer, answer.contains("it is tilted 40 degrees to the slope and lies on it"));
     assertFalse(answer, answer.contains("device_above"));
-    // Moved, it goes under the ceiling of its new place
-    answer = run("{\"action\":\"modify_device\",\"id\":\"" + id(grille) + "\",\"x\":100,\"y\":460}");
-    assertTrue(answer, answer.contains("it stays level, 15.4 cm under the ceiling at its middle"));
-    assertEquals(6, getHeightAboveKneeRoof(grille), 0.1);
+    assertTrue(grille.isHorizontallyRotated());
+    // Level, 6 cm into the ceiling at its lowest side at most, as 7.53 placed it: not told
+    answer = run("{\"action\":\"modify_device\",\"id\":\"" + id(grille) + "\",\"height\":181},{\"action\":\"check_systems\",\"severity\":\"warning\"}");
+    assertEquals(6, getHeightAboveKneeRoof(grille), 0.2);
+    assertFalse(answer, answer.contains("device_above"));
   }
 
   /**
@@ -235,12 +231,12 @@ public class AssistantDevicesUnderRoofTest {
     double slope = 120 + Math.tan(Math.toRadians(40)) * 60;
     answer = run("{\"action\":\"add_device\",\"type\":\"smoke_detector\",\"x\":60,\"y\":200}");
     HomePieceOfFurniture detector = last();
-    assertTrue(answer, answer.contains("its top 170.3 cm above the floor, the ceiling of " + id(room) + " \"Bedroom 3\" under its slope."));
-    assertEquals(slope, getTop(detector), 0.05);
+    assertTrue(answer, answer.contains("the ceiling of " + id(room) + " \"Bedroom 3\" under its slope; it is tilted 40 degrees to the slope and lies on it"));
+    assertEquals(slope, com.eteks.sweethome3d.viewcontroller.AssistantDeviceMount.getMountFace(detector) [4][2], 1.5);
     answer = run("{\"action\":\"add_device\",\"type\":\"ceiling_light\",\"x\":60,\"y\":100}");
     HomePieceOfFurniture light = last();
-    assertTrue(answer, answer.contains("the ceiling of " + id(room) + " \"Bedroom 3\" under its slope; it stays level, 3.2 cm under the ceiling at its middle"));
-    assertTrue(String.valueOf(getTop(light)), getTop(light) < slope && getTop(light) > slope - 4);
+    assertTrue(answer, answer.contains("the ceiling of " + id(room) + " \"Bedroom 3\" under its slope; it is tilted 40 degrees to the slope and lies on it"));
+    assertTrue(light.isHorizontallyRotated());
     // Under its flat part
     answer = run("{\"action\":\"add_device\",\"type\":\"ceiling_light\",\"x\":300,\"y\":300}");
     assertTrue(answer, answer.contains("its top 243.8 cm above the floor, the flat part of the ceiling of " + id(room) + " \"Bedroom 3\"."));
@@ -277,8 +273,10 @@ public class AssistantDevicesUnderRoofTest {
     for (HomePieceOfFurniture piece : this.home.getFurniture()) {
       if (piece.getLevel() == upper && ("Ceiling light".equals(piece.getName()) || "Smoke detector".equals(piece.getName()))) {
         ceilingDevices++;
-        double ceiling = Math.min(243.8, 120 + Math.tan(Math.toRadians(40)) * piece.getX());
-        assertTrue(piece.getName() + " " + getTop(piece) + " " + ceiling, getTop(piece) <= ceiling + 0.05);
+        for (double [] point : com.eteks.sweethome3d.viewcontroller.AssistantDeviceMount.getMountFace(piece)) {
+          double ceiling = Math.min(243.8, 120 + Math.tan(Math.toRadians(40)) * point [0]);
+          assertTrue(piece.getName() + " " + point [2] + " " + ceiling, point [2] <= ceiling + 0.2);
+        }
       }
     }
     assertTrue(answer, ceilingDevices >= 2);

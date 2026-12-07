@@ -315,6 +315,35 @@ final class AssistantSymbols {
     return part;
   }
 
+  /** The height of the motor of a ceiling fan, under its rod. */
+  static final double FAN_MOTOR_HEIGHT = 12;
+  /** The height of the top of the blades of a ceiling fan above its bottom. */
+  static final double FAN_BLADES_TOP = 6.2;
+  /** The rod of a ceiling fan under a level ceiling. */
+  static final double FAN_ROD = 20;
+  /** The diameter of the ball a ceiling fan hangs from under a ceiling that slopes: its upper half is in the ceiling. */
+  static final double FAN_MOUNT = 12;
+
+  /**
+   * Returns the parts of a ceiling fan: its motor, its four blades and the rod it hangs from.
+   * @param rod   the length of the rod from the top of the motor to the ceiling
+   * @param mount <code>true</code> to end the rod in a ball whose middle is at the top of the rod, the
+   *          mount of a fan under a ceiling that slopes, which shows as a dome under the slope whatever its direction
+   */
+  static List<Map<String, Object>> getFanParts(double rod, boolean mount) {
+    List<Map<String, Object>> parts = new ArrayList<Map<String, Object>>();
+    parts.add(part("cylinder", 0, 0, 0, 18, 18, FAN_MOTOR_HEIGHT, 0x8B8B8B));
+    parts.add(part("cylinder", 0, 0, FAN_MOTOR_HEIGHT, 3, 3, rod, 0x8B8B8B));
+    parts.add(part("box", 35, 0, 5, 52, 13, 1.2, 0x8B5E3C));
+    parts.add(part("box", -35, 0, 5, 52, 13, 1.2, 0x8B5E3C));
+    parts.add(part("box", 0, 35, 5, 13, 52, 1.2, 0x8B5E3C));
+    parts.add(part("box", 0, -35, 5, 13, 52, 1.2, 0x8B5E3C));
+    if (mount) {
+      parts.add(part("sphere", 0, 0, FAN_MOTOR_HEIGHT + rod - FAN_MOUNT / 2, FAN_MOUNT, FAN_MOUNT, FAN_MOUNT, 0x8B8B8B));
+    }
+    return parts;
+  }
+
   /**
    * Returns the parts of the model of a type of symbol, in the frame of a piece of furniture:
    * x to its right, y toward its front and z upward, its back at <code>-depth / 2</code>.
@@ -367,13 +396,7 @@ final class AssistantSymbols {
       parts.add(part("cylinder", 0, 0, 0, type.width, type.depth, 5, 0xFFFBEA));
       return parts;
     } else if ("fan".equals(name)) {
-      parts.add(part("cylinder", 0, 0, 0, 18, 18, 12, 0x8B8B8B));
-      parts.add(part("cylinder", 0, 0, 12, 3, 3, 20, 0x8B8B8B));
-      parts.add(part("box", 35, 0, 5, 52, 13, 1.2, 0x8B5E3C));
-      parts.add(part("box", -35, 0, 5, 52, 13, 1.2, 0x8B5E3C));
-      parts.add(part("box", 0, 35, 5, 13, 52, 1.2, 0x8B5E3C));
-      parts.add(part("box", 0, -35, 5, 13, 52, 1.2, 0x8B5E3C));
-      return parts;
+      return getFanParts(FAN_ROD, false);
     } else if ("smoke_detector".equals(name)) {
       parts.add(part("cylinder", 0, 0, 0, type.width, type.depth, 4, 0xFAFAFA));
       return parts;

@@ -2464,24 +2464,48 @@ the roof:
   `add_symbols`, `auto_layout_systems`, `add_accessory` and a `modify_device`
   that moves a device to another wall do the same. A `height` that is given
   is kept, and the answer warns when it passes the wall (`device_above_wall`).
-- **Under a ceiling.** A device of a ceiling has its top at the ceiling over
-  its middle: the height of the room, the underside of the roof where the
-  ceiling follows it, or the slopes of `ceiling_slopes`. It stays level, so
-  under a slope its higher side would enter the ceiling: it is lowered until
-  it enters by 6 cm at most at its lowest side, which leaves a smoke detector
-  at the ceiling and hangs a fan or a return grille under the slope. A roof
-  that comes lower than the ceiling of a room counts too.
+- **Under a level ceiling.** A device of a ceiling has its top at the ceiling
+  over its middle: the height of the room, or its flat part.
+- **On a ceiling that slopes.** Under a ceiling that follows a roof, or under
+  the slopes of `ceiling_slopes`, a light, a recessed light, a smoke
+  detector, a register, a grille, a speaker and the other devices of a
+  ceiling lie on the slope: the piece is tilted to the angle and the
+  direction of the slope, with its pitch and its roll, and its top is in the
+  plane of the ceiling, with no gap and without entering it. Its place, its
+  angle and its symbol in the plan don't change. The answer says `it is
+  tilted 40 degrees to the slope and lies on it`, and the angle is kept in
+  the property `deviceTilt`.
+- **A fan hangs plumb.** A ceiling fan isn't tilted. Under a slope it hangs
+  from a ball mount on the slope, at the ceiling over its middle, by a rod
+  long enough for its blades to stay 25 cm under the ceiling where it comes
+  the closest to them: under a slope of 40 degrees a fan of 122 cm gets a rod
+  of about 70 cm. The rod and the mount are parts of its model, so they
+  follow it when it is moved, copied or deleted. The answer gives the rod
+  and the height of the blades (`deviceRod`). Under a level ceiling it keeps
+  its rod of 20 cm.
+- **Moved.** `modify_device` with `x` and `y` mounts the device again where
+  it goes: the tilt and the rod follow the slope there, and go away under a
+  level ceiling. A `height` puts it level at that height. Undo and redo give
+  back the tilt, and the file of the home keeps it.
+- **Over a break.** Where the ceiling isn't one slope over the device, as
+  over a ridge or the line where a slope meets the flat part, the device
+  stays level under its lowest side, entering the ceiling by 6 cm at most,
+  and the answer says so. A roof that comes lower than the ceiling of a room
+  that keeps the ceiling of its level does the same.
+- **Runs.** A cable ends at the middle of the top of a tilted device, and at
+  the mount of a fan.
 - **Checked.** `check_systems` reports as warnings the device of a wall that
   passes the top of its wall, the roof over it or the ceiling of its room
   (`device_above_wall`), and the device of a ceiling whose top is above its
-  ceiling or enters a slope by more than 6 cm (`device_above_ceiling`), as a
-  light left above a ceiling that was lowered. Each line ends with the
-  `modify_device` and the `height` that put the device back. A room that
+  ceiling, that was left level and enters a slope by more than 6 cm, or whose
+  tilt or rod no longer fits a ceiling that changed (`device_above_ceiling`),
+  as a light left above a ceiling that was lowered. Each line ends with the
+  `modify_device` that puts the device back: its `x` and `y` under a slope,
+  which mounts it again, or a `height`. A room that
   keeps the ceiling of its level may be open to the level above: only a roof
   limits the devices of its ceiling.
 
-Devices that exist stay where they are until they are moved. A device isn't
-tilted to the slope of its ceiling.
+Devices that exist stay where they are, level, until they are moved.
 
 ## Furnishing a room by itself
 

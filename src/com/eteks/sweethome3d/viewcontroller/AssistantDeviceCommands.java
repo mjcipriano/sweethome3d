@@ -88,7 +88,8 @@ final class AssistantDeviceCommands {
       CONTROLS_PROPERTY, STATE_PROPERTY, POWER_PROPERTY, LOAD_PROPERTY, STATUS_PROPERTY, SOURCE_PROPERTY, GFCI_PROPERTY,
       NOTES_PROPERTY, PANEL_AMPS_PROPERTY, PANEL_SPACES_PROPERTY, AssistantCommandExecutor.BELOW_FLOOR_PROPERTY,
       AssistantScheduleCommands.SYMBOL_TYPE_PROPERTY,
-      AssistantScheduleCommands.SYMBOL_CIRCUIT_PROPERTY, HomeItemTags.TAGS_PROPERTY};
+      AssistantScheduleCommands.SYMBOL_CIRCUIT_PROPERTY, HomeItemTags.TAGS_PROPERTY,
+      AssistantDeviceMount.TILT_PROPERTY, AssistantDeviceMount.ROD_PROPERTY};
 
   static final List<String> STATUSES = Arrays.asList("as_built", "proposed", "assumed");
   /** The casing of a door, and the distance from it to the center of a switch. */
@@ -125,8 +126,12 @@ final class AssistantDeviceCommands {
         + "a device of a wall joins the wall whose face is at 30 cm at most from that point, on the side of the point, and follows "
         + "it; \"free\":true leaves it at the point on no wall, and no wall in reach is an error. A device of a ceiling given by "
         + "\"x\" and \"y\" hangs under the ceiling of its room at that point - its own height, the slope of the roof it follows "
-        + "or the slopes it got with ceiling_slopes - and the answer tells which; it stays level, so under a ceiling that slopes "
-        + "it is lowered until it enters the ceiling by 6 cm at most at its lowest side. A device of a wall whose usual height "
+        + "or the slopes it got with ceiling_slopes - and the answer tells which. Under a ceiling that slopes it lies on the "
+        + "slope: tilted to it, its top in the plane of the ceiling, at the same place and with the same symbol in the plan; "
+        + "the answer gives the angle. A fan stays plumb: it hangs from a mount on the slope by a rod long enough for its "
+        + "blades to stay 25 cm under the ceiling where it comes the closest, and the answer gives the rod. Over a break of "
+        + "the ceiling, as a ridge, a device stays level under its lowest side. modify_device with \"x\" and \"y\" mounts it "
+        + "again where it goes; a \"height\" puts it level at that height. A device of a wall whose usual height "
         + "passes the top of its wall (a switch on a knee wall), the roof over it (under the eaves) or the ceiling of its room "
         + "is put 2 cm under it, and the answer says so; a \"height\" that is given is kept and told (device_above_wall). \"height\" may be negative, down to -300, on the outer side of a wall, for a hose bib or an "
         + "outlet over a ground lower than the floor; \"height_from\":\"grade\" measures it from the ground. \"gfci\":\"load\" "
@@ -190,8 +195,9 @@ final class AssistantDeviceCommands {
         + "  {\"action\":\"check_systems\",\"rooms\":[\"R10\"],\"severity\":\"warning|info\"}  (advice about the devices, not a check of a code; "
         + "\"severity\":\"warning\" lists the warnings only, the first line still counts everything: a device in a door or "
         + "a window, one hidden behind furniture, one that passes the top of its wall, the roof over it or the ceiling of its room "
-        + "(device_above_wall), one of a ceiling whose top is above its ceiling or enters a ceiling that slopes by more than 6 cm "
-        + "(device_above_ceiling), each with the modify_device that puts it back, a switch far from any door, a room without switch or whose lights no switch "
+        + "(device_above_wall), one of a ceiling whose top is above its ceiling, that was left level and enters a ceiling that "
+        + "slopes by more than 6 cm, or whose tilt or rod no longer fits its ceiling (device_above_ceiling), each with the "
+        + "modify_device that puts it back, a switch far from any door, a room without switch or whose lights no switch "
         + "controls, a wall space farther than 183 cm from an outlet, an outlet without GFCI in a wet room, a bedroom without smoke "
         + "detector, a device on a circuit that isn't defined, a circuit whose known loads - the ones given with \"load\", its lights "
         + "and its fixed devices - are over 80 % of its breaker, with what the figure is made of (receptacles at a nominal 180 VA "
@@ -785,6 +791,165 @@ final class AssistantDeviceCommands {
     return ceiling;
   }
 
+  /** The blades of a fan that hangs under a ceiling that slopes stay this far under the ceiling at their closest, in cm. */
+  static final double FAN_CLEARANCE = 25;
+
+  /**
+   * Returns the lowest height of the ceiling of the room around a point over a circle around it: its
+   * middle and 16 points of its edge that are in the room.
+   */
+  double getLowestCeilingAround(Level level, double x, double y, double radius) {
+    double lowest = getCeilingHeightAt(level, x, y, null);
+    Room room = getRoomAt(level, x, y);
+    for (int i = 0; i < 16; i++) {
+      double sampleX = x + radius * Math.cos(i * Math.PI / 8);
+      double sampleY = y + radius * Math.sin(i * Math.PI / 8);
+      if (room != null && getRoomAt(level, sampleX, sampleY) == room) {
+        lowest = Math.min(lowest, getCeilingHeightAt(level, sampleX, sampleY, null));
+      }
+    }
+    return lowest;
+  }
+
+  /**
+   * Puts back a device of a ceiling as it is under a level ceiling: not tilted, and for a fan on its
+   * usual rod. Its elevation isn't changed.
+   */
+  private void unmount(HomePieceOfFurniture piece, AssistantSymbols.Type type, AssistantDevices.Options options) {
+    if (piece.isHorizontallyRotated()) {
+      piece.setPitch(0);
+      piece.setRoll(0);
+    }
+    piece.setWidthInPlan(piece.getWidth());
+    piece.setDepthInPlan(piece.getDepth());
+    piece.setHeightInPlan(piece.getHeight());
+    piece.setProperty(AssistantDeviceMount.TILT_PROPERTY, null);
+    if (piece.getProperty(AssistantDeviceMount.ROD_PROPERTY) != null) {
+      piece.setProperty(AssistantDeviceMount.ROD_PROPERTY, null);
+      try {
+        AssistantGeneratedModel model = (AssistantGeneratedModel)getModel(type, options, piece.getAngle()) [0];
+        piece.setModel(model.getModel());
+        piece.setIcon(model.getIcon());
+        piece.setHeight(model.getHeight());
+        piece.setHeightInPlan(model.getHeight());
+      } catch (IOException ex) {
+        // The model it has
+      }
+    }
+  }
+
+  /**
+   * Mounts a device of a ceiling, which was just created or moved, on the ceiling over it. Under a
+   * level ceiling its top is at the ceiling. Under a ceiling that slopes - one that follows a roof, or
+   * the slopes of ceiling_slopes - it is tilted to the slope, its top in the plane of the ceiling, with the
+   * pitch and the roll of the piece; its place and its size in the plan don't change. A fan stays plumb:
+   * its mount is on the slope, and its rod is long enough for its blades to stay {@link #FAN_CLEARANCE}
+   * cm under the ceiling at their closest. Over a break of the ceiling, as a ridge or the line where a
+   * slope meets the flat part, a device stays level under its lowest side.
+   * @return what to tell about its height: where the ceiling was read from, and what was done
+   */
+  String mountOnCeiling(HomePieceOfFurniture piece, AssistantSymbols.Type type, AssistantDevices.Options options) {
+    Level level = piece.getLevel();
+    double x = piece.getX();
+    double y = piece.getY();
+    if (options == null) {
+      try {
+        options = getOptions(null, type, piece);
+      } catch (IOException ex) {
+        options = new AssistantDevices.Options(null, null, 1, false);
+      }
+    }
+    unmount(piece, type, options);
+    String [] source = {null};
+    double ceiling = getCeilingHeightAt(level, x, y, source);
+    Room room = getRoomAt(level, x, y);
+    boolean fan = "fan".equals(type.name);
+    if (room == null) {
+      piece.setElevation((float)Math.max(0, ceiling - piece.getHeight()));
+      return ", " + source [0];
+    }
+    if (fan) {
+      double lowest = getLowestCeilingAround(level, x, y, piece.getWidth() / 2);
+      if (lowest >= ceiling - 0.5) {
+        piece.setElevation((float)Math.max(0, ceiling - piece.getHeight()));
+        return ", " + source [0];
+      }
+      // Plumb, its blades under the lowest of the ceiling around it
+      double bottom = Math.max(0, lowest - FAN_CLEARANCE - AssistantSymbols.FAN_BLADES_TOP);
+      double rod = Math.round(Math.max(AssistantSymbols.FAN_ROD, ceiling - bottom - AssistantSymbols.FAN_MOTOR_HEIGHT) * 10) / 10.;
+      bottom = ceiling - rod - AssistantSymbols.FAN_MOTOR_HEIGHT;
+      try {
+        String key = "fan/rod/" + rod;
+        Object [] model = this.models.get(key);
+        if (model == null) {
+          model = new Object [] {AssistantFurnitureBuilder.build(AssistantSymbols.getFanParts(rod, true), new ArrayList<String>())};
+          this.models.put(key, model);
+        }
+        AssistantGeneratedModel generatedModel = (AssistantGeneratedModel)model [0];
+        piece.setModel(generatedModel.getModel());
+        piece.setIcon(generatedModel.getIcon());
+        piece.setHeight(generatedModel.getHeight());
+        piece.setHeightInPlan(generatedModel.getHeight());
+        piece.setWidthInPlan(piece.getWidth());
+        piece.setDepthInPlan(piece.getDepth());
+      } catch (IOException ex) {
+        piece.setElevation((float)Math.max(0, lowest + CEILING_EMBED - piece.getHeight()));
+        return ", " + source [0];
+      }
+      piece.setElevation((float)Math.max(0, bottom));
+      piece.setProperty(AssistantDeviceMount.ROD_PROPERTY, format(rod));
+      return ", " + source [0] + "; it hangs plumb on a rod of " + format(rod) + " cm from a mount on the slope, its blades "
+          + format(Math.round((piece.getElevation() + AssistantSymbols.FAN_BLADES_TOP) * 10) / 10.) + " cm above the floor, "
+          + format(Math.round((lowest - piece.getElevation() - AssistantSymbols.FAN_BLADES_TOP) * 10) / 10.)
+          + " cm under the ceiling where it comes the closest to them";
+    }
+    // The slope of the ceiling over its box, and whether it is one plane there
+    double reach = Math.max(5, Math.max(piece.getWidth(), piece.getDepth()) / 2);
+    double [][] samples = {{reach, 0}, {-reach, 0}, {0, reach}, {0, -reach}};
+    double [] heights = new double [4];
+    boolean inRoom = true;
+    for (int i = 0; i < 4; i++) {
+      inRoom &= getRoomAt(level, x + samples [i][0], y + samples [i][1]) == room;
+      heights [i] = getCeilingHeightAt(level, x + samples [i][0], y + samples [i][1], null);
+    }
+    double slopeX = (heights [0] - heights [1]) / (2 * reach);
+    double slopeY = (heights [2] - heights [3]) / (2 * reach);
+    boolean plane = inRoom;
+    double cos = Math.cos(piece.getAngle());
+    double sin = Math.sin(piece.getAngle());
+    for (int i = 0; i < 9 && plane; i++) {
+      double dx = (i % 3 - 1) * piece.getWidth() / 2;
+      double dy = (i / 3 - 1) * piece.getDepth() / 2;
+      double sampleX = dx * cos - dy * sin;
+      double sampleY = dx * sin + dy * cos;
+      plane = getRoomAt(level, x + sampleX, y + sampleY) == room
+          && Math.abs(getCeilingHeightAt(level, x + sampleX, y + sampleY, null) - ceiling - slopeX * sampleX - slopeY * sampleY) <= 1;
+    }
+    double slope = Math.toDegrees(Math.atan(Math.hypot(slopeX, slopeY)));
+    if (plane && slope < 1) {
+      piece.setElevation((float)Math.max(0, ceiling - piece.getHeight()));
+      return ", " + source [0];
+    } else if (!plane || !piece.isHorizontallyRotatable()) {
+      // Over a break of the ceiling, or near a wall: level, under its lowest side
+      String [] lowestSource = {null};
+      double top = getCeilingMountHeight(level, x, y, piece.getWidth(), piece.getDepth(), piece.getAngle(), lowestSource);
+      piece.setElevation((float)Math.max(0, top - piece.getHeight()));
+      return ", " + lowestSource [0] + (plane ? "" : " (the ceiling isn't one slope over it, so it isn't tilted)");
+    }
+    double [] tilt = AssistantDeviceMount.getTilt(piece.getAngle(), slopeX, slopeY);
+    double [] place = AssistantDeviceMount.getPlace(AssistantDeviceMount.getVertices(piece.getModel()), piece.getWidth(), piece.getHeight(),
+        piece.getDepth(), tilt [0], tilt [1], piece.getAngle(), ceiling, slopeX, slopeY);
+    piece.setPitch((float)tilt [0]);
+    piece.setRoll((float)tilt [1]);
+    // Its symbol keeps its size in the plan
+    piece.setWidthInPlan(piece.getWidth());
+    piece.setDepthInPlan(piece.getDepth());
+    piece.setHeightInPlan((float)place [1]);
+    piece.setElevation((float)Math.max(0, place [0]));
+    piece.setProperty(AssistantDeviceMount.TILT_PROPERTY, format(Math.round(slope * 10) / 10.));
+    return ", " + source [0] + "; it is tilted " + format(Math.round(slope * 10) / 10.) + " degrees to the slope and lies on it";
+  }
+
   /**
    * Returns the lowest height of the ceiling of the room around a point, and of the roofs, over the box
    * of a device: its middle, its corners and the points between them that are in the room.
@@ -997,7 +1162,8 @@ final class AssistantDeviceCommands {
     return new Object [] {piece.getModel(), piece.getIcon(), piece.getPlanIcon(), piece.getWidth(), piece.getDepth(),
                           piece.getHeight(), piece.getX(), piece.getY(), piece.getElevation(), piece.getAngle(), piece.getName(),
                           piece.getDescription(), piece instanceof HomeLight ? Float.valueOf(((HomeLight)piece).getPower()) : null,
-                          properties, piece.getLevel(), Boolean.valueOf(piece.isMovable())};
+                          properties, piece.getLevel(), Boolean.valueOf(piece.isMovable()),
+                          piece.getPitch(), piece.getRoll(), piece.getWidthInPlan(), piece.getDepthInPlan(), piece.getHeightInPlan()};
   }
 
   private static void setState(HomePieceOfFurniture piece, Object [] state) {
@@ -1024,6 +1190,14 @@ final class AssistantDeviceCommands {
       piece.setLevel((Level)state [14]);
     }
     piece.setMovable(((Boolean)state [15]).booleanValue());
+    if (piece.isHorizontallyRotatable()) {
+      // The tilt of a device of a ceiling that slopes, then its sizes in the plan, which the tilt doesn't change
+      piece.setPitch((Float)state [16]);
+      piece.setRoll((Float)state [17]);
+      piece.setWidthInPlan((Float)state [18]);
+      piece.setDepthInPlan((Float)state [19]);
+      piece.setHeightInPlan((Float)state [20]);
+    }
   }
 
   private void changeHomeProperty(final String name, final String value) {
@@ -1300,6 +1474,7 @@ final class AssistantDeviceCommands {
     }
   }
 
+  private static final String TILTED_REMARK = "the devices of a ceiling that slopes are tilted to the slope and lie on it";
   private static final String LOWERED_REMARK = "the devices of a wall lower than their usual height are under its top";
   private static final List<String> ADD_DEVICE_KEYS = Arrays.asList("action", "type", "wall", "offset", "from", "side", "height",
       "elevation", "height_from", "gang", "style", "plate", "circuit", "controls", "status", "source", "load", "watts", "gfci",
@@ -1600,18 +1775,13 @@ final class AssistantDeviceCommands {
       }
       String [] ceilingSource = {null};
       double ceiling = getCeilingHeightAt(level, x, y, ceilingSource);
-      if (type.mount == AssistantSymbols.CEILING && Double.isNaN(height)) {
-        // Under the lowest side of a ceiling that slopes
-        double angle = Math.toRadians(command.getDouble("angle", 0));
-        AssistantGeneratedModel model = (AssistantGeneratedModel)getModel(type, options, angle) [0];
-        ceiling = getCeilingMountHeight(level, x, y, model.getWidth(), model.getDepth(), angle, ceilingSource);
-      }
       piece = createDevice(type, options, level, x, y, Math.toRadians(command.getDouble("angle", 0)), height,
           ceiling, null, label, command.getString("circuit"));
       place = "at (" + format(x) + ", " + format(y) + ")"
           + (type.mount == AssistantSymbols.WALL ? ", on no wall: it follows none" : "");
       if (type.mount == AssistantSymbols.CEILING && Double.isNaN(height)) {
-        heightReason [0] = ", " + ceilingSource [0];
+        // On its ceiling: tilted to its slope, or hung plumb from it
+        heightReason [0] = mountOnCeiling(piece, type, options);
       }
     }
     setFacts(command, piece);
@@ -1662,6 +1832,32 @@ final class AssistantDeviceCommands {
             + getId(device) + "\",\"height\":" + format(Math.floor(center * 10) / 10.) + "} puts it under it";
       }
     } else if (type.mount == AssistantSymbols.CEILING && device.getLevel() != null
+               && getRoomAt(device.getLevel(), device.getX(), device.getY()) != null
+               && (device.isHorizontallyRotated() || device.getProperty(AssistantDeviceMount.ROD_PROPERTY) != null)) {
+      Room room = getRoomAt(device.getLevel(), device.getX(), device.getY());
+      double excess = 0;
+      if (device.isHorizontallyRotated()) {
+        // Tilted to its slope: the corners and the middle of its top against the ceiling over them
+        for (double [] point : AssistantDeviceMount.getMountFace(device)) {
+          if (getRoomAt(device.getLevel(), point [0], point [1]) == room) {
+            excess = Math.max(excess, point [2] - getCeilingHeightAt(device.getLevel(), point [0], point [1], null));
+          }
+        }
+      } else {
+        // Hung on a rod: its mount against the ceiling over it, and its blades against the ceiling over them
+        excess = Math.max(top - AssistantSymbols.FAN_MOUNT / 2 - getCeilingHeightAt(device.getLevel(), device.getX(), device.getY(), null),
+            device.getElevation() + AssistantSymbols.FAN_BLADES_TOP - getLowestCeilingAround(device.getLevel(), device.getX(), device.getY(),
+                device.getWidth() / 2));
+      }
+      if (excess > 2) {
+        return "[device_above_ceiling] " + describe(device) + " passes its ceiling by " + format(Math.round(excess * 10) / 10.) + " cm: "
+            + (device.isHorizontallyRotated() ? "it is tilted " + format(Math.round(AssistantDeviceMount.getTiltAngle(device) * 10) / 10.)
+                + " degrees, and the ceiling over it has another slope or another height now"
+                : "the ceiling over its mount or over its blades is lower now")
+            + ", so it is hidden in the ceiling, or comes out of the roof behind it - {\"action\":\"modify_device\",\"id\":\""
+            + getId(device) + "\",\"x\":" + format(device.getX()) + ",\"y\":" + format(device.getY()) + "} puts it on its ceiling again";
+      }
+    } else if (type.mount == AssistantSymbols.CEILING && device.getLevel() != null
                && getRoomAt(device.getLevel(), device.getX(), device.getY()) != null) {
       String [] source = {null};
       double ceiling = getCeilingHeightAt(device.getLevel(), device.getX(), device.getY(), source);
@@ -1678,7 +1874,10 @@ final class AssistantDeviceCommands {
                         + " cm over its lowest side" : "")
                 : "the underside of the roof over it comes down to " + format(Math.round(lowest * 10) / 10.) + " cm over its lowest side")
             + ", so it is hidden in the ceiling, or comes out of the roof behind it - {\"action\":\"modify_device\",\"id\":\""
-            + getId(device) + "\",\"height\":" + format(Math.floor(allowed * 10) / 10.) + "} puts its top there";
+            + getId(device) + (ownCeiling && lowest < ceiling - 0.5
+                // Under a slope: mounted again, tilted to it
+                ? "\",\"x\":" + format(device.getX()) + ",\"y\":" + format(device.getY()) + "} puts it on its ceiling again"
+                : "\",\"height\":" + format(Math.floor(allowed * 10) / 10.) + "} puts its top there");
       }
     }
     return null;
@@ -1700,6 +1899,11 @@ final class AssistantDeviceCommands {
     if (type.mount == AssistantSymbols.WALL) {
       double center = piece.getElevation() + piece.getHeight() / 2;
       return "its center " + format(Math.abs(center)) + " cm " + (center < 0 ? "under" : "above") + " the floor";
+    } else if (type.mount == AssistantSymbols.CEILING && piece.getProperty(AssistantDeviceMount.ROD_PROPERTY) != null) {
+      return "its mount " + format(Math.round((piece.getElevation() + piece.getHeight() - AssistantSymbols.FAN_MOUNT / 2) * 10) / 10.)
+          + " cm above the floor";
+    } else if (type.mount == AssistantSymbols.CEILING && piece.isHorizontallyRotated()) {
+      return "the middle of its top " + format(Math.round(AssistantDeviceMount.getMountFace(piece) [4][2] * 10) / 10.) + " cm above the floor";
     } else if (type.mount == AssistantSymbols.CEILING) {
       return "its top " + format(piece.getElevation() + piece.getHeight()) + " cm above the floor";
     } else {
@@ -1799,8 +2003,7 @@ final class AssistantDeviceCommands {
           newPoint = new double [] {x, y};
           if (type.mount == AssistantSymbols.CEILING && Double.isNaN(height)) {
             String [] ceilingSource = {null};
-            newCeiling = getCeilingMountHeight(newLevel, x, y, piece.getWidth(), piece.getDepth(), piece.getAngle(), ceilingSource);
-            heightReason [0] = ", its top " + format(newCeiling) + " cm above the floor, " + ceilingSource [0];
+            newCeiling = getCeilingHeightAt(newLevel, x, y, ceilingSource);
           }
           place = ", at (" + format(x) + ", " + format(y) + ")"
               + (type.mount == AssistantSymbols.WALL ? ", on no wall: it follows none" : "");
@@ -1864,6 +2067,7 @@ final class AssistantDeviceCommands {
       final Level oldLevel = piece.getLevel();
       final IOException [] failure = {null};
       final String [] wallTopReason = {""};
+      final String [] mountReason = {null};
       change(piece, new Runnable() {
           public void run() {
             try {
@@ -1908,6 +2112,10 @@ final class AssistantDeviceCommands {
                 piece.setElevation((float)(height < 0 || Double.isNaN(height) && center < 0 ? elevation : Math.max(0, elevation)));
                 piece.setProperty(AssistantCommandExecutor.BELOW_FLOOR_PROPERTY, piece.getElevation() < 0 ? "true" : null);
               } else if (type.mount == AssistantSymbols.CEILING) {
+                if (!Double.isNaN(height)) {
+                  // A height that is asked: level, at that height
+                  unmount(piece, type, options);
+                }
                 piece.setElevation((float)Math.max(0, (Double.isNaN(height) ? top : height) - piece.getHeight()));
               } else if (!Double.isNaN(height)) {
                 piece.setElevation((float)height);
@@ -1935,6 +2143,11 @@ final class AssistantDeviceCommands {
                   piece.setProperty(HOST_PROPERTY, null);
                 }
               }
+              if (type.mount == AssistantSymbols.CEILING && Double.isNaN(height) && piece.getProperty(HOST_PROPERTY) == null
+                  && (movedPoint != null || model != null)) {
+                // On the ceiling of its new place: the tilt follows the slope, and goes under a level ceiling
+                mountReason [0] = mountOnCeiling(piece, type, options);
+              }
               if (command.has("circuit")) {
                 piece.setProperty(AssistantScheduleCommands.SYMBOL_CIRCUIT_PROPERTY, command.getString("circuit") != null
                     && command.getString("circuit").trim().length() > 0 ? command.getString("circuit").trim() : null);
@@ -1960,6 +2173,9 @@ final class AssistantDeviceCommands {
         if (above != null) {
           wallTopReason [0] = ". Warning " + above.substring(0, above.indexOf(" - {"));
         }
+      }
+      if (mountReason [0] != null) {
+        heightReason [0] = ", " + describeHeight(type, piece) + mountReason [0];
       }
       done.add(describe(piece) + " (" + describeKind(type, piece) + place
           + (Double.isNaN(height) ? heightReason [0] : ", " + describeHeight(type, piece) + heightReason [0])
@@ -3411,7 +3627,13 @@ final class AssistantDeviceCommands {
       }
     }
     AssistantSymbols.Type type = getType(device);
-    if (type != null && type.mount == AssistantSymbols.CEILING) {
+    if (type != null && type.mount == AssistantSymbols.CEILING && device.getProperty(AssistantDeviceMount.ROD_PROPERTY) != null) {
+      // The mount of a fan that hangs from a ceiling that slopes
+      z = device.getElevation() + device.getHeight() - AssistantSymbols.FAN_MOUNT / 2;
+    } else if (type != null && type.mount == AssistantSymbols.CEILING && device.isHorizontallyRotated()) {
+      // The middle of the top of a device tilted to its ceiling
+      return AssistantDeviceMount.getMountFace(device) [4];
+    } else if (type != null && type.mount == AssistantSymbols.CEILING) {
       z = device.getElevation() + device.getHeight();
     } else if (type != null && type.mount == AssistantSymbols.FLOOR) {
       z = device.getElevation();
@@ -7576,16 +7798,18 @@ final class AssistantDeviceCommands {
           AssistantDevices.Options deviceOptions = AssistantDevices.isSwitch(proposal.type)
               ? new AssistantDevices.Options(options.plate, options.style != null ? options.style : "toggle", 1, false)
               : new AssistantDevices.Options(options.plate, null, 1, false);
-          double proposalCeiling = ceiling;
-          if (proposal.wall == null && proposal.type.mount == AssistantSymbols.CEILING) {
-            // The ceiling over the device, which may follow a roof or have slopes
-            AssistantGeneratedModel model = (AssistantGeneratedModel)getModel(proposal.type, deviceOptions, proposal.angle) [0];
-            proposalCeiling = getCeilingMountHeight(room.getLevel(), proposal.x, proposal.y, model.getWidth(), model.getDepth(),
-                proposal.angle, null);
-          }
           proposal.piece = createDevice(proposal.type, deviceOptions, room.getLevel(), proposal.x, proposal.y, proposal.angle,
-              proposal.height, proposalCeiling, normal != null ? new double [] {normal [3], normal [4]} : null, null,
+              proposal.height, ceiling, normal != null ? new double [] {normal [3], normal [4]} : null, null,
               AssistantDevices.isOnCircuit(proposal.type) ? command.getString("circuit") : null);
+          if (proposal.wall == null && proposal.type.mount == AssistantSymbols.CEILING && Double.isNaN(proposal.height)) {
+            // On the ceiling over it, which may follow a roof or have slopes: tilted to its slope, or hung plumb from it
+            String mount = mountOnCeiling(proposal.piece, proposal.type, deviceOptions);
+            if (proposal.piece.isHorizontallyRotated() && !remarks.contains(TILTED_REMARK)) {
+              remarks.add(TILTED_REMARK);
+            } else if (proposal.piece.getProperty(AssistantDeviceMount.ROD_PROPERTY) != null) {
+              remarks.add(describe(proposal.piece) + mount.substring(mount.indexOf("; it hangs") + 1));
+            }
+          }
           if (proposal.wall != null) {
             proposal.piece.setProperty(HOST_PROPERTY, formatHost(proposal.wall, proposal.left, proposal.offset));
             if (proposal.type.mount == AssistantSymbols.WALL) {
