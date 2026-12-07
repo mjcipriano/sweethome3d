@@ -2479,7 +2479,7 @@ tilted to the slope of its ceiling.
 
 | Command | What it does |
 | --- | --- |
-| `furnish_room` | Furnishes a room with pieces of the catalog placed by rules. `room` = its id or its name; `"type":"bedroom\|living_room\|dining_room\|kitchen\|office\|bathroom\|kids_room\|entry"`, guessed from the name of the room if missing; `"replace":true` deletes first the furniture that is in the room (not its doors and windows); `"max_items":N`; `"style":"<word>"` prefers the catalog pieces whose name has that word |
+| `furnish_room` | Furnishes a room with pieces of the catalog placed by rules. `room` = its id or its name; `"type":"bedroom\|living_room\|dining_room\|kitchen\|office\|bathroom\|kids_room\|entry"`, guessed from the name of the room if missing; `"replace":true` deletes first the furniture that is in the room (not its doors and windows); `"max_items":N`; `"style":"<word>"` prefers the catalog pieces whose name has that word. A piece isn't put where the ceiling of the room or the roof over it is lower than the piece, as a wardrobe against a knee wall: it goes to a wall where it fits, or is left out and the answer says so |
 | `suggest_layout` | The same computation, reported without changing the home |
 
 ```json

@@ -81,6 +81,8 @@ final class AssistantRoomFurnisher {
 
   /** Pieces taller than this don't go in front of a window, in cm. */
   static final float  TALL = 100;
+  /** A piece stays this far under the ceiling or the roof over it, in cm. */
+  private static final float HEADROOM_GAP = 1;
   /** The width of the passage kept from the doors, in cm. */
   static final float  PASSAGE = 60;
   /** The gap left between a piece and the wall or the piece beside it, in cm. */
@@ -184,6 +186,11 @@ final class AssistantRoomFurnisher {
     int   order;
   }
 
+  private final Home             home;
+  private final Room             room;
+  private final List<HomeRoofs.Roof> roofs;
+  // true once a place was refused for a piece because the ceiling or the roof over it is lower than the piece
+  private boolean                lowCeiling;
   private final Catalog          catalog;
   private final int              maxItems;
   private final float [][]       polygon;
@@ -213,6 +220,10 @@ final class AssistantRoomFurnisher {
    * @param ignoredFurniture the furniture of the home that is supposed removed
    */
   AssistantRoomFurnisher(Home home, Room room, List<HomePieceOfFurniture> ignoredFurniture, Catalog catalog, int maxItems) {
+    this.home = home;
+    this.room = room;
+    // The roofs over the room, the hidden ones too
+    this.roofs = HomeRoofs.get(home, true);
     this.catalog = catalog;
     this.maxItems = maxItems;
     this.polygon = clean(room.getPoints());
@@ -740,6 +751,7 @@ final class AssistantRoomFurnisher {
     if (item == null || isFull()) {
       return null;
     }
+    this.lowCeiling = false;
     boolean tall = item.height > TALL;
     List<Candidate> candidates = new ArrayList<Candidate>();
     float longestFree = 0;
@@ -835,7 +847,8 @@ final class AssistantRoomFurnisher {
           + (candidates.isEmpty()
               ? "no free wall long enough" + (tall ? " away from the windows" : "") + " (the longest free one is "
                   + Math.round(longestFree) + " cm)"
-              : "every free wall place would overlap a piece, a door zone or close the " + Math.round(PASSAGE) + " cm passage"));
+              : "every free wall place would overlap a piece, a door zone or close the " + Math.round(PASSAGE) + " cm passage"
+                  + (this.lowCeiling ? ", or is under a ceiling or a roof lower than its " + Math.round(item.height) + " cm" : "")));
     }
     return null;
   }
@@ -967,6 +980,34 @@ final class AssistantRoomFurnisher {
     }
     for (Obstacle obstacle : this.obstacles) {
       if ((obstacle.kind != KIND_WINDOW || height > TALL) && overlap(points, obstacle.points, 0.5f)) {
+        return false;
+      }
+    }
+    if (!hasHeadroom(points, height)) {
+      this.lowCeiling = true;
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Returns <code>true</code> if a piece <code>height</code> cm high fits under what is over the given
+   * rectangle: the ceiling of the room where it slopes or is lowered, or the roof above it, as against
+   * a knee wall. It would come out of the ceiling, or of the roof, otherwise.
+   */
+  private boolean hasHeadroom(float [][] points, float height) {
+    float centerX = 0;
+    float centerY = 0;
+    for (float [] point : points) {
+      centerX += point [0] / points.length;
+      centerY += point [1] / points.length;
+    }
+    for (int i = 0; i <= points.length; i++) {
+      // A little inside its corners, which are against the walls
+      float x = i < points.length ? points [i][0] + (centerX - points [i][0]) * 0.05f : centerX;
+      float y = i < points.length ? points [i][1] + (centerY - points [i][1]) * 0.05f : centerY;
+      double ceiling = HomeRoofs.getCeilingHeightAt(this.home, this.roofs, this.room, x, y);
+      if (height > ceiling - HEADROOM_GAP) {
         return false;
       }
     }
