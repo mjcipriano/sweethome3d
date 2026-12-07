@@ -155,6 +155,8 @@ final class AssistantTrimCommands {
     double x1, y1, x2, y2;
     double nx, ny;
     double height;
+    /** The height of the top of the wall at the two ends of the side, which differ where the top of the wall slopes. */
+    double startHeight, endHeight;
     Wall   wall;
     List<double []> openings = new ArrayList<double []>();
     /**
@@ -229,6 +231,14 @@ final class AssistantTrimCommands {
               side.ny = ny;
               side.wall = wall;
               side.height = Math.min(wallHeight, wallHeightAtEnd);
+              // The top of the wall over its two ends, under a roof that slopes
+              double wallLength = wall.getLength();
+              double startShare = Math.max(0, Math.min(1, ((side.x1 - wall.getXStart()) * (wall.getXEnd() - wall.getXStart())
+                  + (side.y1 - wall.getYStart()) * (wall.getYEnd() - wall.getYStart())) / (wallLength * wallLength)));
+              double endShare = Math.max(0, Math.min(1, ((side.x2 - wall.getXStart()) * (wall.getXEnd() - wall.getXStart())
+                  + (side.y2 - wall.getYStart()) * (wall.getYEnd() - wall.getYStart())) / (wallLength * wallLength)));
+              side.startHeight = wallHeight + (wallHeightAtEnd - wallHeight) * startShare;
+              side.endHeight = wallHeight + (wallHeightAtEnd - wallHeight) * endShare;
               addOpenings(side, floor);
               sides.add(side);
             }
@@ -302,12 +312,32 @@ final class AssistantTrimCommands {
   }
 
   /**
-   * Returns the parts {from, to} of a side between the openings that a band between two heights would cross.
+   * Returns the parts {from, to} of a side between the openings that a band between two heights would cross,
+   * where the wall is as high as the band: under a roof, the top of a wall may slope under it, and the
+   * band would come out of the wall, then of the roof.
    */
   private static List<double []> getRuns(Side side, double bottom, double top) {
     double length = Math.hypot(side.x2 - side.x1, side.y2 - side.y1);
     List<double []> runs = new ArrayList<double []>();
-    runs.add(new double [] {0, length});
+    double from = 0;
+    double to = length;
+    if (side.startHeight > 0 && side.endHeight > 0 && Math.min(side.startHeight, side.endHeight) < top - 0.5) {
+      if (Math.max(side.startHeight, side.endHeight) < top - 0.5) {
+        // A wall lower than the band
+        return runs;
+      }
+      // From the point where the top of the wall reaches the top of the band
+      double reached = length * (top - side.startHeight) / (side.endHeight - side.startHeight);
+      if (side.endHeight > side.startHeight) {
+        from = Math.max(0, reached);
+      } else {
+        to = Math.min(length, reached);
+      }
+      if (to - from < 3) {
+        return runs;
+      }
+    }
+    runs.add(new double [] {from, to});
     for (double [] opening : side.openings) {
       if (opening [3] <= bottom + 1 || opening [2] >= top - 1) {
         continue;
@@ -452,7 +482,11 @@ final class AssistantTrimCommands {
         throw new IOException("a wainscot is 20 to 250 cm high and 0.3 to 10 cm deep");
       }
       List<Object> panelParts = new ArrayList<Object>();
+      double wainscotHeight = height;
       for (Side side : sides) {
+        // Up to the top of a wall with a level top that is lower than it, as a knee wall
+        height = Math.abs(side.endHeight - side.startHeight) < 0.5 && side.height > 0 && side.height < wainscotHeight
+            ? Math.max(1, side.height) : wainscotHeight;
         for (double [] run : getRuns(side, 0, height)) {
           addBar(parts, side, run [0], run [1], 0, depth, 0, height, color, 1);
           double length = run [1] - run [0];
@@ -692,7 +726,8 @@ final class AssistantTrimCommands {
       if (!this.syncing) {
         notes.add((replaced ? "Built again the " : "Added the ") + KIND_NAMES [i].toLowerCase(Locale.ENGLISH) + " " + this.executor.getId(piece)
             + " of " + this.executor.getId(room) + (room.getName() != null ? " \"" + room.getName() + "\"" : "") + ": "
-            + parts.size() + " parts along the walls that face the room, cut at the doors and the windows it would cross. "
+            + parts.size() + " parts along the walls that face the room, cut at the doors and the windows it would cross, and where "
+            + "a wall is lower than it under a roof. "
             + "It keeps its id and is built again when a command moves these walls or their openings");
       }
       built++;
@@ -982,6 +1017,37 @@ final class AssistantTrimCommands {
   }
 
   /**
+   * Returns the lowest height above its floor of what is over a treatment of windows: the ceiling of the
+   * room in front of the windows or the roof over it, read at the two ends of the treatment and at its
+   * middle. Infinite if nothing is known over it.
+   * @param past how far the treatment goes past the sides of the windows
+   * @param out  how far from the face of the wall it hangs
+   */
+  private double getHeadroom(Side frame, double width, double past, double out, Level level) {
+    double ux = (frame.x2 - frame.x1) / width;
+    double uy = (frame.y2 - frame.y1) / width;
+    double headroom = Double.POSITIVE_INFINITY;
+    for (double along : new double [] {-past, width / 2, width + past}) {
+      double x = frame.x1 + ux * along + frame.nx * out;
+      double y = frame.y1 + uy * along + frame.ny * out;
+      Room room = null;
+      for (Room candidate : this.home.getRooms()) {
+        if (candidate.getLevel() == level && candidate.getPointCount() >= 3 && !HomeCeilingGaps.isCeilingOnly(candidate)
+            && candidate.containsPoint((float)x, (float)y, 0) && (room == null || candidate.getArea() < room.getArea())) {
+          room = candidate;
+        }
+      }
+      if (room != null) {
+        double ceiling = HomeRoofs.getCeilingHeightAt(this.home, HomeRoofs.get(this.home, true), room, x, y);
+        if (ceiling < headroom) {
+          headroom = ceiling;
+        }
+      }
+    }
+    return headroom;
+  }
+
+  /**
    * Returns the parts of a treatment of windows, in the centimeters of the plan and above the floor of their level.
    * @param windows one window, or the windows that one treatment spans
    * @param side    the direction from the windows to their room
@@ -1011,6 +1077,13 @@ final class AssistantTrimCommands {
           + "above its ceiling at " + Math.round(ceiling) + " cm, and no level is at that height: nothing was built. "
           + "Move the window to the level it is seen in with move_to_level, or correct its elevation");
     }
+    // Under the ceiling or the roof over the treatment where it comes lower, as under the slope of a gable: over
+    // the window for a blind, and 8 or 15 cm past its sides for a valance or a rod
+    double levelCeiling = ceiling;
+    Level roomLevel = seenLevel != null ? seenLevel : windows.get(0).getLevel();
+    double valanceCeiling = Math.min(ceiling, floor + getHeadroom(frame, width, 8, 4.5, roomLevel));
+    double rodCeiling = Math.min(ceiling, floor + getHeadroom(frame, width, 15, 8.25, roomLevel));
+    ceiling = Math.min(ceiling, floor + getHeadroom(frame, width, 0, 3, roomLevel));
     double top = Math.min(heights [1], ceiling - 2);
     double windowHeight = Math.max(10, top - bottom);
     List<Object> parts = new ArrayList<Object>();
@@ -1061,7 +1134,7 @@ final class AssistantTrimCommands {
       }
     } else if ("valance".equals(type)) {
       String color = color(spec, "#D9D2C4");
-      double valanceTop = Math.min(top + 20, ceiling - 1);
+      double valanceTop = Math.min(top + 20, valanceCeiling - 1);
       addBar(parts, frame, -8, width + 8, 0.5, 9, valanceTop - 25, 25, color, 1);
     } else {
       boolean sheer = "sheer".equals(type);
@@ -1076,12 +1149,12 @@ final class AssistantTrimCommands {
         throw new IOException("\"opacity\" is from 0.05 to 1, \"fullness\" from 1 (flat) to 3, and \"open\" from 0 (drawn across "
             + "the window) to 1 (pulled to its sides)");
       }
-      double rod = Math.min(top + 8, ceiling - 4);
+      double rod = Math.min(top + 8, rodCeiling - 4);
       if (spec.get("rod_height") != null) {
         rod = floor + number(spec, "rod_height", Double.NaN);
-        if (!(rod >= bottom + 20 && rod <= ceiling - 2.5)) {
+        if (!(rod >= bottom + 20 && rod <= levelCeiling - 2.5)) {
           throw new IOException("\"rod_height\" is the height of the rod above the floor, from " + Math.round(bottom - floor + 20)
-              + " to " + Math.round(ceiling - floor - 2.5) + " cm here");
+              + " to " + Math.round(levelCeiling - floor - 2.5) + " cm here");
         }
       }
       // Down to the floor, or to under the sill of a window with "length":"sill"

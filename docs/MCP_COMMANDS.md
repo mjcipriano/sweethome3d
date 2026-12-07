@@ -1288,6 +1288,10 @@ room are pieces built along the faces of the walls that face it.
   room is in front of them; `walls` limits the molding to some of them.
 - A molding is cut at the doors and the windows it would cross: a rail stops
   at a door and passes under a window that starts above it.
+- A molding stops where its wall is lower than it, under a roof: a chair rail
+  isn't built on a knee wall lower than the rail, a wainscot goes up to the
+  top of such a wall only, and on a gable both start where the sloped top of
+  the wall is as high as them.
 - Where the moldings of two walls meet at a corner of the room, inside or
   outside, each is cut on the bisector of the corner (mitred); at a door or at
   the end of a wall, a molding ends square.
@@ -1330,6 +1334,10 @@ room it opens on, at its size, without any place to compute:
     panel also glows a little, as fabric does in front of a window.
   - `"rod_height"` is the height of the rod above the floor, `rod_color` its
     color, and `"length":"sill"` stops the panels under the sill.
+- **Under a slope.** The rod of a curtain or of a sheer and a valance are
+  wider than their window and stand above it. Where the ceiling of the room
+  or the roof comes lower over one of their ends, as over a window of a
+  gable, they are put under it. A `rod_height` that is given is kept.
 - **One treatment across several windows.** `"span":true` with `"windows":[...]`
   builds one treatment from the first edge to the last, above the highest of
   the windows given, so list a window that sits above the others too (an arch
