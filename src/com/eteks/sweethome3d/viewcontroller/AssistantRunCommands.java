@@ -96,7 +96,8 @@ final class AssistantRunCommands {
         + "points were edited becomes as_built unless \"status\" tells otherwise, and isn't routed again when a device moves: "
         + "\"keep_route\":false lets it follow its devices again (with \"status\":\"assumed\"), \"keep_route\":true keeps "
         + "any run where it is, and reroute routes it again at once. The answer tells a part that goes back over the one "
-        + "before it (run_doubles_back) and, for a drain, a part that rises toward its outlet (drain_uphill). "
+        + "before it (run_doubles_back), a part that comes out of a roof (run_through_roof) and, for a drain, a part that "
+        + "rises toward its outlet (drain_uphill). "
         + "Its model, its length, its name and its tags follow, and it keeps its id)\n"
         + "  {\"action\":\"split_run\",\"id\":\"F60\",\"at\":250}  (cuts a run in two at \"at\" cm from its start along its way, or "
         + "at its point \"point\":3: the first part keeps the id and the start, the second one is a new run with the end; both "
@@ -491,7 +492,7 @@ final class AssistantRunCommands {
       // What its new path gets from check_systems, told at once
       List<String> checks = new ArrayList<String>();
       for (String problem : getDeviceCommands().getRunCheck(piece)) {
-        if (problem.startsWith("[drain_uphill]") || problem.startsWith("[run_doubles_back]")) {
+        if (problem.startsWith("[drain_uphill]") || problem.startsWith("[run_doubles_back]") || problem.startsWith("[run_through_roof]")) {
           checks.add(problem);
         }
       }

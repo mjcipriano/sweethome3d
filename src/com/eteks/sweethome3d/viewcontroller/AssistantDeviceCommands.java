@@ -191,7 +191,8 @@ final class AssistantDeviceCommands {
         + "are an info, circuit_load_nominal, not an overload), and the runs that cross a door or a window (run_through_opening), "
         + "show in a room out of the walls (run_in_room), follow no wall (run_diagonal, not for ducts and cables over the "
         + "ceiling of the top level nor drains under the lowest floor), hang under the ceiling of the level below "
-        + "(run_below_ceiling), go back over themselves (run_doubles_back) or no longer end at their device, which moved "
+        + "(run_below_ceiling), come out of a roof or lie in its thickness, with the roof, by how much and between which points "
+        + "(run_through_roof), go back over themselves (run_doubles_back) or no longer end at their device, which moved "
         + "(run_detached, a run edited by hand too); a drain with a part that rises toward its outlet, its last point as add_run "
         + "lays it or its lower end (drain_uphill); a device whose box overlaps a stud that isn't cut for it, with the stud and "
         + "by how much - a warning for a stud that was measured, an info for an assumed one (device_on_stud; a box beside "
@@ -219,7 +220,10 @@ final class AssistantDeviceCommands {
         + "below, and a drain that can't get its fall there is laid flatter and told (drain_fall). Between two levels the run "
         + "goes up or down in a wall that stands on both, the one that makes it the shortest, named in the answer; "
         + "\"riser\":[x,y] or \"riser\":\"W#\" chooses it, and \"from_level\" and \"to_level\" give the level of an end that is "
-        + "a point. A duct over the ceiling of the top level goes straight across the attic, and \"flex\" in its size draws "
+        + "a point. Over the ceiling a run travels 10 cm above the height of the level, or 5 cm above the ceilings of the rooms "
+        + "beside its way when all of them have a lower ceiling of their own, and it stays under the roof: where a roof comes "
+        + "lower, it follows the slope a little under it, or between the rafters over a ceiling that follows the roof. "
+        + "A duct over the ceiling of the top level goes straight across the attic, and \"flex\" in its size draws "
         + "insulated flex. An end out of the rooms and the walls of its level is told unless \"outside\":true; "
         + "\"via\":\"vent\" goes straight up through the roof. \"points\":[[x,y,height],...] draws a run that was seen, as built. "
         + "Colors follow the trades: 14 AWG cable white, 12 AWG yellow, hot red, cold blue, PVC white, gas yellow, ducts "
@@ -3606,6 +3610,8 @@ final class AssistantDeviceCommands {
     double    offset;
     /** The height a run leaves an end out of the walls at, or NaN for the one over its ceiling. */
     double    freeHeight = Double.NaN;
+    /** <code>true</code> for the place where a run changes of level, whose point is at the height the run travels at. */
+    boolean   riser;
   }
 
   private RunEnd getRunEnd(double [] point, HomePieceOfFurniture device) {
@@ -3638,6 +3644,28 @@ final class AssistantDeviceCommands {
     final boolean                        conditioned;
     /** The height a run leaves the walls at to an end, under which the open air of a higher room isn't crossed, or NaN. */
     double                               openHeight = Double.NaN;
+    /** <code>true</code> while a run along the walls may travel lower than the height asked, just over the ceilings on its way. */
+    boolean                              fitCeilings;
+    /** The height the last run routed with {@link #routeRun} travels at. */
+    double                               travelHeight = Double.NaN;
+    private List<RunRoof>                roofs;
+
+    /**
+     * Returns the roofs of the home that can be measured, read once: the hidden ones too, as a roof
+     * hidden to look inside the house is still over its runs.
+     */
+    List<RunRoof> getRoofs() {
+      if (this.roofs == null) {
+        this.roofs = new ArrayList<RunRoof>();
+        for (HomeRoofs.Roof roof : HomeRoofs.get(home, true)) {
+          this.roofs.add(new RunRoof(roof.piece, roof.model.getGeometry(), roof.elevation, false));
+        }
+        for (HomeRoofs.Roof roof : HomeRoofs.getAutoRoofs(home, true)) {
+          this.roofs.add(new RunRoof(roof.piece, roof.model.getGeometry(), roof.elevation, true));
+        }
+      }
+      return this.roofs;
+    }
 
     /**
      * @param keepout the area that the runs keep out of, or <code>null</code>
@@ -3974,6 +4002,7 @@ final class AssistantDeviceCommands {
    * of the walls, or <code>null</code> if the walls don't join them.
    */
   private List<double []> routeRun(RunPlan plan, RunEnd from, RunEnd to, double height, double slope) {
+    plan.travelHeight = height;
     if (from.wall == null && to.wall == null && slope == 0 && height > 0
         && Math.hypot(to.point [0] - from.point [0], to.point [1] - from.point [1]) < 500) {
       double across = Math.max(getFreeHeight(plan, from, height), getFreeHeight(plan, to, height));
@@ -3982,7 +4011,377 @@ final class AssistantDeviceCommands {
         return points;
       }
     }
-    return routeAlongWalls(plan, from, to, height, slope);
+    List<double []> points = routeAlongWalls(plan, from, to, height, slope);
+    if (points != null && plan.fitCeilings && height > 0 && slope == 0) {
+      // Just over the ceilings of the rooms on its way, if all of them have a ceiling of their own lower than that
+      double lower = getHeightOverCeilings(plan, points, height);
+      if (lower < height - 0.5) {
+        List<double []> lowerPoints = routeAlongWalls(plan, getEndAt(from, lower), getEndAt(to, lower), lower, slope);
+        if (lowerPoints != null) {
+          plan.travelHeight = lower;
+          return lowerPoints;
+        }
+      }
+    }
+    return points;
+  }
+
+  private static RunEnd getEndAt(RunEnd end, double height) {
+    if (!end.riser) {
+      return end;
+    }
+    RunEnd lower = new RunEnd();
+    lower.point = new double [] {end.point [0], end.point [1], height};
+    lower.wall = end.wall;
+    lower.offset = end.offset;
+    lower.freeHeight = end.freeHeight;
+    lower.riser = true;
+    return lower;
+  }
+
+  // ---- Runs, ceilings and roofs ----
+
+  /** A run stays this far under the underside of a roof, in cm. */
+  private static final double ROOF_CLEARANCE = 3;
+  /** Over a ceiling that follows a roof, a run lies this far above the underside of the roof, between its rafters. */
+  private static final double RAFTER_DEPTH = 2;
+  /** A run travels this far over the ceiling of a room that has a ceiling height of its own, in cm. */
+  private static final double CEILING_CLEARANCE = 5;
+
+  /**
+   * A roof a run is checked with.
+   */
+  private static final class RunRoof {
+    final HomePieceOfFurniture  piece;
+    final AssistantRoofGeometry geometry;
+    final double                elevation;
+    /** <code>true</code> for a roof built by auto_roof, full under its top. */
+    final boolean               solid;
+
+    RunRoof(HomePieceOfFurniture piece, AssistantRoofGeometry geometry, double elevation, boolean solid) {
+      this.piece = piece;
+      this.geometry = geometry;
+      this.elevation = elevation;
+      this.solid = solid;
+    }
+  }
+
+  /**
+   * What covers a point of a level: the top and the underside of the roofs over it, above the floor of the level.
+   */
+  private static final class RoofCover {
+    double               top = Double.NEGATIVE_INFINITY;
+    double               underside = Double.NEGATIVE_INFINITY;
+    HomePieceOfFurniture piece;
+  }
+
+  /**
+   * Returns the roofs over a point of the level of a plan, or <code>null</code> if none is: the highest
+   * top and the highest underside where roofs overlap, as the lower one is under the other there. A roof
+   * that is under the floor of the level, or comes down to it, doesn't count.
+   */
+  private RoofCover getRoofCover(RunPlan plan, double x, double y) {
+    List<RunRoof> roofs = plan.getRoofs();
+    if (roofs.isEmpty()) {
+      return null;
+    }
+    double floor = HomeDefects.getElevation(plan.level);
+    RoofCover cover = null;
+    for (RunRoof roof : roofs) {
+      double top = roof.geometry.getHeight(x, y, true);
+      if (Double.isNaN(top)) {
+        continue;
+      }
+      top += roof.elevation - floor;
+      if (top <= 30) {
+        continue;
+      }
+      double underside = roof.solid ? Double.NaN : roof.geometry.getCeilingHeight(x, y);
+      underside = Double.isNaN(underside) ? top - 1 : underside + roof.elevation - floor;
+      if (cover == null) {
+        cover = new RoofCover();
+      }
+      if (top > cover.top) {
+        cover.top = top;
+        cover.piece = roof.piece;
+      }
+      cover.underside = Math.max(cover.underside, underside);
+    }
+    return cover;
+  }
+
+  /**
+   * Returns <code>true</code> if a room of a level above the one of a plan stands over a point, its floor
+   * at the top of a roof or above it: that roof is under the upper floor there, not over the run.
+   */
+  private boolean isUnderUpperFloor(RunPlan plan, double x, double y, double top) {
+    double floor = HomeDefects.getElevation(plan.level);
+    for (Room room : this.home.getRooms()) {
+      Level other = room.getLevel();
+      if (other != null && other != plan.level && other.isViewable() && room.getPointCount() >= 3 && !HomeCeilingGaps.isCeilingOnly(room)
+          && HomeDefects.getElevation(other) > floor + 1 && HomeDefects.getElevation(other) + 1 >= floor + top
+          && room.containsPoint((float)x, (float)y, 0)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Returns the height of the top of the walls of a plan around a point, or NaN if it's in none.
+   */
+  private double getWallTopAt(RunPlan plan, double x, double y) {
+    double top = Double.NaN;
+    for (Wall wall : plan.walls) {
+      double wallLength = wall.getLength();
+      double dx = (wall.getXEnd() - wall.getXStart()) / wallLength;
+      double dy = (wall.getYEnd() - wall.getYStart()) / wallLength;
+      double along = (x - wall.getXStart()) * dx + (y - wall.getYStart()) * dy;
+      double aside = Math.abs((x - wall.getXStart()) * dy - (y - wall.getYStart()) * dx);
+      if (along >= -wall.getThickness() / 2 && along <= wallLength + wall.getThickness() / 2 && aside <= wall.getThickness() / 2 + 1) {
+        double wallTop = getWallTop(wall, along);
+        if (!(wallTop <= top)) {
+          top = wallTop;
+        }
+      }
+    }
+    return top;
+  }
+
+  private double getWallTop(Wall wall, double along) {
+    double start = wall.getHeight() != null ? wall.getHeight().doubleValue() : this.home.getWallHeight();
+    double end = wall.getHeightAtEnd() != null ? wall.getHeightAtEnd().doubleValue() : start;
+    return start + (end - start) * Math.max(0, Math.min(1, along / wall.getLength()));
+  }
+
+  /**
+   * Returns the roofs over a point of the level of a plan that a run <code>height</code> above its floor
+   * has to stay under, or <code>null</code> if no roof is over it, if the run is inside a wall that rises
+   * higher than it, or under an upper floor.
+   */
+  private RoofCover getRoofOver(RunPlan plan, double x, double y, double height) {
+    RoofCover roofs = getRoofCover(plan, x, y);
+    if (roofs == null || height + 30 < roofs.underside) {
+      return null;
+    }
+    double wallTop = getWallTopAt(plan, x, y);
+    return wallTop >= height || isUnderUpperFloor(plan, x, y, roofs.top) ? null : roofs;
+  }
+
+  /**
+   * Returns <code>true</code> if the ceiling over a point of a room is the underside of the roof, out
+   * of the walls: a cable is laid between the rafters there, as under it it would show in the room.
+   */
+  private boolean isCeilingOnRoof(RunPlan plan, double x, double y, RoofCover roofs) {
+    Room room = getRoomAt(plan.level, x, y);
+    String kind = room != null ? room.getProperty(AssistantShapeCommands.ROOM_CEILING_PROPERTY) : null;
+    return kind != null && kind.startsWith("follow_roof") && Double.isNaN(getWallTopAt(plan, x, y))
+        && getCeilingHeightAt(plan.level, x, y, null) >= roofs.underside - 1.5;
+  }
+
+  /**
+   * Returns the height a run along the walls travels at: <code>height</code>, or just over the ceilings of
+   * the rooms beside its way if each of them has a ceiling of its own and all are lower than that.
+   */
+  private double getHeightOverCeilings(RunPlan plan, List<double []> points, double height) {
+    double needed = Double.NEGATIVE_INFINITY;
+    String [] source = new String [1];
+    for (int i = 1; i < points.size(); i++) {
+      double [] start = points.get(i - 1);
+      double [] end = points.get(i);
+      double flat = Math.hypot(end [0] - start [0], end [1] - start [1]);
+      if (flat < 1 || Math.abs(start [2] - height) > 0.5 || Math.abs(end [2] - height) > 0.5) {
+        continue;
+      }
+      double normalX = (end [1] - start [1]) / flat;
+      double normalY = -(end [0] - start [0]) / flat;
+      int steps = Math.max(1, (int)Math.ceil(flat / 10));
+      for (int step = 0; step <= steps; step++) {
+        double x = start [0] + (end [0] - start [0]) * step / steps;
+        double y = start [1] + (end [1] - start [1]) * step / steps;
+        for (double aside : new double [] {0, -12, 12, -24, 24}) {
+          double sideX = x + normalX * aside;
+          double sideY = y + normalY * aside;
+          if (getRoomAt(plan.level, sideX, sideY) == null) {
+            continue;
+          }
+          source [0] = null;
+          double ceiling = getCeilingHeightAt(plan.level, sideX, sideY, source);
+          if ("the height of the level".equals(source [0])) {
+            // As before
+            return height;
+          }
+          needed = Math.max(needed, ceiling + CEILING_CLEARANCE);
+        }
+      }
+    }
+    return needed > 0 ? Math.min(height, needed) : height;
+  }
+
+  /**
+   * Lowers the parts of the way of a run that would come out of a roof, or lie in it: they follow the
+   * slope a little under its underside. The two ends of the way stay where they are.
+   * @param upperPlan the plan of the level above that the run goes up to, or <code>null</code>
+   * @param rise the elevation of that level above the one of the run
+   * @param lowered gets the roofs the run was lowered under
+   */
+  private List<double []> fitUnderRoofs(List<double []> points, RunPlan lowerPlan, RunPlan upperPlan, double rise,
+                                        double diameter, List<HomePieceOfFurniture> lowered) {
+    if (points.size() < 2 || lowerPlan.getRoofs().isEmpty()) {
+      return points;
+    }
+    double radius = Math.max(0, diameter / 2 - 0.5);
+    List<double []> fitted = new ArrayList<double []>();
+    boolean changed = false;
+    fitted.add(points.get(0));
+    for (int i = 1; i < points.size(); i++) {
+      double [] start = points.get(i - 1);
+      double [] end = points.get(i);
+      if (Double.isNaN(start [2]) || Double.isNaN(end [2])) {
+        fitted.add(end);
+        continue;
+      }
+      RunPlan plan = upperPlan != null && Math.min(start [2], end [2]) >= rise - 30 ? upperPlan : lowerPlan;
+      double planRise = plan == upperPlan ? rise : 0;
+      double flat = Math.hypot(end [0] - start [0], end [1] - start [1]);
+      int steps = flat < 1 ? 1 : (int)Math.ceil(flat / 2);
+      double [][] samples = new double [steps + 1][];
+      boolean segmentChanged = false;
+      for (int step = 0; step <= steps; step++) {
+        double t = (double)step / steps;
+        double x = start [0] + (end [0] - start [0]) * t;
+        double y = start [1] + (end [1] - start [1]) * t;
+        double z = start [2] + (end [2] - start [2]) * t;
+        boolean keptEnd = step == 0 && i == 1 || step == steps && i == points.size() - 1;
+        RoofCover roofs = keptEnd ? null : getRoofOver(plan, x, y, z - planRise);
+        if (roofs != null) {
+          // A little under the roof, or between its rafters over a ceiling that follows it
+          double limit = isCeilingOnRoof(plan, x, y, roofs)
+              ? roofs.underside + Math.min(RAFTER_DEPTH, (roofs.top - roofs.underside) / 3)
+              : roofs.underside - ROOF_CLEARANCE - radius;
+          if (z - planRise > limit + 0.05) {
+            z = Math.floor((limit + planRise) * 10) / 10;
+            segmentChanged = true;
+            if (lowered != null && !lowered.contains(roofs.piece)) {
+              lowered.add(roofs.piece);
+            }
+          }
+        }
+        samples [step] = new double [] {x, y, z};
+      }
+      if (!segmentChanged) {
+        fitted.add(end);
+        continue;
+      }
+      changed = true;
+      // The points where its slope changes
+      double [] last = fitted.get(fitted.size() - 1);
+      if (Math.abs(samples [0][2] - last [2]) > 0.05) {
+        fitted.add(samples [0]);
+        last = samples [0];
+      }
+      int kept = 0;
+      for (int step = 1; step <= steps; step++) {
+        if (step == steps) {
+          fitted.add(samples [step]);
+          break;
+        }
+        // Kept if the points since the last one kept aren't on the line to the next one
+        boolean straight = true;
+        for (int k = kept + 1; k <= step && straight; k++) {
+          double t = (double)(k - kept) / (step + 1 - kept);
+          straight = Math.abs(samples [kept][2] + (samples [step + 1][2] - samples [kept][2]) * t - samples [k][2]) <= 0.15;
+        }
+        if (!straight) {
+          fitted.add(samples [step]);
+          kept = step;
+        }
+      }
+    }
+    return changed ? fitted : points;
+  }
+
+  /**
+   * Returns how far a run is out of the roofs over a point of the level of a plan, <code>height</code>
+   * above its floor: above their top, or in the upper half of their thickness, as a cable laid between
+   * the rafters just above the underside is where it may be. 0 if it isn't.
+   */
+  private double getRoofExcess(RunPlan plan, double x, double y, double height, double radius) {
+    RoofCover roofs = getRoofOver(plan, x, y, height);
+    if (roofs == null) {
+      return 0;
+    }
+    double allowed = Math.min(roofs.top + 0.5, roofs.underside + Math.max(ROOF_CLEARANCE, (roofs.top - roofs.underside) / 2));
+    return Math.max(0, height + radius - allowed);
+  }
+
+  /**
+   * Returns what is wrong with a run that comes out of a roof, or lies in its thickness.
+   */
+  private List<String> getRoofProblems(HomePieceOfFurniture piece, List<double []> points, RunPlan lowerPlan, RunPlan upperPlan,
+                                       double rise) {
+    List<String> problems = new ArrayList<String>();
+    if (points.size() < 2 || lowerPlan.getRoofs().isEmpty()) {
+      return problems;
+    }
+    Map<?, ?> run = getRun(piece);
+    String system = run != null ? String.valueOf(run.get("system")) : "";
+    double radius = 0;
+    try {
+      radius = Math.max(0, ((Double)getRunStyle(system, run != null && run.get("size") != null ? String.valueOf(run.get("size")) : null,
+          null) [1]).doubleValue() / 2 - 0.5);
+    } catch (RuntimeException ex) {
+      // A run of an unknown system: its axis
+    }
+    // For each roof: {above its top, above its underside, first point, last point, length}
+    Map<HomePieceOfFurniture, double []> roofs = new LinkedHashMap<HomePieceOfFurniture, double []>();
+    for (int i = 1; i < points.size(); i++) {
+      double [] start = points.get(i - 1);
+      double [] end = points.get(i);
+      double length = Math.sqrt(Math.pow(end [0] - start [0], 2) + Math.pow(end [1] - start [1], 2) + Math.pow(end [2] - start [2], 2));
+      double flat = Math.hypot(end [0] - start [0], end [1] - start [1]);
+      if (length < 1 || (system.equals("plumbing.dwv") || system.startsWith("hvac")) && flat * 3 < Math.abs(end [2] - start [2])) {
+        // A vent or the flue of an appliance goes out through the roof
+        continue;
+      }
+      RunPlan plan = upperPlan != null && Math.min(start [2], end [2]) >= rise - 30 ? upperPlan : lowerPlan;
+      double planRise = plan == upperPlan ? rise : 0;
+      int steps = Math.max(1, (int)Math.ceil(length / 5));
+      for (int step = 0; step < steps; step++) {
+        double t = (step + 0.5) / steps;
+        double x = start [0] + (end [0] - start [0]) * t;
+        double y = start [1] + (end [1] - start [1]) * t;
+        double z = start [2] + (end [2] - start [2]) * t - planRise;
+        RoofCover cover = getRoofExcess(plan, x, y, z, radius) > 0 ? getRoofCover(plan, x, y) : null;
+        if (cover != null) {
+          // From the first of its points that is out to the last one, or the ends of the part if they are under the roof
+          boolean startOut = getRoofExcess(plan, start [0], start [1], start [2] - planRise, radius) > 0;
+          boolean endOut = getRoofExcess(plan, end [0], end [1], end [2] - planRise, radius) > 0;
+          int first = startOut || !endOut ? i : i + 1;
+          int last = endOut || !startOut ? i + 1 : i;
+          double [] found = roofs.get(cover.piece);
+          if (found == null) {
+            found = new double [] {0, 0, first, last, 0};
+            roofs.put(cover.piece, found);
+          }
+          found [0] = Math.max(found [0], z + radius - cover.top);
+          found [1] = Math.max(found [1], z + radius - cover.underside);
+          found [3] = Math.max(found [3], last);
+          found [4] += length / steps;
+        }
+      }
+    }
+    for (Map.Entry<HomePieceOfFurniture, double []> entry : roofs.entrySet()) {
+      double [] found = entry.getValue();
+      if (found [4] >= 5) {
+        problems.add("[run_through_roof] " + describe(piece) + (found [0] > 0.5
+                ? " is " + format(Math.round(found [0] * 10) / 10.) + " cm above the top of the roof " + describe(entry.getKey())
+                : " lies inside the roof " + describe(entry.getKey()) + ", up to " + format(Math.round(found [1] * 10) / 10.)
+                    + " cm above its underside,")
+            + (found [2] == found [3] ? " at point " + (int)found [2] : " from point " + (int)found [2] + " to point " + (int)found [3]));
+      }
+    }
+    return problems;
   }
 
   /**
@@ -4132,6 +4531,7 @@ final class AssistantDeviceCommands {
             + " cm: the floor is too thin for it there");
       }
     }
+    problems.addAll(getRoofProblems(piece, points, lowerPlan, upperPlan, rise));
     return problems;
   }
 
@@ -4544,7 +4944,17 @@ final class AssistantDeviceCommands {
             + "laid (\"strategy\":\"walls\" makes it follow the walls)";
         return route;
       }
-      route.points = routeLeg(route.plan, walls, from, to, height, slope, cavity, diameter, route);
+      route.plan.fitCeilings = high && !command.has("height");
+      try {
+        route.points = routeLeg(route.plan, walls, from, to, height, slope, cavity, diameter, route);
+      } finally {
+        route.plan.fitCeilings = false;
+      }
+      if (high && walls && route.alongWalls && !Double.isNaN(route.plan.travelHeight) && route.plan.travelHeight < height) {
+        // Just over the ceilings of the rooms on its way
+        height = route.plan.travelHeight;
+        route.height = height;
+      }
       route.way = (high ? "up in the wall, " + (route.alongWalls && walls ? "along the walls " : "across ") + format(height) + " cm above the floor, over the ceiling"
           : "down in the wall, " + (route.alongWalls && walls ? "along the walls " : "across ") + format(-height) + " cm under the floor"
               + (Double.isInfinite(cavity) ? "" : ", inside the floor of " + format(cavity) + " cm over the level below"))
@@ -4583,11 +4993,13 @@ final class AssistantDeviceCommands {
     }
     upperOffset = route.upperPlan.getRiser(upperWall, upperOffset, Math.min(0, upperHeight), Math.max(0, upperHeight));
     RunEnd lowerRiser = new RunEnd();
+    lowerRiser.riser = true;
     lowerRiser.wall = lowerWall;
     lowerRiser.offset = lowerOffset;
     lowerRiser.point = new double [] {lowerWall.getXStart() + (lowerWall.getXEnd() - lowerWall.getXStart()) * lowerOffset / lowerWall.getLength(),
         lowerWall.getYStart() + (lowerWall.getYEnd() - lowerWall.getYStart()) * lowerOffset / lowerWall.getLength(), lowerHeight};
     RunEnd upperRiser = new RunEnd();
+    upperRiser.riser = true;
     upperRiser.wall = upperWall;
     upperRiser.offset = upperOffset;
     upperRiser.point = new double [] {upperWall.getXStart() + (upperWall.getXEnd() - upperWall.getXStart()) * upperOffset / upperWall.getLength(),
@@ -4596,14 +5008,19 @@ final class AssistantDeviceCommands {
     double lowerCavity = high ? Double.POSITIVE_INFINITY : getFloorCavity(lower, lowerEnd.point [0], lowerEnd.point [1]);
     List<double []> lowerLeg;
     List<double []> upperLeg;
-    if (up) {
-      // No fall on the way up
-      lowerLeg = routeLeg(route.plan, walls, lowerEnd, lowerRiser, lowerHeight, 0, lowerCavity, diameter, route);
-      upperLeg = routeLeg(route.upperPlan, walls, upperRiser, upperEnd, upperHeight, 0, upperCavity, diameter, route);
-    } else {
-      upperLeg = routeLeg(route.upperPlan, walls, upperEnd, upperRiser, upperHeight, slope, upperCavity, diameter, route);
-      // The foot of the stack, under the fall of the upper leg
-      lowerLeg = routeLeg(route.plan, walls, lowerRiser, lowerEnd, lowerHeight, slope, lowerCavity, diameter, route);
+    route.plan.fitCeilings = route.upperPlan.fitCeilings = high && !command.has("height");
+    try {
+      if (up) {
+        // No fall on the way up
+        lowerLeg = routeLeg(route.plan, walls, lowerEnd, lowerRiser, lowerHeight, 0, lowerCavity, diameter, route);
+        upperLeg = routeLeg(route.upperPlan, walls, upperRiser, upperEnd, upperHeight, 0, upperCavity, diameter, route);
+      } else {
+        upperLeg = routeLeg(route.upperPlan, walls, upperEnd, upperRiser, upperHeight, slope, upperCavity, diameter, route);
+        // The foot of the stack, under the fall of the upper leg
+        lowerLeg = routeLeg(route.plan, walls, lowerRiser, lowerEnd, lowerHeight, slope, lowerCavity, diameter, route);
+      }
+    } finally {
+      route.plan.fitCeilings = route.upperPlan.fitCeilings = false;
     }
     List<double []> points = new ArrayList<double []>();
     for (double [] point : up ? lowerLeg : upperLeg) {
@@ -4902,6 +5319,18 @@ final class AssistantDeviceCommands {
           }
           level = route.level;
           checkedRoute = route;
+          if (high) {
+            // Under the roof where it comes lower than the way
+            List<HomePieceOfFurniture> roofs = new ArrayList<HomePieceOfFurniture>();
+            route.points = fitUnderRoofs(route.points, route.plan, route.upperPlan, route.rise, diameter, roofs);
+            if (!roofs.isEmpty()) {
+              List<String> roofIds = new ArrayList<String>();
+              for (HomePieceOfFurniture roof : roofs) {
+                roofIds.add(describe(roof));
+              }
+              route.way += ", and under the slope of the roof " + join(roofIds, " and ") + " where it comes lower than that";
+            }
+          }
           paths.add(route.points);
           temperatures.add(runTemperature);
           if (way == null) {
@@ -5543,10 +5972,13 @@ final class AssistantDeviceCommands {
       // cross the open air of a room that is higher, as a vaulted room
       plan.openHeight = upper.getLevel() != level ? height : Double.NaN;
       List<double []> points;
+      // On one level, just over the ceilings of the rooms on its way
+      plan.fitCeilings = upper.getLevel() == level;
       try {
         points = strategy.equals("walls") ? routeRun(plan, from, to, height, 0) : null;
       } finally {
         plan.openHeight = Double.NaN;
+        plan.fitCeilings = false;
       }
       RunRoute levelsRoute = null;
       if (points == null && strategy.equals("walls") && upper.getLevel() != level) {
@@ -5571,6 +6003,9 @@ final class AssistantDeviceCommands {
         }
       }
       points.addAll(upperPoints);
+      // Under the roof where it comes lower than the way
+      points = fitUnderRoofs(points, plan, upper.getLevel() != level ? getPlan(plans, command, upper.getLevel(), false) : null,
+          rise, 1, null);
       if (lower != last) {
         Collections.reverse(points);
       }
@@ -6882,6 +7317,9 @@ final class AssistantDeviceCommands {
           infos.add(problem + ": add_run and route_circuit follow the walls unless \"strategy\":\"direct\"");
         } else if (problem.startsWith("[run_detached]") || problem.startsWith("[drain_uphill]") || problem.startsWith("[run_doubles_back]")) {
           warnings.add(problem);
+        } else if (problem.startsWith("[run_through_roof]")) {
+          warnings.add(problem + ": {\"action\":\"reroute\",\"ids\":[\"" + getId(piece) + "\"]} routes it again under the roof, "
+              + "or modify_run gives its \"points\"");
         } else {
           warnings.add(problem + ": delete it and route it again (add_run, route_circuit), or give its \"points\"");
         }
