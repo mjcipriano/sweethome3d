@@ -1,36 +1,13 @@
 # State of the agent work
 
-Updated 2026-12-07, after the release of 7.52.2. This is a snapshot: trust
+Updated 2026-12-07, after the release of 7.52.3. This is a snapshot: trust
 `gh issue list`, `gh pr list` and `gh release list` over it, and bring it up
 to date in the same pull request as your work. The method is in
 `docs/AGENT_WORKFLOW.md`.
 
 ## In progress
 
-**Pull request #350, branch `fix/items-through-roofs`** (draft, CI green on
-its first six commits). An audit of what comes out through a roof or a
-sloped ceiling as the cables of #347 did:
-
-- runs take another way (other walls, then under the floor) when they can't
-  stay hidden under a slope, answer code `run_no_hidden_way`;
-- walls never fitted to the roof no longer hide a run above the roof;
-- devices stay under a knee wall, the eaves, a sloped or lowered ceiling
-  (`device_above_wall`, `device_above_ceiling` in `check_systems`);
-- 3D framing stops under a sloped wall top; the X-ray picture frames each
-  wall on its own level;
-- `furnish_room` keeps tall furniture out of the slopes;
-- chair rails and wainscots stop where their wall is lower; curtain rods and
-  valances stay under a slope.
-
-Two follow-ups asked by the owner are being added to the same branch:
-
-1. ceiling devices tilted to the slope they are on; fans and pendants plumb
-   on a rod from a mount on the slope;
-2. a wainscot under a gable cut along the sloped top of its wall, and a
-   chair rail ending cleanly where the wall drops below it.
-
-The owner has asked for #350 to be merged and released (7.52.3) once these
-two are in, the pictures have been looked at and CI is green.
+Nothing. The last round (pull request #350) was released as 7.52.3.
 
 ## Open issues
 
@@ -40,6 +17,16 @@ two are in, the pictures have been looked at and CI is green.
 
 ## Released, with checks on the house still wanted
 
+- **7.52.3** (#350, no issue: an audit after #347): what a command places
+  under a roof or a sloped ceiling stays under it. Runs take another way
+  (`run_no_hidden_way`); devices stay under a knee wall or the eaves
+  (`device_above_wall`, `device_above_ceiling`); ceiling devices are tilted
+  to the slope and a fan hangs plumb on a rod; 3D framing stops under a
+  sloped wall top; `furnish_room` keeps tall furniture out of the slopes; a
+  wainscot follows the rake under a cap rail and a chair rail ends with a
+  return. Tested on scratch homes only: nobody has asked the testing agent
+  for a retest on the house yet, and `check_home` / `check_systems` may now
+  report new findings there.
 - **7.52.2** (#346, #347): a run split and joined again follows its devices;
   runs over a ceiling stay under the roof; `run_through_roof`. Retest lists
   are in the last comment of each issue. Tested on scratch homes only.
@@ -73,6 +60,12 @@ Each of these is a candidate for an issue when it matters to the owner.
   whatever the roof; a window across two wall pieces is not seen by
   `run_through_opening`; stud blocking, `add_ceiling`, soffits and headers
   were not examined by the audit.
+- **Devices and moldings under a slope** (#350): a device over a ridge or
+  the break between a slope and a flat part stays level; the mount of a fan
+  is a ball, not a canopy cut to the slope; a tilted device resized in the
+  furniture dialog gets its size in the plan computed again; the return of
+  a chair rail looks like a square end from the front; a window above the
+  raked part of a wainscot cuts it as if it were at full height.
 - **Building systems by hand**: no menu items for `reroute`,
   `migrate_low_voltage`, the stair commands or the door and window options;
   the strings of the newer windows are in English only; no highlight of a
@@ -88,6 +81,7 @@ Each of these is a candidate for an issue when it matters to the owner.
 
 | Version | What |
 |---|---|
+| 7.52.3 | #350: devices, framing, furniture, moldings and runs kept under roofs and sloped ceilings |
 | 7.52.2 | #346, #347: runs under roofs, split and join of runs |
 | 7.52.1 | Door lite and grazed panels |
 | 7.52.0 | #336 plug-in listeners, Screenshot here, fences; #338 door lites, round-top windows, railings and runners on any staircase |
