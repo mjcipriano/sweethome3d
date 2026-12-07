@@ -11,6 +11,18 @@ The source encoding is ISO-8859-1. Preserve that encoding when editing existing
 Java and properties files. New automation and documentation files should use
 UTF-8/ASCII.
 
+## Start Here
+
+An agent that continues work on this repository reads, in this order:
+
+1. this file (layout, build, tests, release automation);
+2. `docs/AGENT_WORKFLOW.md`: how the issue-driven work is done here - from an
+   issue to a draft pull request, when to merge and release, how releases are
+   retested on the owner's house, how to brief helper agents, the pitfalls
+   that already cost something, and the hard limits;
+3. `docs/AGENT_STATUS.md`: what is in progress, which issues are open and what
+   each waits for, and what is known but not done. Update it with your work.
+
 ## Important Directories
 
 - `src/com/eteks/sweethome3d/model`: domain model and persisted home state.
