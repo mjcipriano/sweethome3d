@@ -2441,6 +2441,40 @@ find the place of what two photos show.
 - The place a phone records is often 3 to 10 m off, and its compass a few degrees. Heights aren't
   found from photos: only places in the plan.
 
+### Devices under a roof
+
+A device isn't put where it would come out of the wall, of the ceiling or of
+the roof:
+
+- **On a wall.** A device whose usual height passes the top of its wall, as a
+  switch at 110 cm or a thermostat at 150 cm on a knee wall of 107 cm, is put
+  2 cm under that top. The underside of the roof over the device counts when
+  it is lower, as under the eaves at the outer side of a wall, and so does
+  the ceiling of the room in front of the wall when it has one of its own
+  that is lower (`ceiling_height`, `ceiling_slopes`, a ceiling that follows
+  the roof). The answer gives the height it got and why. `add_device`,
+  `add_symbols`, `auto_layout_systems`, `add_accessory` and a `modify_device`
+  that moves a device to another wall do the same. A `height` that is given
+  is kept, and the answer warns when it passes the wall (`device_above_wall`).
+- **Under a ceiling.** A device of a ceiling has its top at the ceiling over
+  its middle: the height of the room, the underside of the roof where the
+  ceiling follows it, or the slopes of `ceiling_slopes`. It stays level, so
+  under a slope its higher side would enter the ceiling: it is lowered until
+  it enters by 6 cm at most at its lowest side, which leaves a smoke detector
+  at the ceiling and hangs a fan or a return grille under the slope. A roof
+  that comes lower than the ceiling of a room counts too.
+- **Checked.** `check_systems` reports as warnings the device of a wall that
+  passes the top of its wall, the roof over it or the ceiling of its room
+  (`device_above_wall`), and the device of a ceiling whose top is above its
+  ceiling or enters a slope by more than 6 cm (`device_above_ceiling`), as a
+  light left above a ceiling that was lowered. Each line ends with the
+  `modify_device` and the `height` that put the device back. A room that
+  keeps the ceiling of its level may be open to the level above: only a roof
+  limits the devices of its ceiling.
+
+Devices that exist stay where they are until they are moved. A device isn't
+tilted to the slope of its ceiling.
+
 ## Furnishing a room by itself
 
 | Command | What it does |
@@ -3183,7 +3217,9 @@ adds nothing.
 
 **Checks.** `check_systems` gives advice, not a check of a code: a device in
 a door or a window (`device_in_opening`), one behind furniture
-(`device_covered`), a switch far from any door, a room without switch, lights
+(`device_covered`), one that comes out of its wall or of its ceiling
+(`device_above_wall`, `device_above_ceiling`, [below](#devices-under-a-roof)),
+a switch far from any door, a room without switch, lights
 no switch controls, a wall space too far from an outlet (`outlet_spacing`),
 an outlet without GFCI in a wet room (`gfci_missing`), a bedroom without
 smoke detector, a device on a circuit that isn't defined, a circuit whose

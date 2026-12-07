@@ -124,8 +124,11 @@ final class AssistantDeviceCommands {
         + "puts it at the latch side of that door, \"distance\" cm from its casing (15 by default). With \"x\" and \"y\" and no wall, "
         + "a device of a wall joins the wall whose face is at 30 cm at most from that point, on the side of the point, and follows "
         + "it; \"free\":true leaves it at the point on no wall, and no wall in reach is an error. A device of a ceiling given by "
-        + "\"x\" and \"y\" hangs under the ceiling of its room at that point - its own height, or the slope of the roof it follows - "
-        + "and the answer tells which. \"height\" may be negative, down to -300, on the outer side of a wall, for a hose bib or an "
+        + "\"x\" and \"y\" hangs under the ceiling of its room at that point - its own height, the slope of the roof it follows "
+        + "or the slopes it got with ceiling_slopes - and the answer tells which; it stays level, so under a ceiling that slopes "
+        + "it is lowered until it enters the ceiling by 6 cm at most at its lowest side. A device of a wall whose usual height "
+        + "passes the top of its wall (a switch on a knee wall), the roof over it (under the eaves) or the ceiling of its room "
+        + "is put 2 cm under it, and the answer says so; a \"height\" that is given is kept and told (device_above_wall). \"height\" may be negative, down to -300, on the outer side of a wall, for a hose bib or an "
         + "outlet over a ground lower than the floor; \"height_from\":\"grade\" measures it from the ground. \"gfci\":\"load\" "
         + "marks an outlet protected from the load side of a GFCI before it. A device given by \"x\" and \"y\" goes to the "
         + "selected level if it has a room there, else to the only level that has one, and the answer names it; out of "
@@ -186,7 +189,9 @@ final class AssistantDeviceCommands {
         + "out and why, and adds nothing)\n"
         + "  {\"action\":\"check_systems\",\"rooms\":[\"R10\"],\"severity\":\"warning|info\"}  (advice about the devices, not a check of a code; "
         + "\"severity\":\"warning\" lists the warnings only, the first line still counts everything: a device in a door or "
-        + "a window, one hidden behind furniture, a switch far from any door, a room without switch or whose lights no switch "
+        + "a window, one hidden behind furniture, one that passes the top of its wall, the roof over it or the ceiling of its room "
+        + "(device_above_wall), one of a ceiling whose top is above its ceiling or enters a ceiling that slopes by more than 6 cm "
+        + "(device_above_ceiling), each with the modify_device that puts it back, a switch far from any door, a room without switch or whose lights no switch "
         + "controls, a wall space farther than 183 cm from an outlet, an outlet without GFCI in a wet room, a bedroom without smoke "
         + "detector, a device on a circuit that isn't defined, a circuit whose known loads - the ones given with \"load\", its lights "
         + "and its fixed devices - are over 80 % of its breaker, with what the figure is made of (receptacles at a nominal 180 VA "
@@ -703,6 +708,15 @@ final class AssistantDeviceCommands {
           return !Double.isNaN(flat) ? Math.min(flat, underside) : underside;
         }
       }
+      double sloped = HomeRoofs.getSlopedCeilingHeight(room, x, y);
+      if (!Double.isNaN(sloped) && sloped > 0) {
+        // The slopes the room got with ceiling_slopes
+        if (source != null) {
+          source [0] = !Double.isNaN(flat) && sloped >= flat - 0.05 ? "the flat part of the ceiling of " + label
+              : "the ceiling of " + label + " under its slope";
+        }
+        return sloped;
+      }
       if (kind != null && !Double.isNaN(flat) && flat > 0) {
         if (source != null) {
           source [0] = "the flat part of the ceiling of " + label + " (lower under its slopes)";
@@ -721,6 +735,154 @@ final class AssistantDeviceCommands {
       source [0] = "the height of the level";
     }
     return getCeilingHeight(level, null);
+  }
+
+  // ---- Devices under a sloped ceiling or a low wall ----
+
+  /** A device of a ceiling that stays level enters a ceiling that slopes by this much at most, in cm. */
+  static final double CEILING_EMBED = 6;
+  /** A device of a wall stays this far under the top of its wall, in cm. */
+  static final double WALL_TOP_MARGIN = 2;
+
+  /**
+   * Returns the roofs built by add_roof, the hidden ones too, which devices stay under.
+   */
+  List<HomeRoofs.Roof> getDeviceRoofs() {
+    return HomeRoofs.get(this.home, true);
+  }
+
+  /**
+   * Returns the height above the floor of a level of the underside of the lowest roof over a point,
+   * or NaN if no roof is over it at least 30 cm above the floor.
+   */
+  private static double getRoofUnderside(List<HomeRoofs.Roof> roofs, Level level, double x, double y) {
+    if (roofs.isEmpty()) {
+      return Double.NaN;
+    }
+    double floor = HomeDefects.getElevation(level);
+    return HomeRoofs.getCeilingElevation(roofs, x, y, floor + 30) - floor;
+  }
+
+  /**
+   * Returns the height above the floor of the top of a device of a ceiling at a point: the ceiling
+   * over its middle, lowered where the ceiling slopes or a roof comes lower so that the device, which
+   * stays level, enters the ceiling by {@link #CEILING_EMBED} cm at most at the lowest side of its box -
+   * it would come out of the roof behind the ceiling otherwise.
+   * @param angle the angle of the device in radians
+   * @param source if not <code>null</code>, gets what the height was read from
+   */
+  double getCeilingMountHeight(Level level, double x, double y, double width, double depth, double angle, String [] source) {
+    double ceiling = getCeilingHeightAt(level, x, y, source);
+    double lowest = getLowestCeilingOver(level, x, y, width, depth, angle, getDeviceRoofs(), true);
+    if (lowest + CEILING_EMBED < ceiling - 0.05) {
+      if (source != null) {
+        source [0] += "; it stays level, " + format(Math.round((ceiling - lowest - CEILING_EMBED) * 10) / 10.)
+            + " cm under the ceiling at its middle, as the ceiling or the roof over it comes down to "
+            + format(Math.round(lowest * 10) / 10.) + " cm over its lowest side";
+      }
+      return lowest + CEILING_EMBED;
+    }
+    return ceiling;
+  }
+
+  /**
+   * Returns the lowest height of the ceiling of the room around a point, and of the roofs, over the box
+   * of a device: its middle, its corners and the points between them that are in the room.
+   * @param roomCeiling <code>false</code> to read the roofs only, for a room that has no ceiling of its
+   *          own and may be open to the level above; the height is infinite if no roof is over the device
+   */
+  double getLowestCeilingOver(Level level, double x, double y, double width, double depth, double angle, List<HomeRoofs.Roof> roofs,
+                              boolean roomCeiling) {
+    double lowest = roomCeiling ? getCeilingHeightAt(level, x, y, null) : Double.POSITIVE_INFINITY;
+    Room room = getRoomAt(level, x, y);
+    double cos = Math.cos(angle);
+    double sin = Math.sin(angle);
+    for (int i = 0; i <= 4; i++) {
+      for (int j = 0; j <= 4; j++) {
+        double dx = (i - 2) * width / 4;
+        double dy = (j - 2) * depth / 4;
+        double sampleX = x + dx * cos - dy * sin;
+        double sampleY = y + dx * sin + dy * cos;
+        if (roomCeiling && room != null && getRoomAt(level, sampleX, sampleY) == room) {
+          lowest = Math.min(lowest, getCeilingHeightAt(level, sampleX, sampleY, null));
+        }
+        if (room == null || room.containsPoint((float)sampleX, (float)sampleY, 0)) {
+          double underside = getRoofUnderside(roofs, level, sampleX, sampleY);
+          if (underside < lowest) {
+            lowest = underside;
+          }
+        }
+      }
+    }
+    return lowest;
+  }
+
+  /**
+   * Returns what a device of a wall stays under: {the height above the floor, 0 for the top of the wall,
+   * 1 for the underside of a roof or 2 for the ceiling of its room}. It's the lowest top of the wall along
+   * the device, the underside of the roof over the device if it's lower, as under the eaves at the outer
+   * side of a wall, or the ceiling of the room in front of the wall if it's lower still, as a ceiling
+   * with slopes or a lowered one.
+   * @param offset the distance from the start of the wall to the middle of the device
+   */
+  double [] getWallMountLimit(HomePieceOfFurniture piece, Wall wall, double offset, List<HomeRoofs.Roof> roofs) {
+    double limit = Math.min(getWallTop(wall, Math.max(0, offset - piece.getWidth() / 2)),
+        getWallTop(wall, Math.min(wall.getLength(), offset + piece.getWidth() / 2)));
+    double roof = 0;
+    if (!roofs.isEmpty()) {
+      List<float []> points = new ArrayList<float []>(Arrays.asList(piece.getPoints()));
+      points.add(new float [] {piece.getX(), piece.getY()});
+      for (float [] point : points) {
+        double underside = getRoofUnderside(roofs, wall.getLevel(), point [0], point [1]);
+        if (underside < limit - 0.05) {
+          limit = underside;
+          roof = 1;
+        }
+      }
+    }
+    if (getRoomAt(wall.getLevel(), piece.getX(), piece.getY()) != null) {
+      // The ceiling a room has of its own: a room open to the level above keeps the height of its level
+      String [] source = {null};
+      double ceiling = getCeilingHeightAt(wall.getLevel(), piece.getX(), piece.getY(), source);
+      if (ceiling < limit - 0.05 && !"the height of the level".equals(source [0])) {
+        limit = ceiling;
+        roof = 2;
+      }
+    }
+    return new double [] {limit, roof};
+  }
+
+  /**
+   * Lowers a device or an accessory that was just put on a wall at the usual height if its top passes
+   * the top of the wall there, as on a knee wall under a roof, or the roof over it: it would show above
+   * the wall, on the roof. A piece that got its height from the command stays where it is.
+   * @param asked <code>true</code> if the command gave the height
+   * @return what to tell about it, or an empty string
+   */
+  String fitUnderWallTop(HomePieceOfFurniture piece, Wall wall, double offset, boolean asked) {
+    if (wall == null || !HomeQuantities.isStraight(wall) || wall.getLength() < 1) {
+      return "";
+    }
+    double [] limit = getWallMountLimit(piece, wall, offset, getDeviceRoofs());
+    double top = piece.getElevation() + piece.getHeight();
+    if (top <= limit [0] - WALL_TOP_MARGIN + 0.05) {
+      return "";
+    }
+    String limitText = (limit [1] == 0 ? "the top of the wall " + getId(wall) : limit [1] == 1 ? "the underside of the roof over it"
+        : "the ceiling of the room in front of the wall " + getId(wall)) + ", " + format(Math.round(limit [0] * 10) / 10.) + " cm high there";
+    if (asked) {
+      return top > limit [0] + 0.5 ? ". Warning [device_above_wall]: its top, " + format(Math.round(top * 10) / 10.)
+          + " cm above the floor, passes " + limitText + ": it shows above the wall, or on the roof over it" : "";
+    }
+    double usual = piece.getElevation() + piece.getHeight() / 2;
+    double elevation = Math.max(0, limit [0] - WALL_TOP_MARGIN - piece.getHeight());
+    piece.setElevation((float)elevation);
+    if (elevation + piece.getHeight() > limit [0] + 0.05) {
+      return ". Warning [device_above_wall]: it is " + format(Math.round(piece.getHeight() * 10) / 10.) + " cm high and stands on the floor, but "
+          + "passes " + limitText + ": it shows above the wall, or on the roof over it";
+    }
+    return ", lowered from the usual " + format(Math.round(usual * 10) / 10.) + " cm to stay under " + limitText
+        + " (\"height\" puts it elsewhere)";
   }
 
   // ---- Walls ----
@@ -1138,6 +1300,7 @@ final class AssistantDeviceCommands {
     }
   }
 
+  private static final String LOWERED_REMARK = "the devices of a wall lower than their usual height are under its top";
   private static final List<String> ADD_DEVICE_KEYS = Arrays.asList("action", "type", "wall", "offset", "from", "side", "height",
       "elevation", "height_from", "gang", "style", "plate", "circuit", "controls", "status", "source", "load", "watts", "gfci",
       "label", "beside", "distance", "x", "y", "free", "angle", "level", "notes", "amps", "spaces", "mount", "outside", "snap",
@@ -1223,6 +1386,7 @@ final class AssistantDeviceCommands {
     double y = command.getDouble("y", Double.NaN);
     double height;
     String [] heightReason = {""};
+    String wallTopReason = "";
     String label = command.getString("label") != null && command.getString("label").trim().length() > 0
         ? command.getString("label").trim() : null;
     getStatus(command);
@@ -1417,6 +1581,9 @@ final class AssistantDeviceCommands {
       piece.setProperty(HOST_PROPERTY, formatHost(wall, left, offset));
       place = "on the " + (left ? "left" : "right") + " side of the wall " + getId(wall) + nearReason + sideReason + ", "
           + format(offset) + " cm from its start" + offsetReason + (nearWall != null ? ", which it follows" : "");
+      if (type.mount == AssistantSymbols.WALL) {
+        wallTopReason = fitUnderWallTop(piece, wall, offset, !Double.isNaN(height));
+      }
     } else {
       if (!AssistantCommandExecutor.coordinateSane(x) || !AssistantCommandExecutor.coordinateSane(y)
           || Double.isNaN(x) || Double.isNaN(y)) {
@@ -1433,6 +1600,12 @@ final class AssistantDeviceCommands {
       }
       String [] ceilingSource = {null};
       double ceiling = getCeilingHeightAt(level, x, y, ceilingSource);
+      if (type.mount == AssistantSymbols.CEILING && Double.isNaN(height)) {
+        // Under the lowest side of a ceiling that slopes
+        double angle = Math.toRadians(command.getDouble("angle", 0));
+        AssistantGeneratedModel model = (AssistantGeneratedModel)getModel(type, options, angle) [0];
+        ceiling = getCeilingMountHeight(level, x, y, model.getWidth(), model.getDepth(), angle, ceilingSource);
+      }
       piece = createDevice(type, options, level, x, y, Math.toRadians(command.getDouble("angle", 0)), height,
           ceiling, null, label, command.getString("circuit"));
       place = "at (" + format(x) + ", " + format(y) + ")"
@@ -1450,12 +1623,65 @@ final class AssistantDeviceCommands {
       controls = "; " + setControls(Collections.singletonList(piece), command.getStringList("controls"), true, notes);
     }
     notes.add("Added the " + type.category + " symbol " + getId(piece) + " \"" + piece.getName() + "\" (" + type.name + ") "
-        + place + ", " + describeHeight(type, piece) + heightReason [0]
+        + place + ", " + describeHeight(type, piece) + heightReason [0] + wallTopReason
         + (piece.getProperty(AssistantScheduleCommands.SYMBOL_CIRCUIT_PROPERTY) != null
             ? ", circuit \"" + piece.getProperty(AssistantScheduleCommands.SYMBOL_CIRCUIT_PROPERTY) + "\"" : "")
         + (AssistantDevices.hasPlate(type) && (command.has("plate") || command.has("gang") || command.has("style"))
             ? ": " + describeKind(type, piece) : "")
         + controls + describeUnknownCircuit(piece) + levelReason [0]);
+  }
+
+  /**
+   * Returns what check_systems tells about a device that passes the top of its wall or the roof over it
+   * (device_above_wall), as a switch at its usual height on a knee wall, or the ceiling over it
+   * (device_above_ceiling), as a light put at the height of the level in a room whose ceiling is lower
+   * or slopes; <code>null</code> otherwise.
+   * @param roofs the roofs of {@link #getDeviceRoofs()}
+   */
+  String getAboveProblem(HomePieceOfFurniture device, AssistantSymbols.Type type, Wall wall, List<HomeRoofs.Roof> roofs) {
+    double top = device.getElevation() + device.getHeight();
+    if (type.mount == AssistantSymbols.WALL && wall != null && HomeQuantities.isStraight(wall) && wall.getLength() >= 1
+        && wall.getLevel() == device.getLevel()) {
+      double offset;
+      try {
+        offset = Double.parseDouble(device.getProperty(HOST_PROPERTY).split(";") [2]);
+      } catch (RuntimeException ex) {
+        return null;
+      }
+      double [] limit = getWallMountLimit(device, wall, offset, roofs);
+      // A little into the underside of the eaves isn't told
+      if (top > limit [0] + (limit [1] == 0 ? 0.5 : 3)) {
+        double center = Math.max(device.getHeight() / 2, limit [0] - WALL_TOP_MARGIN - device.getHeight() / 2);
+        return "[device_above_wall] " + describe(device) + " passes "
+            + (limit [1] == 0 ? "the top of the wall " + getId(wall) : limit [1] == 1 ? "the underside of the roof over it, on the wall " + getId(wall) + ","
+                : "the ceiling of the room in front of the wall " + getId(wall))
+            + " by " + format(Math.round((top - limit [0]) * 10) / 10.) + " cm: its top is " + format(Math.round(top * 10) / 10.)
+            + " cm above the floor and " + (limit [1] == 0 ? "the wall is " : limit [1] == 1 ? "that roof is " : "that ceiling is ")
+            + format(Math.round(limit [0] * 10) / 10.) + " cm high there, so it shows above the wall, on the roof over it, or is hidden "
+            + "behind the ceiling - {\"action\":\"modify_device\",\"id\":\""
+            + getId(device) + "\",\"height\":" + format(Math.floor(center * 10) / 10.) + "} puts it under it";
+      }
+    } else if (type.mount == AssistantSymbols.CEILING && device.getLevel() != null
+               && getRoomAt(device.getLevel(), device.getX(), device.getY()) != null) {
+      String [] source = {null};
+      double ceiling = getCeilingHeightAt(device.getLevel(), device.getX(), device.getY(), source);
+      // A room without a ceiling of its own may be open to the level above: the roofs are its limit
+      boolean ownCeiling = !"the height of the level".equals(source [0]);
+      double lowest = getLowestCeilingOver(device.getLevel(), device.getX(), device.getY(), device.getWidth(), device.getDepth(),
+          device.getAngle(), roofs, ownCeiling);
+      double allowed = ownCeiling ? Math.min(ceiling, lowest + CEILING_EMBED) : lowest + CEILING_EMBED;
+      if (top > allowed + 1) {
+        return "[device_above_ceiling] " + describe(device) + " is above its ceiling: its top is " + format(Math.round(top * 10) / 10.)
+            + " cm above the floor, and " + (ownCeiling
+                ? source [0] + " is " + format(Math.round(ceiling * 10) / 10.) + " cm high over its middle"
+                    + (lowest < ceiling - 0.5 ? ", the ceiling or the roof coming down to " + format(Math.round(lowest * 10) / 10.)
+                        + " cm over its lowest side" : "")
+                : "the underside of the roof over it comes down to " + format(Math.round(lowest * 10) / 10.) + " cm over its lowest side")
+            + ", so it is hidden in the ceiling, or comes out of the roof behind it - {\"action\":\"modify_device\",\"id\":\""
+            + getId(device) + "\",\"height\":" + format(Math.floor(allowed * 10) / 10.) + "} puts its top there";
+      }
+    }
+    return null;
   }
 
   /**
@@ -1573,7 +1799,7 @@ final class AssistantDeviceCommands {
           newPoint = new double [] {x, y};
           if (type.mount == AssistantSymbols.CEILING && Double.isNaN(height)) {
             String [] ceilingSource = {null};
-            newCeiling = getCeilingHeightAt(newLevel, x, y, ceilingSource);
+            newCeiling = getCeilingMountHeight(newLevel, x, y, piece.getWidth(), piece.getDepth(), piece.getAngle(), ceilingSource);
             heightReason [0] = ", its top " + format(newCeiling) + " cm above the floor, " + ceilingSource [0];
           }
           place = ", at (" + format(x) + ", " + format(y) + ")"
@@ -1637,6 +1863,7 @@ final class AssistantDeviceCommands {
       final float [] oldPlace = {piece.getX(), piece.getY(), piece.getElevation()};
       final Level oldLevel = piece.getLevel();
       final IOException [] failure = {null};
+      final String [] wallTopReason = {""};
       change(piece, new Runnable() {
           public void run() {
             try {
@@ -1694,6 +1921,10 @@ final class AssistantDeviceCommands {
                   piece.setLevel(newWall.getLevel());
                 }
                 piece.setProperty(HOST_PROPERTY, formatHost(newWall, newLeft, newOffset));
+                if (type.mount == AssistantSymbols.WALL) {
+                  // Under the top of the wall it moved to, or told if its height was asked
+                  wallTopReason [0] = fitUnderWallTop(piece, newWall, newOffset, !Double.isNaN(height));
+                }
               } else if (movedPoint != null) {
                 piece.setX((float)movedPoint [0]);
                 piece.setY((float)movedPoint [1]);
@@ -1722,8 +1953,17 @@ final class AssistantDeviceCommands {
         throw failure [0];
       }
       tally [4]++;
+      if (wallTopReason [0].length() == 0 && !Double.isNaN(height) && type.mount == AssistantSymbols.WALL
+          && getHostWall(piece.getProperty(HOST_PROPERTY)) != null) {
+        // A height asked above the top of the wall it stays on
+        String above = getAboveProblem(piece, type, getHostWall(piece.getProperty(HOST_PROPERTY)), getDeviceRoofs());
+        if (above != null) {
+          wallTopReason [0] = ". Warning " + above.substring(0, above.indexOf(" - {"));
+        }
+      }
       done.add(describe(piece) + " (" + describeKind(type, piece) + place
           + (Double.isNaN(height) ? heightReason [0] : ", " + describeHeight(type, piece) + heightReason [0])
+          + (wallTopReason [0].startsWith(",") ? ", " + describeHeight(type, piece) + wallTopReason [0] : wallTopReason [0])
           + (newSystem.equals(oldSystem) ? "" : ", moved from the system " + oldSystem + " to " + newSystem
               + ": its layer, its tags and the schedules follow") + ")"
           + describeUnknownCircuit(piece));
@@ -3516,13 +3756,15 @@ final class AssistantDeviceCommands {
     piece.setY((float)place [1]);
     piece.setAngle((float)place [2]);
     piece.setElevation((float)Math.max(0, height - plateCenter));
+    String wallTopReason = fitUnderWallTop(piece, wall, offset, command.has("height"));
+    height = piece.getElevation() + plateCenter;
     piece.setProperty(HomeItemTags.TAGS_PROPERTY, "bath_accessory");
     piece.setDescription(name + ": " + described);
     this.executor.getShapeCommands().add(piece);
     tally [0]++;
     notes.add("Added the " + type.replace('_', ' ') + " " + getId(piece) + " \"" + piece.getName() + "\": " + described + ", on the "
         + (left ? "left" : "right") + " side of the wall " + getId(wall) + placeReason + ", " + format(offset)
-        + " cm from its start, its mounting plate " + format(height) + " cm above the floor"
+        + " cm from its start, its mounting plate " + format(Math.round(height * 10) / 10.) + " cm above the floor" + wallTopReason
         + (finish != null ? ", " + finish : "") + ". It is a piece of furniture: move, set_color and delete change it");
   }
 
@@ -7318,11 +7560,24 @@ final class AssistantDeviceCommands {
           AssistantDevices.Options deviceOptions = AssistantDevices.isSwitch(proposal.type)
               ? new AssistantDevices.Options(options.plate, options.style != null ? options.style : "toggle", 1, false)
               : new AssistantDevices.Options(options.plate, null, 1, false);
+          double proposalCeiling = ceiling;
+          if (proposal.wall == null && proposal.type.mount == AssistantSymbols.CEILING) {
+            // The ceiling over the device, which may follow a roof or have slopes
+            AssistantGeneratedModel model = (AssistantGeneratedModel)getModel(proposal.type, deviceOptions, proposal.angle) [0];
+            proposalCeiling = getCeilingMountHeight(room.getLevel(), proposal.x, proposal.y, model.getWidth(), model.getDepth(),
+                proposal.angle, null);
+          }
           proposal.piece = createDevice(proposal.type, deviceOptions, room.getLevel(), proposal.x, proposal.y, proposal.angle,
-              proposal.height, ceiling, normal != null ? new double [] {normal [3], normal [4]} : null, null,
+              proposal.height, proposalCeiling, normal != null ? new double [] {normal [3], normal [4]} : null, null,
               AssistantDevices.isOnCircuit(proposal.type) ? command.getString("circuit") : null);
           if (proposal.wall != null) {
             proposal.piece.setProperty(HOST_PROPERTY, formatHost(proposal.wall, proposal.left, proposal.offset));
+            if (proposal.type.mount == AssistantSymbols.WALL) {
+              String lowered = fitUnderWallTop(proposal.piece, proposal.wall, proposal.offset, false);
+              if (lowered.length() > 0 && !remarks.contains(LOWERED_REMARK)) {
+                remarks.add(LOWERED_REMARK);
+              }
+            }
           }
           proposal.piece.setProperty(STATUS_PROPERTY, status != null ? status : "proposed");
           if (proposal.gfci != null) {
@@ -7444,6 +7699,7 @@ final class AssistantDeviceCommands {
     List<String> infos = new ArrayList<String>();
     List<Map<String, Object>> circuits = getCircuits();
     List<HomePieceOfFurniture> allDevices = getDevices();
+    List<HomeRoofs.Roof> deviceRoofs = getDeviceRoofs();
     HomeQuantities quantities = new HomeQuantities(this.home);
     Map<Room, List<HomeQuantities.Facing>> roomFacings = new LinkedHashMap<Room, List<HomeQuantities.Facing>>();
     for (Room room : rooms) {
@@ -7478,6 +7734,10 @@ final class AssistantDeviceCommands {
         if (cover != null) {
           infos.add("[device_covered] " + id + " is behind " + describe(cover));
         }
+      }
+      String above = getAboveProblem(device, type, wall, deviceRoofs);
+      if (above != null) {
+        warnings.add(above);
       }
       String circuit = device.getProperty(AssistantScheduleCommands.SYMBOL_CIRCUIT_PROPERTY);
       if (circuit != null && !circuits.isEmpty() && findCircuit(circuits, circuit) == null) {
