@@ -1,5 +1,19 @@
 # Changelog
 
+## [7.52.3](https://github.com/mjcipriano/sweethome3d/compare/v7.52.2...v7.52.3) (2026-12-07)
+
+
+### Bug Fixes
+
+* a run lowered under a roof takes another way than across a window, and unfitted walls no longer hide a run above the roof ([2bbe348](https://github.com/mjcipriano/sweethome3d/commit/2bbe348d302dd6a32a6667e40d22d14142b17db8))
+* a wainscot follows the rake of a wall under a cap rail, and a chair rail ends with a return ([9dc797b](https://github.com/mjcipriano/sweethome3d/commit/9dc797bc39fd24c2d9209a0e480c0245c9533835))
+* devices stay under a knee wall, the eaves and a sloped or lowered ceiling, and check_systems tells the ones that don't ([8e1c3a8](https://github.com/mjcipriano/sweethome3d/commit/8e1c3a8efb95a25e575c6c5c67ab3f7e41aa9317))
+* devices, framing, furniture and moldings stay under roofs and sloped ceilings, and runs take another way ([ec00188](https://github.com/mjcipriano/sweethome3d/commit/ec00188384244efca9ed3a7609e19148ed2c41c8))
+* furnish_room keeps tall furniture out of the slopes, and check_home tells furniture above a sloped or lowered ceiling ([a10dde0](https://github.com/mjcipriano/sweethome3d/commit/a10dde0be6a6d505e6ee413e15d90e1554443933))
+* moldings stop where their wall is lower than them, and curtain rods and valances stay under a slope ([bbcf559](https://github.com/mjcipriano/sweethome3d/commit/bbcf559e56e21d6e1d67bdb1c868d99c0f2ea95e))
+* the devices of a ceiling that slopes lie on the slope, and a fan hangs plumb from it on a rod ([74702e6](https://github.com/mjcipriano/sweethome3d/commit/74702e693ee6faa75ec3ed976b3e7208bae4050a))
+* the framing shown in 3D stops under the sloped top of a wall, and each wall is framed on its own level in the X-ray picture ([51f9739](https://github.com/mjcipriano/sweethome3d/commit/51f97399d2dc1a79685614931006779a48d737c0))
+
 ## [7.52.2](https://github.com/mjcipriano/sweethome3d/compare/v7.52.1...v7.52.2) (2026-12-07)
 
 
