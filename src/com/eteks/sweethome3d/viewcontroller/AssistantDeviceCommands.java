@@ -3790,8 +3790,24 @@ final class AssistantDeviceCommands {
       double depth = HomeWallStuds.getDepth(wall, layout);
       List<Map<String, Object>> parts = new ArrayList<Map<String, Object>>();
       for (HomeWallStuds.Member member : HomeWallStuds.getMembers(wall, layout, quantity)) {
-        parts.add(framingPart(member.getPosition() - length / 2, member.getBottom(), member.getEnd() - member.getStart(), depth,
-            member.getTop() - member.getBottom(), member.getKind() == HomeWallStuds.Kind.HEADER ? 0xC9A56A : 0xD9B77E));
+        // Under the top of a wall that slopes: {bottom at its start, bottom at its end, top at its start, top at its end}
+        double [] heights = HomeWallStuds.getHeights(this.home, wall, member);
+        double memberLength = member.getEnd() - member.getStart();
+        int color = member.getKind() == HomeWallStuds.Kind.HEADER ? 0xC9A56A : 0xD9B77E;
+        if (Math.abs(heights [1] - heights [0]) > 0.05 && memberLength > 1) {
+          // The top plate along the slope: a board turned around its middle, its right side up where the wall rises
+          double angle = Math.atan2(heights [1] - heights [0], memberLength);
+          double thickness = (heights [2] - heights [0]) * Math.cos(angle);
+          Map<String, Object> part = framingPart(member.getPosition() - length / 2,
+              (heights [0] + heights [1] + heights [2] + heights [3]) / 4 - thickness / 2, memberLength / Math.cos(angle), depth, thickness, color);
+          part.put("roll", Double.valueOf(-Math.toDegrees(angle)));
+          parts.add(part);
+        } else {
+          double top = Math.min(heights [2], heights [3]);
+          if (top - heights [0] > 0.5) {
+            parts.add(framingPart(member.getPosition() - length / 2, heights [0], memberLength, depth, top - heights [0], color));
+          }
+        }
       }
       if (parts.isEmpty()) {
         // A round wall, or a wall too small

@@ -3496,7 +3496,9 @@ one.
   - `"studs":true` adds the framing of the straight walls: a bottom plate, a
     double top plate, the studs of the layout stored by `set_wall_studs`
     ([Studs of walls](#studs-of-walls)), and king studs, a header and a sill
-    at each door and window. A wall without layout gets studs every 40.64 cm
+    at each door and window. Under the top of a wall that slopes, as a gable
+    fitted to its roof, the top plate follows the slope and the studs stop
+    under it; the framing of each wall is drawn on the level of the wall. A wall without layout gets studs every 40.64 cm
     (16 in; `stud_spacing` changes it) from its start: where studs would be
     by the usual rules, not where they are.
 - `system_schedule` with `"type":"materials"` lists the devices by type and

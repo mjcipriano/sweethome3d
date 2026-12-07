@@ -183,4 +183,72 @@ public class WallFraming3DTest {
     assertEquals(0, framing.getFramedWallCount());
     framing.dispose();
   }
+
+  /**
+   * The framing of a wall whose top slopes, as the wall of a gable fitted to its roof, stops under
+   * that top: its studs came out of it, up to the mean height of the wall.
+   */
+  @Test
+  public void testFramingStopsUnderTheTopOfAWallThatSlopes() {
+    Home home = new Home(250);
+    // 100 cm high at its start and 300 cm at its end
+    Wall wall = new Wall(0, 100, 400, 100, 12, 100);
+    wall.setHeightAtEnd(300f);
+    home.addWall(wall);
+    home.setProperty(HomeWallStuds.SHOWN_PROPERTY, "true");
+    home.getEnvironment().setWallsAlpha(0.75f);
+    Group root = createRoot();
+    WallFraming3D framing = new WallFraming3D(home, root, null);
+    framing.update();
+    assertEquals(1, root.numChildren());
+    Node branch = root.getChild(0);
+    int higher = 0;
+    for (int i = 0; i < ((Group)branch).numChildren(); i++) {
+      GeometryArray geometry = (GeometryArray)((Shape3D)((Group)branch).getChild(i)).getGeometry();
+      float [] coordinates = new float [geometry.getVertexCount() * 3];
+      geometry.getCoordinates(0, coordinates);
+      for (int j = 0; j < coordinates.length; j += 3) {
+        // x along the wall and y up
+        float top = 100 + 200 * coordinates [j] / 400;
+        assertTrue(coordinates [j] + " " + coordinates [j + 1] + " " + top, coordinates [j + 1] <= top + 0.01f);
+        if (coordinates [j + 1] > 200.01f) {
+          higher++;
+        }
+      }
+    }
+    assertTrue("Up to the top of the wall where it is higher than its mean height", higher > 0);
+    float [] bounds = getBounds(branch);
+    assertEquals(Arrays.toString(bounds), 300, bounds [4], 0.01f);
+
+    // The heights of its members: the top plate follows the slope, and the studs stop under it
+    int studs = 0;
+    for (HomeWallStuds.Member member : HomeWallStuds.getMembers(home, wall, HomeWallStuds.DEFAULT_SPACING)) {
+      double [] heights = HomeWallStuds.getHeights(home, wall, member);
+      double startTop = 100 + 200 * member.getStart() / 400;
+      double endTop = 100 + 200 * member.getEnd() / 400;
+      if (member.getKind() == HomeWallStuds.Kind.TOP_PLATE) {
+        assertEquals(100, heights [2], 0.01);
+        assertEquals(300, heights [3], 0.01);
+        assertEquals(100 - 2 * HomeWallStuds.STUD_THICKNESS, heights [0], 0.01);
+      } else if (member.isFullStud()) {
+        studs++;
+        assertEquals(startTop - 2 * HomeWallStuds.STUD_THICKNESS, heights [2], 0.01);
+        assertEquals(endTop - 2 * HomeWallStuds.STUD_THICKNESS, heights [3], 0.01);
+        assertEquals(member.getBottom(), heights [0], 0.001);
+      } else {
+        assertEquals(member.getTop(), heights [2], 0.001);
+      }
+    }
+    assertTrue(studs > 5);
+    // A wall with a level top keeps the heights of its members
+    wall.setHeightAtEnd(null);
+    for (HomeWallStuds.Member member : HomeWallStuds.getMembers(home, wall, HomeWallStuds.DEFAULT_SPACING)) {
+      double [] heights = HomeWallStuds.getHeights(home, wall, member);
+      assertEquals(member.getBottom(), heights [0], 0);
+      assertEquals(member.getBottom(), heights [1], 0);
+      assertEquals(member.getTop(), heights [2], 0);
+      assertEquals(member.getTop(), heights [3], 0);
+    }
+    framing.dispose();
+  }
 }

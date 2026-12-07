@@ -214,15 +214,16 @@ public class WallFraming3D {
       (member.isAsBuilt() ? asBuiltMembers : assumedMembers).add(member);
     }
     if (!asBuiltMembers.isEmpty()) {
-      branch.addChild(createShape(wall, asBuiltMembers, depth, elevation, this.asBuiltAppearance));
+      branch.addChild(createShape(this.home, wall, asBuiltMembers, depth, elevation, this.asBuiltAppearance));
     }
     if (!assumedMembers.isEmpty()) {
-      branch.addChild(createShape(wall, assumedMembers, depth, elevation, this.assumedAppearance));
+      branch.addChild(createShape(this.home, wall, assumedMembers, depth, elevation, this.assumedAppearance));
     }
     return branch;
   }
 
-  private static Shape3D createShape(Wall wall, List<HomeWallStuds.Member> members, double depth, float elevation, Appearance appearance) {
+  private static Shape3D createShape(Home home, Wall wall, List<HomeWallStuds.Member> members, double depth, float elevation,
+                                     Appearance appearance) {
     double length = wall.getLength();
     double dx = (wall.getXEnd() - wall.getXStart()) / length;
     double dy = (wall.getYEnd() - wall.getYStart()) / length;
@@ -235,10 +236,12 @@ public class WallFraming3D {
     float [][] faceNormals = {{-1, 0, 0}, {1, 0, 0}, {0, 0, -1}, {0, 0, 1}, {0, -1, 0}, {0, 1, 0}};
     int index = 0;
     for (HomeWallStuds.Member member : members) {
+      // Under the top of a wall that slopes: {bottom at its start, bottom at its end, top at its start, top at its end}
+      double [] heights = HomeWallStuds.getHeights(home, wall, member);
       for (int face = 0; face < faces.length; face++) {
         for (int corner : faces [face]) {
           double along = (corner & 1) == 0 ? member.getStart() : member.getEnd();
-          double height = (corner & 2) == 0 ? member.getBottom() : member.getTop();
+          double height = heights [(corner & 2) + (corner & 1)];
           double across = (corner & 4) == 0 ? -depth / 2 : depth / 2;
           // The plan is the plane x z of the scene, and the heights are along y
           coordinates [index] = (float)(wall.getXStart() + along * dx - across * dy);
