@@ -24,10 +24,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 import javax.swing.undo.AbstractUndoableEdit;
@@ -192,7 +194,8 @@ final class AssistantDeviceCommands {
         + "show in a room out of the walls (run_in_room), follow no wall (run_diagonal, not for ducts and cables over the "
         + "ceiling of the top level nor drains under the lowest floor), hang under the ceiling of the level below "
         + "(run_below_ceiling), come out of a roof or lie in its thickness, with the roof, by how much and between which points "
-        + "(run_through_roof), go back over themselves (run_doubles_back) or no longer end at their device, which moved "
+        + "(run_through_roof; a wall that sticks out of its roof, as wall_above_roof tells, doesn't hide a run above "
+        + "the roof), go back over themselves (run_doubles_back) or no longer end at their device, which moved "
         + "(run_detached, a run edited by hand too); a drain with a part that rises toward its outlet, its last point as add_run "
         + "lays it or its lower end (drain_uphill); a device whose box overlaps a stud that isn't cut for it, with the stud and "
         + "by how much - a warning for a stud that was measured, an info for an assumed one (device_on_stud; a box beside "
@@ -222,7 +225,10 @@ final class AssistantDeviceCommands {
         + "\"riser\":[x,y] or \"riser\":\"W#\" chooses it, and \"from_level\" and \"to_level\" give the level of an end that is "
         + "a point. Over the ceiling a run travels 10 cm above the height of the level, or 5 cm above the ceilings of the rooms "
         + "beside its way when all of them have a lower ceiling of their own, and it stays under the roof: where a roof comes "
-        + "lower, it follows the slope a little under it, or between the rafters over a ceiling that follows the roof. "
+        + "lower, it follows the slope a little under it, or between the rafters over a ceiling that follows the roof or "
+        + "leaves no place under it. If the run lowered that way crosses a door or a window, or shows in a room, it takes "
+        + "an other way: along other walls, or under the floor unless \"via\" or \"height\" is given; the answer tells which, "
+        + "or why none hides it (run_no_hidden_way). "
         + "A duct over the ceiling of the top level goes straight across the attic, and \"flex\" in its size draws "
         + "insulated flex. An end out of the rooms and the walls of its level is told unless \"outside\":true; "
         + "\"via\":\"vent\" goes straight up through the roof. \"points\":[[x,y,height],...] draws a run that was seen, as built. "
@@ -3648,7 +3654,21 @@ final class AssistantDeviceCommands {
     boolean                              fitCeilings;
     /** The height the last run routed with {@link #routeRun} travels at. */
     double                               travelHeight = Double.NaN;
+    /** The walls a run follows only if no other one joins its ends, while an other way is looked for, or <code>null</code>. */
+    Set<Wall>                            avoidedWalls;
     private List<RunRoof>                roofs;
+    private List<Wall>                   wallsAboveRoof;
+
+    /**
+     * Returns <code>true</code> if the top of a wall passes the roof that covers it, as a wall that was
+     * never fitted to its roof: the roof is the limit of what is in it, not its top.
+     */
+    boolean isAboveRoof(Wall wall) {
+      if (this.wallsAboveRoof == null) {
+        this.wallsAboveRoof = HomeDefects.getWallsAboveRoof(home, this.walls);
+      }
+      return this.wallsAboveRoof.contains(wall);
+    }
 
     /**
      * Returns the roofs of the home that can be measured, read once: the hidden ones too, as a roof
@@ -3722,8 +3742,9 @@ final class AssistantDeviceCommands {
     }
 
     public double getCost(Wall wall, double x, double y) {
+      double cost = this.avoidedWalls != null && this.avoidedWalls.contains(wall) ? AVOIDED_WALL_COST : 1;
       if (this.keepout == null && !this.conditioned) {
-        return 1;
+        return cost;
       }
       double length = wall.getLength();
       double normalX = (wall.getYEnd() - wall.getYStart()) / length;
@@ -3735,9 +3756,9 @@ final class AssistantDeviceCommands {
       if (left == 2 && right != 0 || right == 2 && left != 0) {
         return -1;
       } else if (left == 1 && right != 0 || right == 1 && left != 0) {
-        return 5;
+        return 5 * cost;
       }
-      return 1;
+      return cost;
     }
 
     /**
@@ -4047,6 +4068,8 @@ final class AssistantDeviceCommands {
   private static final double RAFTER_DEPTH = 2;
   /** A run travels this far over the ceiling of a room that has a ceiling height of its own, in cm. */
   private static final double CEILING_CLEARANCE = 5;
+  /** What a cm costs along a wall where a run shows under a roof, while an other way is looked for. */
+  private static final double AVOIDED_WALL_COST = 12;
 
   /**
    * A roof a run is checked with.
@@ -4131,8 +4154,19 @@ final class AssistantDeviceCommands {
    * Returns the height of the top of the walls of a plan around a point, or NaN if it's in none.
    */
   private double getWallTopAt(RunPlan plan, double x, double y) {
+    return getWallTopAt(plan, x, y, false);
+  }
+
+  /**
+   * @param underRoof <code>true</code> to leave out the walls that stick out of the roof over them, as they
+   *          were never fitted to it: what is in them is under that roof, or out of it
+   */
+  private double getWallTopAt(RunPlan plan, double x, double y, boolean underRoof) {
     double top = Double.NaN;
     for (Wall wall : plan.walls) {
+      if (underRoof && plan.isAboveRoof(wall)) {
+        continue;
+      }
       double wallLength = wall.getLength();
       double dx = (wall.getXEnd() - wall.getXStart()) / wallLength;
       double dy = (wall.getYEnd() - wall.getYStart()) / wallLength;
@@ -4164,19 +4198,29 @@ final class AssistantDeviceCommands {
     if (roofs == null || height + 30 < roofs.underside) {
       return null;
     }
-    double wallTop = getWallTopAt(plan, x, y);
+    // A wall that sticks out of its roof doesn't enclose a run above the roof
+    double wallTop = getWallTopAt(plan, x, y, true);
     return wallTop >= height || isUnderUpperFloor(plan, x, y, roofs.top) ? null : roofs;
   }
 
   /**
-   * Returns <code>true</code> if the ceiling over a point of a room is the underside of the roof, out
-   * of the walls: a cable is laid between the rafters there, as under it it would show in the room.
+   * Returns <code>true</code> if the ceiling over a point of a room, out of the walls, is the underside of
+   * the roof or leaves no place under it for a run of that radius, as a ceiling that follows the roof or
+   * a flat one near the eaves: a run is laid between the rafters there, as under the roof it would show
+   * in the room.
    */
-  private boolean isCeilingOnRoof(RunPlan plan, double x, double y, RoofCover roofs) {
-    Room room = getRoomAt(plan.level, x, y);
-    String kind = room != null ? room.getProperty(AssistantShapeCommands.ROOM_CEILING_PROPERTY) : null;
-    return kind != null && kind.startsWith("follow_roof") && Double.isNaN(getWallTopAt(plan, x, y))
-        && getCeilingHeightAt(plan.level, x, y, null) >= roofs.underside - 1.5;
+  private boolean isCeilingOnRoof(RunPlan plan, double x, double y, RoofCover roofs, double radius) {
+    return getRoomAt(plan.level, x, y) != null && Double.isNaN(getWallTopAt(plan, x, y))
+        && getCeilingHeightAt(plan.level, x, y, null) >= roofs.underside - ROOF_CLEARANCE - radius - 1;
+  }
+
+  /**
+   * Returns <code>true</code> if a point <code>height</code> above the floor of the level of a plan is in
+   * the thickness of a roof, where it shows neither in the room under it nor from outside.
+   */
+  private boolean isInRoof(RunPlan plan, double x, double y, double height) {
+    RoofCover roofs = getRoofCover(plan, x, y);
+    return roofs != null && height >= roofs.underside - 0.05 && height <= roofs.top;
   }
 
   /**
@@ -4256,9 +4300,13 @@ final class AssistantDeviceCommands {
         RoofCover roofs = keptEnd ? null : getRoofOver(plan, x, y, z - planRise);
         if (roofs != null) {
           // A little under the roof, or between its rafters over a ceiling that follows it
-          double limit = isCeilingOnRoof(plan, x, y, roofs)
-              ? roofs.underside + Math.min(RAFTER_DEPTH, (roofs.top - roofs.underside) / 3)
-              : roofs.underside - ROOF_CLEARANCE - radius;
+          double limit = roofs.underside - ROOF_CLEARANCE - radius;
+          if (isCeilingOnRoof(plan, x, y, roofs, radius)) {
+            // Between the ceiling and the roof while it fits there, between the rafters where it doesn't
+            double squeezed = Math.max(limit, getCeilingHeightAt(plan.level, x, y, null) + 1);
+            limit = squeezed + radius <= roofs.underside - 0.5 ? squeezed
+                : roofs.underside + Math.min(RAFTER_DEPTH, (roofs.top - roofs.underside) / 3);
+          }
           if (z - planRise > limit + 0.05) {
             z = Math.floor((limit + planRise) * 10) / 10;
             segmentChanged = true;
@@ -4385,6 +4433,107 @@ final class AssistantDeviceCommands {
   }
 
   /**
+   * Returns the length of a way that shows: across a door or a window, in a room out of the walls and
+   * under its ceiling and, if <code>roofs</code> is <code>true</code>, out of a roof - what check_systems
+   * tells as run_through_opening, run_in_room and run_through_roof.
+   * @param walls if not <code>null</code>, gets the walls where the way shows, or that it leaves or joins where it shows
+   */
+  private double getShownLength(List<double []> points, RunPlan lowerPlan, RunPlan upperPlan, double rise, double radius,
+                                boolean roofs, Set<Wall> walls, boolean [] kinds) {
+    double shown = 0;
+    for (int i = 1; i < points.size(); i++) {
+      double [] start = points.get(i - 1);
+      double [] end = points.get(i);
+      if (Double.isNaN(start [2]) || Double.isNaN(end [2])) {
+        continue;
+      }
+      double length = Math.sqrt(Math.pow(end [0] - start [0], 2) + Math.pow(end [1] - start [1], 2) + Math.pow(end [2] - start [2], 2));
+      if (length < 1) {
+        continue;
+      }
+      RunPlan plan = upperPlan != null && Math.min(start [2], end [2]) >= rise - 30 ? upperPlan : lowerPlan;
+      double planRise = plan == upperPlan ? rise : 0;
+      int steps = Math.max(1, (int)Math.ceil(length / 5));
+      double partShown = 0;
+      for (int step = 0; step < steps; step++) {
+        double t = (step + 0.5) / steps;
+        double x = start [0] + (end [0] - start [0]) * t;
+        double y = start [1] + (end [1] - start [1]) * t;
+        double z = start [2] + (end [2] - start [2]) * t - planRise;
+        boolean inWall = false;
+        boolean bad = false;
+        for (Wall wall : plan.walls) {
+          double [] place = getPlaceIn(wall, x, y);
+          if (place == null) {
+            continue;
+          }
+          inWall = true;
+          for (HomeQuantities.Opening opening : plan.quantities.get(wall).openings) {
+            if (!Double.isNaN(opening.start) && place [0] > opening.start + 1 && place [0] < opening.end - 1
+                && z > opening.bottom + 1 && z < opening.top - 1) {
+              bad = true;
+              if (walls != null) {
+                walls.add(wall);
+              }
+              if (kinds != null) {
+                kinds [0] = true;
+              }
+            }
+          }
+        }
+        if (!bad && !inWall && z > 1) {
+          for (Room room : plan.rooms) {
+            if (room.containsPoint((float)x, (float)y, 0) && !HomeCeilingGaps.isCeilingOnly(room)) {
+              bad = z < getCeilingHeightAt(plan.level, x, y, null) - 1
+                  && z + planRise < (upperPlan != null && plan == lowerPlan ? rise - 30 : Double.MAX_VALUE)
+                  && !isInRoof(plan, x, y, z);
+              if (bad && kinds != null) {
+                kinds [1] = true;
+              }
+              break;
+            }
+          }
+        }
+        if (!bad && roofs && getRoofExcess(plan, x, y, z, radius) > 0) {
+          bad = true;
+          if (kinds != null) {
+            kinds [2] = true;
+          }
+        }
+        if (bad) {
+          partShown += length / steps;
+        }
+      }
+      if (partShown > 0) {
+        shown += partShown;
+        if (walls != null) {
+          // The walls of its part that shows, the ones it leaves or joins
+          for (Wall wall : plan.walls) {
+            if (getPlaceIn(wall, start [0], start [1]) != null || getPlaceIn(wall, end [0], end [1]) != null) {
+              walls.add(wall);
+            }
+          }
+        }
+      }
+    }
+    return shown;
+  }
+
+  /**
+   * Returns {the distance from the start of a wall, the distance from its middle line} of a point that
+   * is in the wall, or <code>null</code> if it's out of it.
+   */
+  private static double [] getPlaceIn(Wall wall, double x, double y) {
+    double wallLength = wall.getLength();
+    double dx = (wall.getXEnd() - wall.getXStart()) / wallLength;
+    double dy = (wall.getYEnd() - wall.getYStart()) / wallLength;
+    double along = (x - wall.getXStart()) * dx + (y - wall.getYStart()) * dy;
+    double aside = Math.abs((x - wall.getXStart()) * dy - (y - wall.getYStart()) * dx);
+    return along < -wall.getThickness() / 2 || along > wallLength + wall.getThickness() / 2 || aside > wall.getThickness() / 2 + 1
+        ? null : new double [] {along, aside};
+  }
+
+  /**
    * Returns what is wrong with the way of a run: the doors and the windows it crosses, the rooms it
    * shows in, and its parts that follow no wall.
    */
@@ -4468,7 +4617,8 @@ final class AssistantDeviceCommands {
         if (!inWall && z > 1) {
           for (Room room : plan.rooms) {
             if (room.containsPoint((float)x, (float)y, 0) && !HomeCeilingGaps.isCeilingOnly(room)) {
-              if (z < getCeilingHeightAt(plan.level, x, y, null) - 1 && z + planRise < (upperPlan != null && plan == lowerPlan ? rise - 30 : Double.MAX_VALUE)) {
+              if (z < getCeilingHeightAt(plan.level, x, y, null) - 1 && z + planRise < (upperPlan != null && plan == lowerPlan ? rise - 30 : Double.MAX_VALUE)
+                  && !isInRoof(plan, x, y, z)) {
                 shown.put(room, Double.valueOf((shown.get(room) != null ? shown.get(room).doubleValue() : 0) + length / steps));
               }
               break;
@@ -5043,6 +5193,127 @@ final class AssistantDeviceCommands {
     return route;
   }
 
+  private static Set<Wall> newWallSet() {
+    return Collections.newSetFromMap(new IdentityHashMap<Wall, Boolean>());
+  }
+
+  /**
+   * Looks for an other way for a run that shows once it is lowered under a roof - across a door or a
+   * window, in a room, or still out of the roof: along other walls than the ones where it shows, then
+   * under the floor if the command lets the run go there.
+   * @param unfitted the way of the route before it was lowered under the roofs
+   * @param roofLabel the roofs the route was lowered under
+   * @param remarks gets why the route is kept, if no other way hides the run
+   * @return the other route, or <code>null</code> if the route is kept
+   */
+  private RunRoute getOtherWay(AssistantCommand command, String system, String size, boolean walls, Level fromLevel, RunEnd from,
+                               Level toLevel, RunEnd to, int index, int count, double slope, double diameter,
+                               Map<Level, RunPlan> plans, RunRoute route, List<double []> unfitted, String roofLabel,
+                               List<String> remarks) throws IOException {
+    double radius = Math.max(0, diameter / 2 - 0.5);
+    Set<Wall> trouble = newWallSet();
+    boolean [] kinds = new boolean [3];
+    double shown = getShownLength(route.points, route.plan, route.upperPlan, route.rise, radius, true, trouble, kinds);
+    double before = getShownLength(unfitted, route.plan, route.upperPlan, route.rise, radius, false, null, null);
+    if (shown <= before + 10) {
+      // The roof isn't what makes it show
+      return null;
+    }
+    List<String> does = new ArrayList<String>();
+    if (kinds [0]) {
+      does.add("cross a door or a window");
+    }
+    if (kinds [1]) {
+      does.add("show in a room");
+    }
+    if (kinds [2]) {
+      does.add("come out of the roof");
+    }
+    String reason = join(does, " and ");
+    List<String> tried = new ArrayList<String>();
+    if (walls && route.alongWalls) {
+      Set<Wall> avoided = newWallSet();
+      for (int pass = 0; pass < 3 && avoided.addAll(trouble); pass++) {
+        RunRoute other;
+        for (RunPlan plan : plans.values()) {
+          plan.avoidedWalls = avoided;
+        }
+        try {
+          other = routeEnds(command, system, true, walls, fromLevel, from, toLevel, to, index, count, slope, diameter, plans);
+        } finally {
+          for (RunPlan plan : plans.values()) {
+            plan.avoidedWalls = null;
+          }
+        }
+        if (other == null || !other.alongWalls) {
+          break;
+        }
+        List<HomePieceOfFurniture> roofs = new ArrayList<HomePieceOfFurniture>();
+        other.points = fitUnderRoofs(other.points, other.plan, other.upperPlan, other.rise, diameter, roofs);
+        trouble = newWallSet();
+        if (getShownLength(other.points, other.plan, other.upperPlan, other.rise, radius, true, trouble, null) <= before + 1) {
+          List<String> wallIds = new ArrayList<String>();
+          for (Wall wall : other.plan.walls) {
+            if (avoided.contains(wall)) {
+              wallIds.add(getId(wall));
+            }
+          }
+          if (other.upperPlan != null) {
+            for (Wall wall : other.upperPlan.walls) {
+              if (avoided.contains(wall)) {
+                wallIds.add(getId(wall));
+              }
+            }
+          }
+          other.way += (roofs.isEmpty() ? "" : ", and under the slope of the roof " + describeAll(roofs) + " where it comes lower than that")
+              + "; it takes an other way than the shortest one, away from the " + (wallIds.size() == 1 ? "wall " : "walls ")
+              + join(wallIds, ", ") + ", where under the roof " + roofLabel + " it would " + reason;
+          return other;
+        }
+      }
+      tried.add("along the other walls it would too");
+    }
+    if (!command.has("via") && !command.has("height")) {
+      RunRoute other = routeEnds(command, system, false, walls, fromLevel, from, toLevel, to, index, count, slope, diameter, plans);
+      String problem = null;
+      if (other == null) {
+        problem = "no wall takes it from a level to the other";
+      } else if (!other.remarks.isEmpty()) {
+        problem = "the floor is too thin for it";
+      } else {
+        HomePieceOfFurniture piece = createRun(other.level, other.points, system, size, null, null, "assumed", null, null);
+        for (String check : getRunProblems(piece, getRunPoints(getRun(piece)), other.plan, other.upperPlan, other.rise)) {
+          if (!check.startsWith("[run_diagonal]")) {
+            problem = check.startsWith("[run_below_ceiling]") ? "it would hang under the ceiling of the level below"
+                : check.startsWith("[run_in_room]") ? "it would show in a room too"
+                : check.startsWith("[run_through_opening]") ? "it would cross a door or a window too" : "it would show too";
+            break;
+          }
+        }
+      }
+      if (problem == null) {
+        other.way += "; under the floor and not over the ceiling, where under the roof " + roofLabel + " it would " + reason
+            + " (\"via\":\"ceiling\" keeps it over the ceiling)";
+        return other;
+      }
+      tried.add("under the floor " + problem);
+    } else {
+      tried.add("the command gives its \"" + (command.has("via") ? "via" : "height") + "\", so it isn't laid under the floor");
+    }
+    remarks.add("[run_no_hidden_way] lowered under the roof " + roofLabel + ", the run has to " + reason
+        + ", and no other way hides it: " + join(tried, "; ") + ". It is left under the slope: modify_run with \"points\" "
+        + "draws it where it really goes");
+    return null;
+  }
+
+  private String describeAll(List<HomePieceOfFurniture> pieces) {
+    List<String> labels = new ArrayList<String>();
+    for (HomePieceOfFurniture piece : pieces) {
+      labels.add(describe(piece));
+    }
+    return join(labels, " and ");
+  }
+
   /**
    * Returns a remark if an end of a run given by a point is out of the rooms and the walls of its level.
    */
@@ -5081,6 +5352,7 @@ final class AssistantDeviceCommands {
   }
 
   private void addRun(AssistantCommand command, int [] tally, List<String> notes) throws IOException {
+    this.routeRemark = null;
     this.executor.warnUnknownKeys(command, ADD_RUN_KEYS);
     Object [] from = getRunEnd(command, "from");
     Object [] to = getRunEnd(command, "to");
@@ -5303,6 +5575,7 @@ final class AssistantDeviceCommands {
             }
           }
           RunRoute route = routeEnds(command, system, high, walls, fromLevel, fromEnd, toLevel, toEnd, index, count, slope, diameter, plans);
+          boolean routedByEnds = route != null;
           if (route == null) {
             // No wall stands on both levels: across on the level it starts from, as before
             route = new RunRoute();
@@ -5322,13 +5595,27 @@ final class AssistantDeviceCommands {
           if (high) {
             // Under the roof where it comes lower than the way
             List<HomePieceOfFurniture> roofs = new ArrayList<HomePieceOfFurniture>();
+            List<double []> unfitted = route.points;
             route.points = fitUnderRoofs(route.points, route.plan, route.upperPlan, route.rise, diameter, roofs);
-            if (!roofs.isEmpty()) {
-              List<String> roofIds = new ArrayList<String>();
-              for (HomePieceOfFurniture roof : roofs) {
-                roofIds.add(describe(roof));
+            RunRoute other = null;
+            if (!roofs.isEmpty() && routedByEnds) {
+              // An other way if under the roof it crosses a door or a window, or shows in a room
+              List<String> remarks = new ArrayList<String>();
+              other = getOtherWay(command, system, size, walls, fromLevel, fromEnd, toLevel, toEnd, index, count, slope, diameter,
+                  plans, route, unfitted, describeAll(roofs), remarks);
+              for (String remark : remarks) {
+                this.routeRemark = remark;
+                if (!problems.contains(remark)) {
+                  problems.add(remark);
+                }
               }
-              route.way += ", and under the slope of the roof " + join(roofIds, " and ") + " where it comes lower than that";
+            }
+            if (other != null) {
+              route = other;
+              level = route.level;
+              checkedRoute = route;
+            } else if (!roofs.isEmpty()) {
+              route.way += ", and under the slope of the roof " + describeAll(roofs) + " where it comes lower than that";
             }
           }
           paths.add(route.points);
@@ -5539,6 +5826,8 @@ final class AssistantDeviceCommands {
   private static final List<String> REROUTE_KEYS = Arrays.asList("action", "id", "ids", "circuit", "strategy", "keepout", "via");
   /** While it isn't <code>null</code>, the runs that add_run builds are kept here in place of being added to the home. */
   private List<HomePieceOfFurniture> builtRuns;
+  /** Why the last run routed by add_run was left where it shows under a roof, or <code>null</code>. */
+  private String routeRemark;
 
   /**
    * Returns the parameters of the add_run command that routes a run between the ends it has now, with what
@@ -5665,6 +5954,10 @@ final class AssistantDeviceCommands {
       List<String> checks = getRunCheck(piece);
       for (String check : checks) {
         warnings += check.startsWith("[run_diagonal]") ? 0 : 1;
+      }
+      if (this.routeRemark != null && !checks.isEmpty()) {
+        // Why it is left where it shows under a roof
+        checks.add(this.routeRemark);
       }
       done.add(label + " (" + newRun.get("system") + ", " + newRun.get("size")
           + (newRun.get("circuit") != null ? ", circuit \"" + newRun.get("circuit") + "\"" : "") + ", " + newRun.get("status") + "): "
@@ -5878,6 +6171,7 @@ final class AssistantDeviceCommands {
     int straight = 0;
     int risers = 0;
     int around = 0;
+    int otherWays = 0;
     List<String> problems = new ArrayList<String>();
     List<HomePieceOfFurniture> newRuns = new ArrayList<HomePieceOfFurniture>();
     if (last == null) {
@@ -5980,6 +6274,7 @@ final class AssistantDeviceCommands {
         plan.openHeight = Double.NaN;
         plan.fitCeilings = false;
       }
+      boolean alongWalls = points != null;
       RunRoute levelsRoute = null;
       if (points == null && strategy.equals("walls") && upper.getLevel() != level) {
         // In a wall that stands on the two levels, then along the walls of the upper one
@@ -6004,8 +6299,40 @@ final class AssistantDeviceCommands {
       }
       points.addAll(upperPoints);
       // Under the roof where it comes lower than the way
-      points = fitUnderRoofs(points, plan, upper.getLevel() != level ? getPlan(plans, command, upper.getLevel(), false) : null,
-          rise, 1, null);
+      RunPlan upperPlan = upper.getLevel() != level ? getPlan(plans, command, upper.getLevel(), false) : null;
+      List<double []> unfitted = points;
+      points = fitUnderRoofs(points, plan, upperPlan, rise, 1, null);
+      if (points != unfitted && alongWalls) {
+        // An other way if under the roof it crosses a door or a window, or shows in a room
+        Set<Wall> trouble = newWallSet();
+        double shown = getShownLength(points, plan, upperPlan, rise, 0, true, trouble, null);
+        double before = getShownLength(unfitted, plan, upperPlan, rise, 0, false, null, null);
+        Set<Wall> avoided = newWallSet();
+        for (int pass = 0; shown > before + 10 && pass < 3 && avoided.addAll(trouble); pass++) {
+          List<double []> other;
+          plan.avoidedWalls = avoided;
+          plan.openHeight = upper.getLevel() != level ? height : Double.NaN;
+          plan.fitCeilings = upper.getLevel() == level;
+          try {
+            other = routeRun(plan, from, to, height, 0);
+          } finally {
+            plan.avoidedWalls = null;
+            plan.openHeight = Double.NaN;
+            plan.fitCeilings = false;
+          }
+          if (other == null) {
+            break;
+          }
+          other.addAll(upperPoints);
+          other = fitUnderRoofs(other, plan, upperPlan, rise, 1, null);
+          trouble = newWallSet();
+          if (getShownLength(other, plan, upperPlan, rise, 0, true, trouble, null) <= before + 1) {
+            points = other;
+            otherWays++;
+            break;
+          }
+        }
+      }
       if (lower != last) {
         Collections.reverse(points);
       }
@@ -6086,6 +6413,8 @@ final class AssistantDeviceCommands {
         + (around > 0 ? "; " + around + " of them in a wall that stands on the two levels, then along the walls of the upper one, "
             + "as the open air of a room with a higher ceiling isn't a way" : "")
         + (straight > 0 ? "; " + straight + (straight == 1 ? " cable goes" : " cables go") + " straight across, as the walls don't join its ends" : "")
+        + (otherWays > 0 ? "; " + otherWays + (otherWays == 1 ? " cable takes" : " cables take") + " an other way than the shortest one, "
+            + "as under a roof that one would cross a door or a window, or show in a room" : "")
         + (oldRuns.isEmpty() ? "" : "; its " + oldRuns.size() + " assumed runs were replaced")
         + ". They are assumed runs, where a cable may be, not where it is: add_run with \"points\" draws one that was seen"
         + (problems.isEmpty() ? "" : ". To look at: " + join(problems, "; ")));

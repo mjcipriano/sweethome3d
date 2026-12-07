@@ -3201,8 +3201,11 @@ inside the roof F440 "Back roof", up to 10 cm above its underside, from point
 cable just above the underside, between the rafters, is where it may be and
 isn't reported. A part inside a wall that rises higher than it, or under the
 floor of an upper level, isn't reported either, nor the upright part of a
-vent or of a duct that goes out through the roof. Where roofs overlap, the
-highest one counts. `reroute` with the id of the run lays it again under the
+vent or of a duct that goes out through the roof. A wall that sticks out of
+the roof over it, because it was never fitted to that roof (`wall_above_roof`
+of `check_home`), doesn't hide a run: the roof is the limit in it too. Where
+roofs overlap, the highest one counts. A run in the thickness of a roof isn't
+a run that shows in the room under it (`run_in_room`). `reroute` with the id of the run lays it again under the
 roof; `modify_run` tells it at once when its new points come out. A drain with a part that
 rises toward its outlet is a warning (`drain_uphill`), with the numbers of
 the points and by how much, as `F2011 rises 0.2 cm from point 5 to point 6`:
@@ -3356,10 +3359,23 @@ one.
     wall, the run follows the slope 3 cm under the underside of the roof;
     over a room whose ceiling follows the roof, out of the walls, it lies
     2 cm above the underside, between the rafters, where it shows neither in
-    the room nor on the roof. The answer names the roof. A roof that is
-    hidden counts too. Its two ends stay
+    the room nor on the roof. It does the same over a flat ceiling that
+    leaves no place under the roof, as near the eaves of a room that keeps
+    the ceiling of its level; where there is place, it lies just over that
+    ceiling. The answer names the roof. A roof that is
+    hidden counts too, and so does the roof over a wall that was never
+    fitted to it. Its two ends stay
     where they are. `route_circuit`, `reroute` and the runs routed again when
     a device moves do the same.
+  - Lowered under a roof, the shortest way may cross a door or a window, as
+    the window of a gable under the slope, or show in a room. The run then
+    takes another way: along other walls than the ones where it would show
+    (the answer names them), or, if none hides it, under the floor as
+    `"via":"floor"` lays it, unless the command gives `via` or `height`.
+    When no way hides it, it stays under the slope and the answer says why
+    (`run_no_hidden_way`), with the `run_through_opening` or the
+    `run_in_room` it gets. `route_circuit` tries the other walls too and
+    counts the cables that took them.
   - An end out of the walls, as a light in the middle of a ceiling, is joined
     straight from the closest wall. Two lights of a ceiling less than 5 m
     apart are joined across the ceiling, along the walls' direction.
