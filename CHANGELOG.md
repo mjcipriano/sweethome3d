@@ -1,5 +1,14 @@
 # Changelog
 
+## [7.52.2](https://github.com/mjcipriano/sweethome3d/compare/v7.52.1...v7.52.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* a run split and joined again follows its devices, and split_run and join_runs have a name in Undo ([4fcf5fb](https://github.com/mjcipriano/sweethome3d/commit/4fcf5fb1688453fcab8b4d17cf62f3173d0404cf)), closes [#346](https://github.com/mjcipriano/sweethome3d/issues/346)
+* runs over the ceiling stay under the roof, and a run split and joined again follows its devices ([665bf8c](https://github.com/mjcipriano/sweethome3d/commit/665bf8c55da448932042171e136dd01df1ec182c))
+* runs over the ceiling stay under the roof, and check_systems tells a run that comes out of it ([97254ca](https://github.com/mjcipriano/sweethome3d/commit/97254cac94856a83acee9831c18a9817fd47aa03)), closes [#347](https://github.com/mjcipriano/sweethome3d/issues/347)
+
 ## [7.52.1](https://github.com/mjcipriano/sweethome3d/compare/v7.52.0...v7.52.1) (2026-12-07)
 
 
