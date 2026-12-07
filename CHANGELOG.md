@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.52.1](https://github.com/mjcipriano/sweethome3d/compare/v7.52.0...v7.52.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* a lite that only grazes a row of panels shortens it, and the answer tells the panels that gave way ([73891c6](https://github.com/mjcipriano/sweethome3d/commit/73891c6d1e4417161006cd49b680e76607eccb7f))
+* a lite that only grazes a row of panels shortens it, and the answer tells the panels that gave way ([972d246](https://github.com/mjcipriano/sweethome3d/commit/972d246eaf946ed68b28c9533868c6c368e5cf0c)), closes [#338](https://github.com/mjcipriano/sweethome3d/issues/338)
+
 ## [7.52.0](https://github.com/mjcipriano/sweethome3d/compare/v7.51.1...v7.52.0) (2026-12-06)
 
 
