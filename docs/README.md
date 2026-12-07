@@ -31,6 +31,8 @@ the house modeling tutorial and a script that replays them.
 | [Java modernization](JAVA_MODERNIZATION.md) | The plan for the Java and graphics dependencies |
 | [Gap analysis](GAP_ANALYSIS.md) | What comparable programs offer, and what is still missing here |
 | [Design assistant ledger](AI_ASSISTANT.md#development-ledger) | Phases, protocol and backlog of the assistant |
+| [Agent workflow](AGENT_WORKFLOW.md) | How agents work on the issues of this fork: pull requests, releases, retests, limits |
+| [Agent status](AGENT_STATUS.md) | What is in progress, the open issues and what each waits for |
 
 ## Screenshots
 
