@@ -155,6 +155,8 @@ final class AssistantTrimCommands {
     double x1, y1, x2, y2;
     double nx, ny;
     double height;
+    /** The height of the top of the wall at the two ends of the side, which differ where the top of the wall slopes. */
+    double startHeight, endHeight;
     Wall   wall;
     List<double []> openings = new ArrayList<double []>();
     /**
@@ -229,6 +231,14 @@ final class AssistantTrimCommands {
               side.ny = ny;
               side.wall = wall;
               side.height = Math.min(wallHeight, wallHeightAtEnd);
+              // The top of the wall over its two ends, under a roof that slopes
+              double wallLength = wall.getLength();
+              double startShare = Math.max(0, Math.min(1, ((side.x1 - wall.getXStart()) * (wall.getXEnd() - wall.getXStart())
+                  + (side.y1 - wall.getYStart()) * (wall.getYEnd() - wall.getYStart())) / (wallLength * wallLength)));
+              double endShare = Math.max(0, Math.min(1, ((side.x2 - wall.getXStart()) * (wall.getXEnd() - wall.getXStart())
+                  + (side.y2 - wall.getYStart()) * (wall.getYEnd() - wall.getYStart())) / (wallLength * wallLength)));
+              side.startHeight = wallHeight + (wallHeightAtEnd - wallHeight) * startShare;
+              side.endHeight = wallHeight + (wallHeightAtEnd - wallHeight) * endShare;
               addOpenings(side, floor);
               sides.add(side);
             }
@@ -301,13 +311,61 @@ final class AssistantTrimCommands {
     }
   }
 
+  /** The key of the corners in the plan of a part whose points aren't the ones of its outline in the plan. */
+  private static final String PLAN_KEY = "plan";
+  /** A molding stays this far under the top of a wall that is lower than it or slopes under it, in cm. */
+  private static final double RAKE_MARGIN = 3;
+  /** The height of the cap of a wainscot that follows the slope of the top of a wall. */
+  private static final double CAP_HEIGHT = 3;
+  /** The least height of a wainscot under a slope: lower than that, the wall gets none. */
+  private static final double RAKE_MINIMUM = 12;
+
   /**
-   * Returns the parts {from, to} of a side between the openings that a band between two heights would cross.
+   * Returns the height of the top of the wall of a side at a distance from its first end, or infinity if it isn't known.
    */
+  private static double getWallTop(Side side, double along) {
+    if (!(side.startHeight > 0 && side.endHeight > 0)) {
+      return Double.POSITIVE_INFINITY;
+    }
+    double length = Math.hypot(side.x2 - side.x1, side.y2 - side.y1);
+    return side.startHeight + (side.endHeight - side.startHeight) * Math.max(0, Math.min(1, along / length));
+  }
+
   private static List<double []> getRuns(Side side, double bottom, double top) {
+    return getRuns(side, bottom, top, 0);
+  }
+
+  /**
+   * Returns the parts {from, to, 1 if it starts where the wall gets too low, 1 if it ends there} of a side
+   * between the openings that a band between two heights would cross, where the wall is as high as the band:
+   * under a roof, the top of a wall may slope under it, and the band would come out of the wall, then of the roof.
+   * @param clearance how much higher than the band the wall has to be, or NaN for the whole side whatever its height
+   */
+  private static List<double []> getRuns(Side side, double bottom, double top, double clearance) {
     double length = Math.hypot(side.x2 - side.x1, side.y2 - side.y1);
     List<double []> runs = new ArrayList<double []>();
-    runs.add(new double [] {0, length});
+    double from = 0;
+    double to = length;
+    double needed = top + clearance - 0.5;
+    if (!Double.isNaN(clearance) && side.startHeight > 0 && side.endHeight > 0 && Math.min(side.startHeight, side.endHeight) < needed) {
+      if (Math.max(side.startHeight, side.endHeight) < needed) {
+        // A wall lower than the band
+        return runs;
+      }
+      // From the point where the top of the wall reaches the top of the band
+      double reached = length * (needed - side.startHeight) / (side.endHeight - side.startHeight);
+      if (side.endHeight > side.startHeight) {
+        from = Math.max(0, reached);
+      } else {
+        to = Math.min(length, reached);
+      }
+      if (to - from < 3) {
+        return runs;
+      }
+    }
+    final double lowFrom = from > 0.01 ? from : Double.NaN;
+    final double lowTo = to < length - 0.01 ? to : Double.NaN;
+    runs.add(new double [] {from, to});
     for (double [] opening : side.openings) {
       if (opening [3] <= bottom + 1 || opening [2] >= top - 1) {
         continue;
@@ -327,7 +385,96 @@ final class AssistantTrimCommands {
       }
       runs = cut;
     }
+    for (int i = 0; i < runs.size(); i++) {
+      double [] run = runs.get(i);
+      runs.set(i, new double [] {run [0], run [1], run [0] == lowFrom ? 1 : 0, run [1] == lowTo ? 1 : 0});
+    }
     return runs;
+  }
+
+  /**
+   * Adds to <code>parts</code> a rail along a part of a side that ends with a return where it stops in the
+   * middle of a wall: its end is cut at 45 degrees back to the wall, as a carpenter returns a molding.
+   */
+  private static void addRail(List<Object> parts, Side side, double from, double to, double depth, double bottom, double height,
+                              String color, boolean startReturn, boolean endReturn) {
+    if (!startReturn && !endReturn || to - from < 2 * depth + 1) {
+      addBar(parts, side, from, to, 0, depth, bottom, height, color, 1);
+      return;
+    }
+    double length = Math.hypot(side.x2 - side.x1, side.y2 - side.y1);
+    double ux = (side.x2 - side.x1) / length;
+    double uy = (side.y2 - side.y1) / length;
+    // At a corner of the room it is cut on the bisector of the corner, as the other moldings
+    double startOut = startReturn ? from + depth : from + (from <= 0.01 ? side.startMitre : 0) * depth;
+    double endOut = endReturn ? to - depth : to + (to >= length - 0.01 ? side.endMitre : 0) * depth;
+    addPrism(parts, new double [][] {
+        {side.x1 + ux * from, side.y1 + uy * from},
+        {side.x1 + ux * to, side.y1 + uy * to},
+        {side.x1 + ux * endOut + side.nx * depth, side.y1 + uy * endOut + side.ny * depth},
+        {side.x1 + ux * startOut + side.nx * depth, side.y1 + uy * startOut + side.ny * depth}},
+        bottom, height, color, 1);
+  }
+
+  /**
+   * Adds to <code>parts</code> a board that stands against a side, cut to an outline: the part of the band
+   * between the distances <code>from</code> and <code>to</code> along the side, from the height
+   * <code>bottom</code> up to the line that goes from <code>fromTop</code> to <code>toTop</code>, a panel
+   * or a rail whose top follows the slope of the top of the wall.
+   * @param out1,out2 how far from the face of the wall the board starts and ends
+   * @param thickness if positive, the board is the band of that height under the line: a rail along the slope
+   */
+  private static void addRakedBoard(List<Object> parts, Side side, double from, double to, double bottom, double fromTop, double toTop,
+                                    double thickness, double out1, double out2, String color) {
+    List<Object> points = new ArrayList<Object>();
+    double [][] corners;
+    if (thickness > 0) {
+      corners = new double [][] {{from, fromTop - thickness}, {to, toTop - thickness}, {to, toTop}, {from, fromTop}};
+    } else if (fromTop <= bottom + 0.05 && toTop <= bottom + 0.05) {
+      return;
+    } else if (fromTop < bottom) {
+      // A triangle: from where the line passes its bottom
+      corners = new double [][] {{from + (to - from) * (bottom - fromTop) / (toTop - fromTop), bottom}, {to, bottom}, {to, toTop}};
+    } else if (toTop < bottom) {
+      corners = new double [][] {{from, bottom}, {from + (to - from) * (fromTop - bottom) / (fromTop - toTop), bottom}, {from, fromTop}};
+    } else {
+      corners = new double [][] {{from, bottom}, {to, bottom}, {to, toTop}, {from, fromTop}};
+    }
+    double length = Math.hypot(side.x2 - side.x1, side.y2 - side.y1);
+    double ux = (side.x2 - side.x1) / length;
+    double uy = (side.y2 - side.y1) / length;
+    for (double [] corner : corners) {
+      // In the frame of the board: from the first end of the side, and up
+      points.add(Arrays.asList(round(corner [0]), round(corner [1])));
+    }
+    // A prism drawn lying on the plan, its outline along the side and across it, then stood up against the wall:
+    // a quarter of a turn around its width brings what was across the side upward, and its thickness, which was
+    // upward, to the back of its outline. Its origin is at the face of the board that this back is turned from
+    boolean frontInRoom = -uy * side.nx + ux * side.ny > 0;
+    double out = frontInRoom ? out2 : out1;
+    Map<String, Object> part = new LinkedHashMap<String, Object>();
+    part.put("shape", "prism");
+    part.put("x", round(side.x1 + side.nx * out));
+    part.put("y", round(side.y1 + side.ny * out));
+    part.put("z", Double.valueOf(0));
+    part.put("points", points);
+    part.put("height", round(out2 - out1));
+    part.put("pitch", Double.valueOf(-90));
+    part.put("yaw", round(Math.toDegrees(Math.atan2(uy, ux))));
+    // Where it stands in the plan, as its points are the ones of its outline on the wall
+    double from0 = Double.MAX_VALUE;
+    double to0 = -Double.MAX_VALUE;
+    for (double [] corner : corners) {
+      from0 = Math.min(from0, corner [0]);
+      to0 = Math.max(to0, corner [0]);
+    }
+    part.put(PLAN_KEY, Arrays.asList(
+        Arrays.asList(round(side.x1 + ux * from0 + side.nx * out1), round(side.y1 + uy * from0 + side.ny * out1)),
+        Arrays.asList(round(side.x1 + ux * to0 + side.nx * out1), round(side.y1 + uy * to0 + side.ny * out1)),
+        Arrays.asList(round(side.x1 + ux * to0 + side.nx * out2), round(side.y1 + uy * to0 + side.ny * out2)),
+        Arrays.asList(round(side.x1 + ux * from0 + side.nx * out2), round(side.y1 + uy * from0 + side.ny * out2))));
+    part.put("color", color);
+    parts.add(part);
   }
 
   /**
@@ -400,8 +547,9 @@ final class AssistantTrimCommands {
         throw new IOException("a chair rail has its middle 20 to 250 cm above the floor, a \"profile_height\" of 1 to 40 cm and a \"depth\" of 0.5 to 20 cm");
       }
       for (Side side : sides) {
-        for (double [] run : getRuns(side, height - profile / 2, height + profile / 2)) {
-          addBar(parts, side, run [0], run [1], 0, depth, height - profile / 2, profile, color, 1);
+        // Where the wall is higher than the rail by a few cm: it ends with a return before the wall gets lower
+        for (double [] run : getRuns(side, height - profile / 2, height + profile / 2, RAKE_MARGIN)) {
+          addRail(parts, side, run [0], run [1], depth, height - profile / 2, profile, color, run [2] == 1, run [3] == 1);
         }
       }
     } else if ("crown".equals(kind)) {
@@ -452,17 +600,76 @@ final class AssistantTrimCommands {
         throw new IOException("a wainscot is 20 to 250 cm high and 0.3 to 10 cm deep");
       }
       List<Object> panelParts = new ArrayList<Object>();
+      // Under a wall lower than it or whose top slopes under it, it follows the wall, RAKE_MARGIN under its top,
+      // and the whole wainscot of the room gets a cap, which follows the slope there
+      boolean cap = false;
       for (Side side : sides) {
-        for (double [] run : getRuns(side, 0, height)) {
-          addBar(parts, side, run [0], run [1], 0, depth, 0, height, color, 1);
-          double length = run [1] - run [0];
-          if (panels && length >= 40 && height >= 50) {
-            // Raised panels of about 60 cm between stiles of 8 cm
-            int count = (int)Math.max(1, Math.round(length / 68));
-            double panelWidth = (length - 8 * (count + 1)) / count;
-            for (int i = 0; i < count && panelWidth >= 15; i++) {
-              double from = run [0] + 8 + i * (panelWidth + 8);
-              addBar(panelParts, side, from, from + panelWidth, depth, depth + 1, 14, height - 24, color, 1);
+        cap |= Math.min(getWallTop(side, 0), getWallTop(side, Double.MAX_VALUE)) - RAKE_MARGIN < height - 0.5;
+      }
+      double capHeight = cap ? CAP_HEIGHT : 0;
+      double capDepth = depth + 1.5;
+      for (Side side : sides) {
+        double sideLength = Math.hypot(side.x2 - side.x1, side.y2 - side.y1);
+        double startTop = getWallTop(side, 0) - RAKE_MARGIN;
+        double endTop = getWallTop(side, sideLength) - RAKE_MARGIN;
+        for (double [] run : getRuns(side, 0, height, Double.NaN)) {
+          // Its parts: level where the wall is high enough, or lower than it with a level top, and raked where the top
+          // of the wall slopes under it. {from, to, top at from, top at to}
+          List<double []> pieces = new ArrayList<double []>();
+          if (Math.min(startTop, endTop) >= height - 0.5) {
+            pieces.add(new double [] {run [0], run [1], height, height});
+          } else if (Math.abs(endTop - startTop) < 0.5) {
+            if (startTop >= RAKE_MINIMUM) {
+              pieces.add(new double [] {run [0], run [1], startTop, startTop});
+            }
+          } else {
+            // Where the top of the wall, less the margin, is at the height of the wainscot, and at the least height
+            double full = sideLength * (height - startTop) / (endTop - startTop);
+            double least = sideLength * (RAKE_MINIMUM - startTop) / (endTop - startTop);
+            double rakedFrom = Math.max(run [0], Math.min(full, least));
+            double rakedTo = Math.min(run [1], Math.max(full, least));
+            if (rakedTo - rakedFrom >= 1) {
+              pieces.add(new double [] {rakedFrom, rakedTo, startTop + (endTop - startTop) * rakedFrom / sideLength,
+                                        startTop + (endTop - startTop) * rakedTo / sideLength});
+            }
+            double levelFrom = endTop > startTop ? Math.max(run [0], full) : run [0];
+            double levelTo = endTop > startTop ? run [1] : Math.min(run [1], full);
+            if (levelTo - levelFrom >= 1) {
+              pieces.add(new double [] {levelFrom, levelTo, height, height});
+            }
+          }
+          for (double [] piece : pieces) {
+            double from = piece [0];
+            double to = piece [1];
+            double length = to - from;
+            boolean raked = Math.abs(piece [3] - piece [2]) >= 0.05;
+            if (!raked) {
+              addBar(parts, side, from, to, 0, depth, 0, piece [2] - capHeight, color, 1);
+              if (cap) {
+                addBar(parts, side, from, to, 0, capDepth, piece [2] - capHeight, capHeight, color, 1);
+              }
+            } else {
+              // The board cut along the slope, and the cap along it
+              addRakedBoard(parts, side, from, to, 0, piece [2] - capHeight, piece [3] - capHeight, 0, 0, depth, color);
+              addRakedBoard(parts, side, from, to, 0, piece [2], piece [3], capHeight, 0, capDepth, color);
+            }
+            if (panels && length >= 40 && Math.max(piece [2], piece [3]) >= 50) {
+              // Raised panels of about 60 cm between stiles of 8 cm; under a slope their top follows it
+              int count = (int)Math.max(1, Math.round(length / 68));
+              double panelWidth = (length - 8 * (count + 1)) / count;
+              for (int i = 0; i < count && panelWidth >= 15; i++) {
+                double panelFrom = from + 8 + i * (panelWidth + 8);
+                double panelTo = panelFrom + panelWidth;
+                double fromTop = piece [2] + (piece [3] - piece [2]) * (panelFrom - from) / length - 10;
+                double toTop = piece [2] + (piece [3] - piece [2]) * (panelTo - from) / length - 10;
+                if (!raked) {
+                  if (fromTop - 14 >= 5) {
+                    addBar(panelParts, side, panelFrom, panelTo, depth, depth + 1, 14, fromTop - 14, color, 1);
+                  }
+                } else if (Math.max(fromTop, toTop) - 14 >= 5) {
+                  addRakedBoard(panelParts, side, panelFrom, panelTo, 14, fromTop, toTop, 0, depth, depth + 1, color);
+                }
+              }
             }
           }
         }
@@ -516,11 +723,13 @@ final class AssistantTrimCommands {
     // The middle of what the parts cover: a piece stands at the middle of its model
     double [] box = {Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE};
     for (Object part : parts) {
-      if (!(((Map<?, ?>)part).get("points") instanceof List)) {
+      // The corners of a board stood up against its wall, or the outline of a part in the plan
+      Object outline = ((Map<?, ?>)part).get(PLAN_KEY) instanceof List ? ((Map<?, ?>)part).get(PLAN_KEY) : ((Map<?, ?>)part).get("points");
+      if (!(outline instanceof List)) {
         // A slat, within the rail it hangs from
         continue;
       }
-      for (Object point : (List<?>)((Map<?, ?>)part).get("points")) {
+      for (Object point : (List<?>)outline) {
         double x = ((Number)((List<?>)point).get(0)).doubleValue();
         double y = ((Number)((List<?>)point).get(1)).doubleValue();
         box [0] = Math.min(box [0], x);
@@ -693,6 +902,7 @@ final class AssistantTrimCommands {
         notes.add((replaced ? "Built again the " : "Added the ") + KIND_NAMES [i].toLowerCase(Locale.ENGLISH) + " " + this.executor.getId(piece)
             + " of " + this.executor.getId(room) + (room.getName() != null ? " \"" + room.getName() + "\"" : "") + ": "
             + parts.size() + " parts along the walls that face the room, cut at the doors and the windows it would cross. "
+            + describeLowWalls(room, kind, spec, onlyWalls)
             + "It keeps its id and is built again when a command moves these walls or their openings");
       }
       built++;
@@ -783,6 +993,54 @@ final class AssistantTrimCommands {
     delete(pieces, tally);
     notes.add(pieces.isEmpty() ? this.executor.getId(room) + " has no molding" + (kinds.isEmpty() ? "" : " of these kinds")
         : "Removed " + pieces.size() + (pieces.size() == 1 ? " molding" : " moldings") + " of " + this.executor.getId(room));
+  }
+
+  /**
+   * Returns what to tell about a chair rail or a wainscot of a room with a wall lower than it, or whose top
+   * slopes under it, or an empty string.
+   */
+  private String describeLowWalls(Room room, String kind, Map<String, Object> spec, List<Wall> onlyWalls) {
+    boolean wainscot = "wainscot".equals(kind);
+    if (!wainscot && !"chair_rail".equals(kind)) {
+      return "";
+    }
+    double top = wainscot ? number(spec, "height", 92) : number(spec, "height", 86) + number(spec, "profile_height", 6) / 2;
+    List<String> raked = new ArrayList<String>();
+    List<String> low = new ArrayList<String>();
+    for (Side side : getSides(room, onlyWalls)) {
+      double length = Math.hypot(side.x2 - side.x1, side.y2 - side.y1);
+      double startTop = getWallTop(side, 0) - RAKE_MARGIN;
+      double endTop = getWallTop(side, length) - RAKE_MARGIN;
+      String id = this.executor.getId(side.wall);
+      if (Math.min(startTop, endTop) < top - 0.5) {
+        if (Math.abs(endTop - startTop) < 0.5) {
+          if (!low.contains(id)) {
+            low.add(id);
+          }
+        } else if (!raked.contains(id)) {
+          raked.add(id);
+        }
+      }
+    }
+    if (raked.isEmpty() && low.isEmpty()) {
+      return "";
+    }
+    StringBuilder text = new StringBuilder();
+    if (!raked.isEmpty()) {
+      text.append("Under the top of ").append(raked).append(", which slopes lower than it, ").append(wainscot
+          ? "it follows the slope " + (int)RAKE_MARGIN + " cm under the top of the wall, its boards and "
+              + "its panels cut along it under a cap rail"
+          : "it runs level where the wall is " + (int)RAKE_MARGIN + " cm higher than it at least, and "
+              + "ends there with a return, cut at 45 degrees back to the wall").append(". ");
+    }
+    if (!low.isEmpty()) {
+      text.append(wainscot ? "On " + low + ", lower than it, it stops " + (int)RAKE_MARGIN
+          + " cm under the top of the wall. " : "It isn't built on " + low + ", lower than it. ");
+    }
+    if (wainscot) {
+      text.append("The whole wainscot of the room has a cap of ").append((int)CAP_HEIGHT).append(" cm. ");
+    }
+    return text.toString();
   }
 
   private static String getSignature(Object parts) {
@@ -982,6 +1240,37 @@ final class AssistantTrimCommands {
   }
 
   /**
+   * Returns the lowest height above its floor of what is over a treatment of windows: the ceiling of the
+   * room in front of the windows or the roof over it, read at the two ends of the treatment and at its
+   * middle. Infinite if nothing is known over it.
+   * @param past how far the treatment goes past the sides of the windows
+   * @param out  how far from the face of the wall it hangs
+   */
+  private double getHeadroom(Side frame, double width, double past, double out, Level level) {
+    double ux = (frame.x2 - frame.x1) / width;
+    double uy = (frame.y2 - frame.y1) / width;
+    double headroom = Double.POSITIVE_INFINITY;
+    for (double along : new double [] {-past, width / 2, width + past}) {
+      double x = frame.x1 + ux * along + frame.nx * out;
+      double y = frame.y1 + uy * along + frame.ny * out;
+      Room room = null;
+      for (Room candidate : this.home.getRooms()) {
+        if (candidate.getLevel() == level && candidate.getPointCount() >= 3 && !HomeCeilingGaps.isCeilingOnly(candidate)
+            && candidate.containsPoint((float)x, (float)y, 0) && (room == null || candidate.getArea() < room.getArea())) {
+          room = candidate;
+        }
+      }
+      if (room != null) {
+        double ceiling = HomeRoofs.getCeilingHeightAt(this.home, HomeRoofs.get(this.home, true), room, x, y);
+        if (ceiling < headroom) {
+          headroom = ceiling;
+        }
+      }
+    }
+    return headroom;
+  }
+
+  /**
    * Returns the parts of a treatment of windows, in the centimeters of the plan and above the floor of their level.
    * @param windows one window, or the windows that one treatment spans
    * @param side    the direction from the windows to their room
@@ -1011,6 +1300,13 @@ final class AssistantTrimCommands {
           + "above its ceiling at " + Math.round(ceiling) + " cm, and no level is at that height: nothing was built. "
           + "Move the window to the level it is seen in with move_to_level, or correct its elevation");
     }
+    // Under the ceiling or the roof over the treatment where it comes lower, as under the slope of a gable: over
+    // the window for a blind, and 8 or 15 cm past its sides for a valance or a rod
+    double levelCeiling = ceiling;
+    Level roomLevel = seenLevel != null ? seenLevel : windows.get(0).getLevel();
+    double valanceCeiling = Math.min(ceiling, floor + getHeadroom(frame, width, 8, 4.5, roomLevel));
+    double rodCeiling = Math.min(ceiling, floor + getHeadroom(frame, width, 15, 8.25, roomLevel));
+    ceiling = Math.min(ceiling, floor + getHeadroom(frame, width, 0, 3, roomLevel));
     double top = Math.min(heights [1], ceiling - 2);
     double windowHeight = Math.max(10, top - bottom);
     List<Object> parts = new ArrayList<Object>();
@@ -1061,7 +1357,7 @@ final class AssistantTrimCommands {
       }
     } else if ("valance".equals(type)) {
       String color = color(spec, "#D9D2C4");
-      double valanceTop = Math.min(top + 20, ceiling - 1);
+      double valanceTop = Math.min(top + 20, valanceCeiling - 1);
       addBar(parts, frame, -8, width + 8, 0.5, 9, valanceTop - 25, 25, color, 1);
     } else {
       boolean sheer = "sheer".equals(type);
@@ -1076,12 +1372,12 @@ final class AssistantTrimCommands {
         throw new IOException("\"opacity\" is from 0.05 to 1, \"fullness\" from 1 (flat) to 3, and \"open\" from 0 (drawn across "
             + "the window) to 1 (pulled to its sides)");
       }
-      double rod = Math.min(top + 8, ceiling - 4);
+      double rod = Math.min(top + 8, rodCeiling - 4);
       if (spec.get("rod_height") != null) {
         rod = floor + number(spec, "rod_height", Double.NaN);
-        if (!(rod >= bottom + 20 && rod <= ceiling - 2.5)) {
+        if (!(rod >= bottom + 20 && rod <= levelCeiling - 2.5)) {
           throw new IOException("\"rod_height\" is the height of the rod above the floor, from " + Math.round(bottom - floor + 20)
-              + " to " + Math.round(ceiling - floor - 2.5) + " cm here");
+              + " to " + Math.round(levelCeiling - floor - 2.5) + " cm here");
         }
       }
       // Down to the floor, or to under the sill of a window with "length":"sill"

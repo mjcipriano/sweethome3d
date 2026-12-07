@@ -1044,6 +1044,10 @@ class AssistantScheduleCommands {
           HomePieceOfFurniture piece = devices.createDevice(type, null, room.getLevel(), place [0], place [1], place [2], height,
               devices.getCeilingHeight(room.getLevel(), wall), new double [] {place [3], place [4]}, null, command.getString("circuit"));
           piece.setProperty(AssistantDeviceCommands.HOST_PROPERTY, AssistantDeviceCommands.formatHost(wall, facing.left, beside [0]));
+          if (type.mount == AssistantSymbols.WALL) {
+            // Under the top of a wall lower than its usual height
+            devices.fitUnderWallTop(piece, wall, beside [0], !Double.isNaN(height));
+          }
           pieces.add(piece);
         }
       }
@@ -1103,6 +1107,9 @@ class AssistantScheduleCommands {
         HomePieceOfFurniture piece = devices.createDevice(type, null, room.getLevel(), place [0], place [1], place [2], height,
             devices.getCeilingHeight(room.getLevel(), wall), new double [] {place [3], place [4]}, null, command.getString("circuit"));
         piece.setProperty(AssistantDeviceCommands.HOST_PROPERTY, AssistantDeviceCommands.formatHost(wall, facing.left, position));
+        if (type.mount == AssistantSymbols.WALL) {
+          devices.fitUnderWallTop(piece, wall, position, !Double.isNaN(height));
+        }
         pieces.add(piece);
       }
     }
