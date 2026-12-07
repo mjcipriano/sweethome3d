@@ -626,6 +626,7 @@ public class HomeDiagnostics {
     List<Wall> homeWalls = new ArrayList<Wall>(home.getWalls());
     int [] counts = new int [Type.values().length];
     List<float [][]> terrainTriangles = null;
+    List<HomeRoofs.Roof> slopeRoofs = null;
     for (int i = 0; i < furniture.size(); i++) {
       HomePieceOfFurniture piece = furniture.get(i);
       if (!home.getFurniture().contains(piece) || piece instanceof HomeFurnitureGroup) {
@@ -712,6 +713,23 @@ public class HomeDiagnostics {
                   + (ceilingRoom.getName() != null && ceilingRoom.getName().trim().length() > 0
                       ? " \"" + ceilingRoom.getName().trim() + "\" " : " ") : "")
               + "at " + format(ceiling) + " cm", piece, ceilingRoom));
+        } else if (!piece.isDoorOrWindow() && level != null && !placedOnPurpose && piece.getStaircaseCutOutShape() == null
+                   && !"true".equals(piece.getProperty(AssistantCommandExecutor.AUTO_ROOF_PROPERTY))
+                   && piece.getProperty(AssistantPlantCommands.PLANT_PROPERTY) == null) {
+          // Under a ceiling that slopes or was lowered, or under a roof that comes lower than the piece
+          if (slopeRoofs == null) {
+            slopeRoofs = HomeRoofs.get(home, true);
+          }
+          Object [] low = getLowCeiling(home, slopeRoofs, rooms, piece);
+          if (low != null) {
+            Room lowRoom = (Room)low [1];
+            add(issues, counts, new Issue(Type.FURNITURE_ABOVE_CEILING, id + " reaches "
+                + format(piece.getElevation() + piece.getHeight()) + " cm, above the ceiling or the roof over "
+                + id(lowRoom, "R", rooms.indexOf(lowRoom))
+                + (lowRoom.getName() != null && lowRoom.getName().trim().length() > 0 ? " \"" + lowRoom.getName().trim() + "\"" : "")
+                + ", which comes down to " + format(((Double)low [0]).floatValue()) + " cm over it: it comes out of that ceiling, "
+                + "or of the roof behind it. Move it where the ceiling is higher, or lower it", piece, lowRoom));
+          }
         }
       }
       if (piece.isDoorOrWindow() && structure) {
@@ -789,6 +807,44 @@ public class HomeDiagnostics {
   /**
    * Returns the id of <code>item</code>, or the one of its place in the home if it has none.
    */
+  /**
+   * Returns {the height above the floor of the lowest ceiling or roof over a piece, its room} if the top
+   * of the piece passes it by more than 5 cm at its middle or at two of its corners, as a wardrobe
+   * against a knee wall under a roof, or <code>null</code>: the ceiling is the one
+   * {@link HomeRoofs#getCeilingHeightAt(Home, List, Room, double, double) headroom} measures in the room
+   * of the house the piece stands in.
+   */
+  private static Object [] getLowCeiling(Home home, List<HomeRoofs.Roof> roofs, List<Room> rooms, HomePieceOfFurniture piece) {
+    Room room = null;
+    for (Room candidate : rooms) {
+      if (candidate.getLevel() == piece.getLevel() && candidate.getPointCount() >= 3 && !HomeCeilingGaps.isCeilingOnly(candidate)
+          && candidate.containsPoint(piece.getX(), piece.getY(), 0) && (room == null || candidate.getArea() < room.getArea())) {
+        room = candidate;
+      }
+    }
+    if (room == null || HomeDefects.isOutdoorRoom(home, room)) {
+      return null;
+    }
+    float top = piece.getElevation() + piece.getHeight();
+    float [][] points = piece.getPoints();
+    double lowest = Double.MAX_VALUE;
+    int above = 0;
+    for (int i = 0; i <= points.length; i++) {
+      // A little inside its corners, which may be against the walls
+      float x = i < points.length ? points [i][0] + (piece.getX() - points [i][0]) * 0.05f : piece.getX();
+      float y = i < points.length ? points [i][1] + (piece.getY() - points [i][1]) * 0.05f : piece.getY();
+      if (!room.containsPoint(x, y, 0)) {
+        continue;
+      }
+      double ceiling = HomeRoofs.getCeilingHeightAt(home, roofs, room, x, y);
+      if (top > ceiling + 5) {
+        above += i == points.length ? 2 : 1;
+        lowest = Math.min(lowest, ceiling);
+      }
+    }
+    return above >= 2 ? new Object [] {Double.valueOf(lowest), room} : null;
+  }
+
   /**
    * Returns the height of the ceiling that a room has of its own above its floor, or 0 if its
    * ceiling is the one of its level.

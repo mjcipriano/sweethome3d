@@ -4231,8 +4231,9 @@ public class HomeMCPHandler {
               Math.max(20, Math.min(122, number(arguments, "stud_spacing", 40.64))));
           for (HomePieceOfFurniture frame : framing) {
             int levelIndex = frame.getLevel() != null ? this.home.getLevels().indexOf(frame.getLevel()) : -1;
-            frame.setLevel(levelIndex >= 0 && levelIndex < drawnHome.getLevels().size() ? drawnHome.getLevels().get(levelIndex) : null);
             drawnHome.addPieceOfFurniture(frame);
+            // After it is added: a home gives the pieces it gets its selected level
+            frame.setLevel(levelIndex >= 0 && levelIndex < drawnHome.getLevels().size() ? drawnHome.getLevels().get(levelIndex) : null);
           }
           int storedLayouts = 0;
           for (com.eteks.sweethome3d.model.Wall wall : this.home.getWalls()) {

@@ -1288,6 +1288,22 @@ room are pieces built along the faces of the walls that face it.
   room is in front of them; `walls` limits the molding to some of them.
 - A molding is cut at the doors and the windows it would cross: a rail stops
   at a door and passes under a window that starts above it.
+- Under a roof, a wall may be lower than a molding, or its top may slope
+  under it, as a gable or a wall under a rake:
+  - A wainscot follows the wall. Where the top of the wall slopes lower than
+    it, its top is cut along the slope, 3 cm under the top of the wall so
+    that it doesn't touch the ceiling: its boards and its raised panels are
+    cut to the slope, their tops parallel to it, under a cap rail of 3 cm
+    that follows the slope. It is at its full height where the wall is high
+    enough, and it stops 3 cm under the top of a knee wall that is lower than
+    it. In such a room the whole wainscot gets the cap rail, so that it runs
+    on from the rake to the level parts; a wainscot whose walls are all
+    higher than it has none, as before. No wainscot where it would be less
+    than 12 cm high.
+  - A chair rail runs level where the wall is at least 3 cm higher than its
+    top, and ends there with a return: its end is cut at 45 degrees back to
+    the wall. It isn't built on a wall lower than it.
+  - The answer names the walls where this was done.
 - Where the moldings of two walls meet at a corner of the room, inside or
   outside, each is cut on the bisector of the corner (mitred); at a door or at
   the end of a wall, a molding ends square.
@@ -1330,6 +1346,10 @@ room it opens on, at its size, without any place to compute:
     panel also glows a little, as fabric does in front of a window.
   - `"rod_height"` is the height of the rod above the floor, `rod_color` its
     color, and `"length":"sill"` stops the panels under the sill.
+- **Under a slope.** The rod of a curtain or of a sheer and a valance are
+  wider than their window and stand above it. Where the ceiling of the room
+  or the roof comes lower over one of their ends, as over a window of a
+  gable, they are put under it. A `rod_height` that is given is kept.
 - **One treatment across several windows.** `"span":true` with `"windows":[...]`
   builds one treatment from the first edge to the last, above the highest of
   the windows given, so list a window that sits above the others too (an arch
@@ -2441,11 +2461,69 @@ find the place of what two photos show.
 - The place a phone records is often 3 to 10 m off, and its compass a few degrees. Heights aren't
   found from photos: only places in the plan.
 
+### Devices under a roof
+
+A device isn't put where it would come out of the wall, of the ceiling or of
+the roof:
+
+- **On a wall.** A device whose usual height passes the top of its wall, as a
+  switch at 110 cm or a thermostat at 150 cm on a knee wall of 107 cm, is put
+  2 cm under that top. The underside of the roof over the device counts when
+  it is lower, as under the eaves at the outer side of a wall, and so does
+  the ceiling of the room in front of the wall when it has one of its own
+  that is lower (`ceiling_height`, `ceiling_slopes`, a ceiling that follows
+  the roof). The answer gives the height it got and why. `add_device`,
+  `add_symbols`, `auto_layout_systems`, `add_accessory` and a `modify_device`
+  that moves a device to another wall do the same. A `height` that is given
+  is kept, and the answer warns when it passes the wall (`device_above_wall`).
+- **Under a level ceiling.** A device of a ceiling has its top at the ceiling
+  over its middle: the height of the room, or its flat part.
+- **On a ceiling that slopes.** Under a ceiling that follows a roof, or under
+  the slopes of `ceiling_slopes`, a light, a recessed light, a smoke
+  detector, a register, a grille, a speaker and the other devices of a
+  ceiling lie on the slope: the piece is tilted to the angle and the
+  direction of the slope, with its pitch and its roll, and its top is in the
+  plane of the ceiling, with no gap and without entering it. Its place, its
+  angle and its symbol in the plan don't change. The answer says `it is
+  tilted 40 degrees to the slope and lies on it`, and the angle is kept in
+  the property `deviceTilt`.
+- **A fan hangs plumb.** A ceiling fan isn't tilted. Under a slope it hangs
+  from a ball mount on the slope, at the ceiling over its middle, by a rod
+  long enough for its blades to stay 25 cm under the ceiling where it comes
+  the closest to them: under a slope of 40 degrees a fan of 122 cm gets a rod
+  of about 70 cm. The rod and the mount are parts of its model, so they
+  follow it when it is moved, copied or deleted. The answer gives the rod
+  and the height of the blades (`deviceRod`). Under a level ceiling it keeps
+  its rod of 20 cm.
+- **Moved.** `modify_device` with `x` and `y` mounts the device again where
+  it goes: the tilt and the rod follow the slope there, and go away under a
+  level ceiling. A `height` puts it level at that height. Undo and redo give
+  back the tilt, and the file of the home keeps it.
+- **Over a break.** Where the ceiling isn't one slope over the device, as
+  over a ridge or the line where a slope meets the flat part, the device
+  stays level under its lowest side, entering the ceiling by 6 cm at most,
+  and the answer says so. A roof that comes lower than the ceiling of a room
+  that keeps the ceiling of its level does the same.
+- **Runs.** A cable ends at the middle of the top of a tilted device, and at
+  the mount of a fan.
+- **Checked.** `check_systems` reports as warnings the device of a wall that
+  passes the top of its wall, the roof over it or the ceiling of its room
+  (`device_above_wall`), and the device of a ceiling whose top is above its
+  ceiling, that was left level and enters a slope by more than 6 cm, or whose
+  tilt or rod no longer fits a ceiling that changed (`device_above_ceiling`),
+  as a light left above a ceiling that was lowered. Each line ends with the
+  `modify_device` that puts the device back: its `x` and `y` under a slope,
+  which mounts it again, or a `height`. A room that
+  keeps the ceiling of its level may be open to the level above: only a roof
+  limits the devices of its ceiling.
+
+Devices that exist stay where they are, level, until they are moved.
+
 ## Furnishing a room by itself
 
 | Command | What it does |
 | --- | --- |
-| `furnish_room` | Furnishes a room with pieces of the catalog placed by rules. `room` = its id or its name; `"type":"bedroom\|living_room\|dining_room\|kitchen\|office\|bathroom\|kids_room\|entry"`, guessed from the name of the room if missing; `"replace":true` deletes first the furniture that is in the room (not its doors and windows); `"max_items":N`; `"style":"<word>"` prefers the catalog pieces whose name has that word |
+| `furnish_room` | Furnishes a room with pieces of the catalog placed by rules. `room` = its id or its name; `"type":"bedroom\|living_room\|dining_room\|kitchen\|office\|bathroom\|kids_room\|entry"`, guessed from the name of the room if missing; `"replace":true` deletes first the furniture that is in the room (not its doors and windows); `"max_items":N`; `"style":"<word>"` prefers the catalog pieces whose name has that word. A piece isn't put where the ceiling of the room or the roof over it is lower than the piece, as a wardrobe against a knee wall: it goes to a wall where it fits, or is left out and the answer says so |
 | `suggest_layout` | The same computation, reported without changing the home |
 
 ```json
@@ -3183,7 +3261,9 @@ adds nothing.
 
 **Checks.** `check_systems` gives advice, not a check of a code: a device in
 a door or a window (`device_in_opening`), one behind furniture
-(`device_covered`), a switch far from any door, a room without switch, lights
+(`device_covered`), one that comes out of its wall or of its ceiling
+(`device_above_wall`, `device_above_ceiling`, [below](#devices-under-a-roof)),
+a switch far from any door, a room without switch, lights
 no switch controls, a wall space too far from an outlet (`outlet_spacing`),
 an outlet without GFCI in a wet room (`gfci_missing`), a bedroom without
 smoke detector, a device on a circuit that isn't defined, a circuit whose
@@ -3201,8 +3281,11 @@ inside the roof F440 "Back roof", up to 10 cm above its underside, from point
 cable just above the underside, between the rafters, is where it may be and
 isn't reported. A part inside a wall that rises higher than it, or under the
 floor of an upper level, isn't reported either, nor the upright part of a
-vent or of a duct that goes out through the roof. Where roofs overlap, the
-highest one counts. `reroute` with the id of the run lays it again under the
+vent or of a duct that goes out through the roof. A wall that sticks out of
+the roof over it, because it was never fitted to that roof (`wall_above_roof`
+of `check_home`), doesn't hide a run: the roof is the limit in it too. Where
+roofs overlap, the highest one counts. A run in the thickness of a roof isn't
+a run that shows in the room under it (`run_in_room`). `reroute` with the id of the run lays it again under the
 roof; `modify_run` tells it at once when its new points come out. A drain with a part that
 rises toward its outlet is a warning (`drain_uphill`), with the numbers of
 the points and by how much, as `F2011 rises 0.2 cm from point 5 to point 6`:
@@ -3356,10 +3439,23 @@ one.
     wall, the run follows the slope 3 cm under the underside of the roof;
     over a room whose ceiling follows the roof, out of the walls, it lies
     2 cm above the underside, between the rafters, where it shows neither in
-    the room nor on the roof. The answer names the roof. A roof that is
-    hidden counts too. Its two ends stay
+    the room nor on the roof. It does the same over a flat ceiling that
+    leaves no place under the roof, as near the eaves of a room that keeps
+    the ceiling of its level; where there is place, it lies just over that
+    ceiling. The answer names the roof. A roof that is
+    hidden counts too, and so does the roof over a wall that was never
+    fitted to it. Its two ends stay
     where they are. `route_circuit`, `reroute` and the runs routed again when
     a device moves do the same.
+  - Lowered under a roof, the shortest way may cross a door or a window, as
+    the window of a gable under the slope, or show in a room. The run then
+    takes another way: along other walls than the ones where it would show
+    (the answer names them), or, if none hides it, under the floor as
+    `"via":"floor"` lays it, unless the command gives `via` or `height`.
+    When no way hides it, it stays under the slope and the answer says why
+    (`run_no_hidden_way`), with the `run_through_opening` or the
+    `run_in_room` it gets. `route_circuit` tries the other walls too and
+    counts the cables that took them.
   - An end out of the walls, as a light in the middle of a ceiling, is joined
     straight from the closest wall. Two lights of a ceiling less than 5 m
     apart are joined across the ceiling, along the walls' direction.
@@ -3444,7 +3540,9 @@ one.
   - `"studs":true` adds the framing of the straight walls: a bottom plate, a
     double top plate, the studs of the layout stored by `set_wall_studs`
     ([Studs of walls](#studs-of-walls)), and king studs, a header and a sill
-    at each door and window. A wall without layout gets studs every 40.64 cm
+    at each door and window. Under the top of a wall that slopes, as a gable
+    fitted to its roof, the top plate follows the slope and the studs stop
+    under it; the framing of each wall is drawn on the level of the wall. A wall without layout gets studs every 40.64 cm
     (16 in; `stud_spacing` changes it) from its start: where studs would be
     by the usual rules, not where they are.
 - `system_schedule` with `"type":"materials"` lists the devices by type and

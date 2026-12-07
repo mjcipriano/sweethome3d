@@ -739,6 +739,34 @@ public final class HomeWallStuds {
   }
 
   /**
+   * Returns the heights above the floor of a member of the framing of a wall, under the top of the wall
+   * where it slopes, as the wall of a gable fitted to its roof: {bottom at its start, bottom at its end,
+   * top at its start, top at its end}. The members are worked out for the mean height of the wall; its
+   * top plate follows the slope, and the studs and the cripples that reach the plate stop under it. A
+   * member that the slope leaves no height for has its top at its bottom.
+   */
+  public static double [] getHeights(Home home, Wall wall, Member member) {
+    double bottom = member.getBottom();
+    double top = member.getTop();
+    double startHeight = wall.getHeight() != null ? wall.getHeight() : home.getWallHeight();
+    double endHeight = wall.getHeightAtEnd() != null ? wall.getHeightAtEnd() : startHeight;
+    double length = wall.getLength();
+    if (Math.abs(endHeight - startHeight) < 0.05 || length < MINIMUM_LENGTH) {
+      return new double [] {bottom, bottom, top, top};
+    }
+    double mean = (startHeight + endHeight) / 2;
+    // How much the top of the wall is above its mean height at the two ends of the member
+    double startRise = startHeight + (endHeight - startHeight) * Math.max(0, Math.min(1, member.getStart() / length)) - mean;
+    double endRise = startHeight + (endHeight - startHeight) * Math.max(0, Math.min(1, member.getEnd() / length)) - mean;
+    if (member.getKind() == Kind.TOP_PLATE) {
+      return new double [] {bottom + startRise, bottom + endRise, top + startRise, top + endRise};
+    } else if (top >= mean - 2 * STUD_THICKNESS - 0.01 && bottom < top) {
+      return new double [] {bottom, bottom, Math.max(bottom, top + startRise), Math.max(bottom, top + endRise)};
+    }
+    return new double [] {bottom, bottom, top, top};
+  }
+
+  /**
    * Returns the framing members of a wall with a layout.
    */
   static List<Member> getMembers(Wall wall, Layout layout, HomeQuantities.WallQuantity quantity) {

@@ -795,6 +795,33 @@ final class HomeDefects {
   }
 
   /**
+   * Returns the walls among <code>walls</code> whose top passes the roof that covers them, as
+   * <code>wall_above_roof</code> reports them: walls that were never fitted to their roof. The roofs
+   * that are hidden count too.
+   */
+  static List<Wall> getWallsAboveRoof(Home home, List<Wall> walls) {
+    List<RoofData> roofs = new ArrayList<RoofData>();
+    List<HomeRoofs.Roof> homeRoofs = new ArrayList<HomeRoofs.Roof>(HomeRoofs.get(home, true));
+    homeRoofs.addAll(HomeRoofs.getAutoRoofs(home, true));
+    for (HomeRoofs.Roof roof : homeRoofs) {
+      try {
+        roofs.add(new RoofData(roof));
+      } catch (RuntimeException ex) {
+        // A roof that can't be measured
+      }
+    }
+    List<Wall> wallsAbove = new ArrayList<Wall>();
+    if (!roofs.isEmpty()) {
+      for (Wall wall : walls) {
+        if (isStraight(wall) && getExcessAboveRoof(home, wall, roofs) != null) {
+          wallsAbove.add(wall);
+        }
+      }
+    }
+    return wallsAbove;
+  }
+
+  /**
    * Returns {how much a wall passes the top of the roof over it, that roof}, or <code>null</code>
    * if it doesn't or if it belongs to a taller part of the building:
    * <ul><li>a wall that passes the roof by more than {@value #MAX_WALL_EXCESS} cm somewhere;</li>

@@ -488,6 +488,37 @@ final class HomeRoofs {
   }
 
   /**
+   * Returns the height above its floor of what is over a point of a room, as {@link #getHeadroom headroom}
+   * measures it: the slopes the room got with <code>ceiling_slopes</code> or the underside of the lowest
+   * roof above it, its flat part, and its ceiling when the room shows one. NaN if nothing is known over it.
+   * @param roofs the roofs to measure, hidden or not
+   */
+  static double getCeilingHeightAt(Home home, List<Roof> roofs, Room room, double x, double y) {
+    float floor = room.getLevel() != null ? room.getLevel().getElevation() : 0;
+    double levelCeiling = room.isCeilingVisible()
+        ? (room.getLevel() != null && room.getLevel().getHeight() > 0 ? room.getLevel().getHeight() : home.getWallHeight())
+        : Double.NaN;
+    if (room.isCeilingVisible() && !Double.isNaN(AssistantCeilingCommands.getCeilingHeight(room))) {
+      levelCeiling = AssistantCeilingCommands.getCeilingHeight(room);
+    }
+    return getCeilingHeightAt(roofs, room, x, y, floor, levelCeiling, getFlatCeilingHeight(room), getCeilingSlopes(room));
+  }
+
+  private static double getCeilingHeightAt(List<Roof> roofs, Room room, double x, double y, float floor, double levelCeiling,
+                                           double flat, double [][] slopes) {
+    // A ceiling with slopes of its own is under whatever is above the room
+    double ceiling = slopes != null ? getSlopedCeilingHeight(room, x, y)
+        : getCeilingElevation(roofs, x, y, floor + 1) - floor;
+    if (!Double.isNaN(flat) && !(ceiling <= flat)) {
+      ceiling = flat;
+    }
+    if (!Double.isNaN(levelCeiling) && !(ceiling <= levelCeiling)) {
+      ceiling = levelCeiling;
+    }
+    return ceiling;
+  }
+
+  /**
    * Returns the headroom of a room: {lowest height of its ceiling above its floor, highest one,
    * area in cm2 where it is at least {@link #STANDING_HEIGHT} high, area measured, area of the room
    * with no ceiling above it}. The ceiling is the underside of the roofs above the room or the slopes
@@ -531,15 +562,7 @@ final class HomeRoofs {
         if (!room.containsPoint((float)x, (float)y, 0)) {
           continue;
         }
-        // A ceiling with slopes of its own is under whatever is above the room
-        double ceiling = slopes != null ? getSlopedCeilingHeight(room, x, y)
-            : getCeilingElevation(roofs, x, y, floor + 1) - floor;
-        if (!Double.isNaN(flat) && !(ceiling <= flat)) {
-          ceiling = flat;
-        }
-        if (!Double.isNaN(levelCeiling) && !(ceiling <= levelCeiling)) {
-          ceiling = levelCeiling;
-        }
+        double ceiling = getCeilingHeightAt(roofs, room, x, y, floor, levelCeiling, flat, slopes);
         if (Double.isNaN(ceiling)) {
           openArea += step * step;
         } else {
