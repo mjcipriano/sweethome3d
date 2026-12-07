@@ -54,11 +54,15 @@ public class AssistantRunsOtherWayTest {
   private HomeController           homeController;
   private AssistantCommandExecutor executor;
   private String                   previousNo3D;
+  private java.util.Locale         previousLocale;
 
   @Before
   public void setUp() throws Exception {
     this.previousNo3D = System.getProperty("com.eteks.sweethome3d.no3D");
     System.setProperty("com.eteks.sweethome3d.no3D", "true");
+    // The names of the default catalog in English, whatever the test run before left
+    this.previousLocale = java.util.Locale.getDefault();
+    java.util.Locale.setDefault(java.util.Locale.UK);
     this.home = new Home((float)AssistantRunsUnderRoofTest.LEVEL_HEIGHT);
     this.preferences = AssistantCannedProtocolTest.createCatalogPreferences();
     this.homeController = new HomeController(this.home, this.preferences, new SwingViewFactory());
@@ -68,6 +72,7 @@ public class AssistantRunsOtherWayTest {
 
   @After
   public void tearDown() {
+    java.util.Locale.setDefault(this.previousLocale);
     if (this.previousNo3D == null) {
       System.clearProperty("com.eteks.sweethome3d.no3D");
     } else {

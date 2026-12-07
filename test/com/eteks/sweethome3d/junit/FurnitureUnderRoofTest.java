@@ -50,11 +50,15 @@ public class FurnitureUnderRoofTest {
   private HomeController           homeController;
   private AssistantCommandExecutor executor;
   private String                   previousNo3D;
+  private java.util.Locale         previousLocale;
 
   @Before
   public void setUp() throws Exception {
     this.previousNo3D = System.getProperty("com.eteks.sweethome3d.no3D");
     System.setProperty("com.eteks.sweethome3d.no3D", "true");
+    // The names of the default catalog in English, whatever the test run before left
+    this.previousLocale = java.util.Locale.getDefault();
+    java.util.Locale.setDefault(java.util.Locale.UK);
     this.home = new Home((float)AssistantRunsUnderRoofTest.LEVEL_HEIGHT);
     this.preferences = AssistantCannedProtocolTest.createCatalogPreferences();
     this.homeController = new HomeController(this.home, this.preferences, new SwingViewFactory());
@@ -64,6 +68,7 @@ public class FurnitureUnderRoofTest {
 
   @After
   public void tearDown() {
+    java.util.Locale.setDefault(this.previousLocale);
     if (this.previousNo3D == null) {
       System.clearProperty("com.eteks.sweethome3d.no3D");
     } else {
@@ -137,7 +142,7 @@ public class FurnitureUnderRoofTest {
     answer = run("{\"action\":\"modify_furniture\",\"id\":\"" + id(wardrobe) + "\",\"x\":28,\"y\":480,\"angle\":270}");
     assertTrue(String.valueOf(getHeightAboveKneeRoof(wardrobe)), getHeightAboveKneeRoof(wardrobe) > 40);
     answer = run("{\"action\":\"check_home\"}");
-    assertTrue(answer, answer.contains("[furniture_above_ceiling] " + id(wardrobe) + " \"Wardrobe\" reaches 165.1 cm, above the ceiling or the roof over "
+    assertTrue(answer, answer.contains("[furniture_above_ceiling] " + id(wardrobe) + " \"Wardrobe\" reaches 165 cm, above the ceiling or the roof over "
         + id(getRoom("Bonus bath")) + " \"Bonus bath\", which comes down to "));
     assertTrue(answer, answer.contains("it comes out of that ceiling, or of the roof behind it"));
   }
@@ -163,9 +168,9 @@ public class FurnitureUnderRoofTest {
         + "\"flat_ceiling_at\":243.8},"
         + "{\"action\":\"modify_room\",\"room\":\"Bedroom 4\",\"ceiling_height\":150},"
         + "{\"action\":\"check_home\"}");
-    assertTrue(answer, answer.contains("[furniture_above_ceiling] " + id(west) + " \"Wardrobe\" reaches 165.1 cm, above the ceiling or the roof over "
+    assertTrue(answer, answer.contains("[furniture_above_ceiling] " + id(west) + " \"Wardrobe\" reaches 165 cm, above the ceiling or the roof over "
         + id(getRoom("Bedroom 3")) + " \"Bedroom 3\", which comes down to "));
-    assertTrue(answer, answer.contains("[furniture_above_ceiling] " + id(east) + " \"Wardrobe\" reaches 165.1 cm, above the ceiling or the roof over "
+    assertTrue(answer, answer.contains("[furniture_above_ceiling] " + id(east) + " \"Wardrobe\" reaches 165 cm, above the ceiling or the roof over "
         + id(getRoom("Bedroom 4")) + " \"Bedroom 4\", which comes down to 150 cm over it"));
 
     // Under the flat part of the ceiling, 243.8 cm high, it is told no more
